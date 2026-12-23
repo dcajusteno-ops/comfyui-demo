@@ -5,13 +5,14 @@ mod proto_lightbox;
 mod proto_modal;
 mod proto_prompt;
 mod proto_settings;
+mod proto_stats;
 mod samples;
 mod worker;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
@@ -27,9 +28,11 @@ use comfy_core::library::{
 };
 use comfy_core::prompt_extra::{load_prompt_templates, PromptTemplate};
 use comfy_core::settings::{load_settings, GalleryPerformanceSettings};
+use comfy_core::statistics::StatisticsSummary;
 use comfy_core::trash::{clean_expired_trash, TrashItem};
 use comfy_core::types::{
-    CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetadata, ImageNotesMap, ImageTagsMap, Tag,
+    CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetaCacheEntry, ImageMetadata, ImageNotesMap,
+    ImageTagsMap, Tag,
 };
 use comfy_platform::current_rss_bytes;
 use comfy_ui::fonts;
@@ -49,6 +52,7 @@ pub enum GateScreen {
     Lightbox,
     Prompt,
     Settings,
+    Statistics,
 }
 
 pub enum Modal {
@@ -183,6 +187,24 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "settings-cache.png",
                         action: CaptureAction::Settings(SettingsSection::CacheHealth),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-stats" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Dark,
+                        file: "stats-dark.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Light,
+                        file: "stats-light.png",
+                        action: CaptureAction::None,
                     },
                 ];
                 return Some((dir, steps));
@@ -357,6 +379,8 @@ pub struct PrototypeApp {
     pub thumb_failed: HashSet<String>,
     pub metadata_details: HashMap<String, ImageMetadata>,
     pub metadata_requests: HashSet<String>,
+    pub warmup_dirty: bool,
+    pub last_warmup_refresh: Instant,
     pub preview_request: Option<String>,
     pub preview_failed: HashSet<String>,
     pub prompt_rows: Vec<PromptRow>,
@@ -381,6 +405,9 @@ pub struct PrototypeApp {
     pub prompt_templates: Vec<PromptTemplate>,
     pub note_draft: String,
     pub note_draft_rel: String,
+    pub stats: Option<StatisticsSummary>,
+    pub stats_period: String,
+    pub stats_dirty: bool,
     capture: Option<CaptureConfig>,
     capture_tx: Option<Sender<std::sync::Arc<egui::ColorImage>>>,
     capture_rx: Option<Receiver<std::sync::Arc<egui::ColorImage>>>,
@@ -548,6 +575,8 @@ impl PrototypeApp {
             thumb_failed: HashSet::new(),
             metadata_details: HashMap::new(),
             metadata_requests: HashSet::new(),
+            warmup_dirty: false,
+            last_warmup_refresh: Instant::now(),
             preview_request: None,
             preview_failed: HashSet::new(),
             prompt_rows: demo_prompt_rows(),
@@ -572,6 +601,9 @@ impl PrototypeApp {
             prompt_templates,
             note_draft: String::new(),
             note_draft_rel: String::new(),
+            stats: None,
+            stats_period: "month".to_owned(),
+            stats_dirty: true,
             capture,
             capture_tx,
             capture_rx,
@@ -595,6 +627,7 @@ impl PrototypeApp {
                 "prompt" => GateScreen::Prompt,
                 "lightbox" => GateScreen::Lightbox,
                 "settings" => GateScreen::Settings,
+                "statistics" => GateScreen::Statistics,
                 _ => GateScreen::Gallery,
             };
         }
@@ -914,6 +947,7 @@ impl PrototypeApp {
                 custom_roots,
             } => {
                 self.scanning = false;
+                self.stats_dirty = true;
                 self.custom_roots = custom_roots;
                 self.all_items = images;
                 self.favorites = load_favorite_groups(&self.data_dir);
@@ -1019,36 +1053,16 @@ impl PrototypeApp {
             WorkerEvent::MetadataReady { entry, metadata } => {
                 let rel_path = entry.rel_path.clone();
                 self.metadata_requests.remove(&rel_path);
-                if let Some(item) = self
-                    .all_items
-                    .iter_mut()
-                    .find(|item| item.rel_path == rel_path)
-                {
-                    item.width = entry.width;
-                    item.height = entry.height;
-                    item.prompt = entry.positive.clone();
-                    item.negative = entry.negative.clone();
-                    item.model = entry.model.clone();
-                    item.sampler = entry.sampler.clone();
-                    item.loras = entry.loras.clone();
-                    item.has_metadata = entry.has_metadata;
-                    item.has_workflow = entry.has_workflow;
-                    item.metadata_scanned = entry.metadata_scanned;
-                }
-                if !entry.model.trim().is_empty() && !self.model_options.contains(&entry.model) {
-                    self.model_options.push(entry.model.clone());
-                    self.model_options.sort();
-                }
-                for lora in &entry.loras {
-                    if !self.lora_options.contains(lora) {
-                        self.lora_options.push(lora.clone());
-                    }
-                }
-                if !entry.loras.is_empty() {
-                    self.lora_options.sort();
-                }
+                self.update_item_metadata(&entry);
+                self.add_filter_options(&entry);
                 self.metadata_details.insert(rel_path, *metadata);
                 self.refresh_page(ctx);
+                ctx.request_repaint();
+            }
+            WorkerEvent::MetadataWarmed { entry } => {
+                self.update_item_metadata(&entry);
+                self.add_filter_options(&entry);
+                self.warmup_dirty = true;
                 ctx.request_repaint();
             }
             WorkerEvent::PromptLibraryReady { rows } => {
@@ -1063,6 +1077,42 @@ impl PrototypeApp {
                 }
                 self.last_error = Some(message);
             }
+        }
+    }
+
+    fn update_item_metadata(&mut self, entry: &ImageMetaCacheEntry) {
+        if let Some(item) = self
+            .all_items
+            .iter_mut()
+            .find(|item| item.rel_path == entry.rel_path)
+        {
+            item.width = entry.width;
+            item.height = entry.height;
+            item.prompt = entry.positive.clone();
+            item.negative = entry.negative.clone();
+            item.model = entry.model.clone();
+            item.sampler = entry.sampler.clone();
+            item.loras = entry.loras.clone();
+            item.has_metadata = entry.has_metadata;
+            item.has_workflow = entry.has_workflow;
+            item.metadata_scanned = entry.metadata_scanned;
+        }
+    }
+
+    fn add_filter_options(&mut self, entry: &ImageMetaCacheEntry) {
+        if !entry.model.trim().is_empty() && !self.model_options.contains(&entry.model) {
+            self.model_options.push(entry.model.clone());
+            self.model_options.sort();
+        }
+        let mut added_lora = false;
+        for lora in &entry.loras {
+            if !self.lora_options.contains(lora) {
+                self.lora_options.push(lora.clone());
+                added_lora = true;
+            }
+        }
+        if added_lora {
+            self.lora_options.sort();
         }
     }
 
@@ -1179,6 +1229,9 @@ impl PrototypeApp {
         config.started = true;
         self.modal = None;
         self.gate = screen;
+        if screen == GateScreen::Statistics {
+            self.stats_dirty = true;
+        }
         match action {
             CaptureAction::None => {}
             CaptureAction::Settings(section) => {
@@ -1638,6 +1691,11 @@ impl eframe::App for PrototypeApp {
         let ctx = ui.ctx().clone();
         self.poll_memory(&ctx);
         self.poll_worker(&ctx);
+        if self.warmup_dirty && self.last_warmup_refresh.elapsed() >= Duration::from_millis(400) {
+            self.warmup_dirty = false;
+            self.last_warmup_refresh = Instant::now();
+            self.refresh_page(&ctx);
+        }
         if self.capture.is_some() {
             self.advance_capture(&ctx);
         } else if self.pending_work() {
@@ -1670,6 +1728,7 @@ impl eframe::App for PrototypeApp {
                 GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
                 GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
                 GateScreen::Settings => self.draw_settings(&ctx, ui, content),
+                GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
             }
         }
         self.draw_modal(&ctx, ui);

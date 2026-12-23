@@ -64,7 +64,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "LayoutGrid",
         label: "数据视界",
-        target: GateScreen::Gallery,
+        target: GateScreen::Statistics,
     },
     SidebarItem {
         icon: "MessageCircle",
@@ -306,6 +306,9 @@ impl PrototypeApp {
                         if self.gate == GateScreen::Settings {
                             self.reload_trash();
                             self.health = None;
+                        }
+                        if self.gate == GateScreen::Statistics {
+                            self.stats_dirty = true;
                         }
                     }
                 }

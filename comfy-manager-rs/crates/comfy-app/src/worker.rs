@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use comfy_core::cache::{load_image_meta_cache, save_image_meta_cache};
@@ -66,6 +66,9 @@ pub enum WorkerEvent {
         entry: Box<ImageMetaCacheEntry>,
         metadata: Box<ImageMetadata>,
     },
+    MetadataWarmed {
+        entry: Box<ImageMetaCacheEntry>,
+    },
     PromptLibraryReady {
         rows: Vec<PromptDisplayRow>,
     },
@@ -103,6 +106,44 @@ fn file_format_from_rel(rel_path: &str) -> String {
     }
 }
 
+fn scan_one_metadata(
+    root_dir: &Path,
+    rel_path: &str,
+    name: &str,
+    mod_time: &str,
+    size: i64,
+) -> Result<(ImageMetaCacheEntry, ImageMetadata), String> {
+    let format = file_format_from_rel(rel_path);
+    let abs_path = resolve_root_path(root_dir, rel_path)
+        .map_err(|error| format!("resolve {rel_path}: {error}"))?;
+    let (width, height) = read_image_dimensions(&abs_path);
+    let chunks: BTreeMap<String, String> = if format == "png" {
+        parse_png_text_chunks(&abs_path).unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
+    let metadata = build_image_metadata(rel_path, &format, width, height, &chunks);
+    let mut entry = ImageMetaCacheEntry {
+        name: name.to_owned(),
+        rel_path: rel_path.to_owned(),
+        mod_time: mod_time.to_owned(),
+        size,
+        width,
+        height,
+        metadata_scanned: true,
+        has_metadata: metadata.has_metadata,
+        has_workflow: !metadata.workflow.is_empty(),
+        positive: metadata.positive.clone(),
+        negative: metadata.negative.clone(),
+        model: metadata.model.clone(),
+        sampler: metadata.sampler.clone(),
+        loras: metadata.loras.clone(),
+        search_text: String::new(),
+    };
+    entry.search_text = build_search_text(&entry);
+    Ok((entry, metadata))
+}
+
 fn flush_pending_cache(
     data_dir: &Path,
     pending: &mut BTreeMap<String, ImageMetaCacheEntry>,
@@ -122,53 +163,75 @@ fn flush_pending_cache(
     }
 }
 
-fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: PathBuf) {
-    let mut pending_cache: BTreeMap<String, ImageMetaCacheEntry> = BTreeMap::new();
-    let mut cache_dirty = false;
-    let mut last_flush = Instant::now();
-    let flush_interval = Duration::from_millis(600);
+struct WarmupTask {
+    rel_path: String,
+    name: String,
+    mod_time: String,
+    size: i64,
+}
 
-    loop {
-        let request = if cache_dirty {
-            match rx.recv_timeout(flush_interval) {
-                Ok(request) => Some(request),
-                Err(RecvTimeoutError::Timeout) => {
-                    if flush_pending_cache(&data_dir, &mut pending_cache) {
-                        cache_dirty = false;
-                        last_flush = Instant::now();
-                    }
-                    continue;
-                }
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
-        } else {
-            match rx.recv() {
-                Ok(request) => Some(request),
-                Err(_) => break,
-            }
-        };
+struct WorkerState {
+    data_dir: PathBuf,
+    diag: bool,
+    pending_cache: BTreeMap<String, ImageMetaCacheEntry>,
+    cache_dirty: bool,
+    last_flush: Instant,
+    warmup_root: PathBuf,
+    warmup: VecDeque<WarmupTask>,
+    warmup_skipped: HashSet<String>,
+    warmup_done: usize,
+    warmup_total: usize,
+}
 
-        let Some(request) = request else {
-            break;
-        };
+impl WorkerState {
+    fn flush_if_due(&mut self, interval: Duration) {
+        if self.cache_dirty
+            && self.last_flush.elapsed() >= interval
+            && flush_pending_cache(&self.data_dir, &mut self.pending_cache)
+        {
+            self.cache_dirty = false;
+            self.last_flush = Instant::now();
+        }
+    }
+
+    fn handle_request(&mut self, request: WorkerRequest, tx: &Sender<WorkerEvent>) {
         match request {
             WorkerRequest::Scan {
                 root_dir,
                 output_dir,
                 app_dir,
             } => {
-                let roots = load_custom_roots(&data_dir);
-                let cache = load_image_meta_cache(&data_dir);
+                let roots = load_custom_roots(&self.data_dir);
+                let cache = load_image_meta_cache(&self.data_dir);
                 let images =
                     scan_gallery(&root_dir, &output_dir, app_dir.as_deref(), &roots, &cache);
                 drop(cache);
+                let mut warmup = VecDeque::new();
+                for image in &images {
+                    if !image.metadata_scanned || image.width == 0 || image.height == 0 {
+                        warmup.push_back(WarmupTask {
+                            rel_path: image.rel_path.clone(),
+                            name: image.name.clone(),
+                            mod_time: image.mod_time.clone(),
+                            size: image.size,
+                        });
+                    }
+                }
+                self.warmup_root = root_dir;
+                self.warmup = warmup;
+                self.warmup_skipped.clear();
+                self.warmup_done = 0;
+                self.warmup_total = self.warmup.len();
+                if self.diag {
+                    eprintln!("[diag] metadata warmup queued {} images", self.warmup_total);
+                }
                 let _ = tx.send(WorkerEvent::Scanned {
                     images,
                     custom_roots: roots,
                 });
             }
             WorkerRequest::LoadThumb { root_dir, rel_path } => {
-                let result = ensure_variant(&data_dir, &root_dir, "thumb", &rel_path)
+                let result = ensure_variant(&self.data_dir, &root_dir, "thumb", &rel_path)
                     .and_then(|path| decode_rgba(&path));
                 match result {
                     Ok(decoded) => {
@@ -188,7 +251,7 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
                 }
             }
             WorkerRequest::LoadPreview { root_dir, rel_path } => {
-                let result = ensure_variant(&data_dir, &root_dir, "preview", &rel_path)
+                let result = ensure_variant(&self.data_dir, &root_dir, "preview", &rel_path)
                     .and_then(|path| decode_rgba(&path));
                 match result {
                     Ok(decoded) => {
@@ -214,61 +277,129 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
                 mod_time,
                 size,
             } => {
-                let format = file_format_from_rel(&rel_path);
-                let abs_path = match resolve_root_path(&root_dir, &rel_path) {
-                    Ok(path) => path,
-                    Err(error) => {
-                        let _ = tx.send(WorkerEvent::Error(format!("resolve {rel_path}: {error}")));
-                        continue;
+                self.warmup_skipped.insert(rel_path.clone());
+                match scan_one_metadata(&root_dir, &rel_path, &name, &mod_time, size) {
+                    Ok((entry, metadata)) => {
+                        self.pending_cache.insert(rel_path, entry.clone());
+                        self.cache_dirty = true;
+                        let _ = tx.send(WorkerEvent::MetadataReady {
+                            entry: Box::new(entry),
+                            metadata: Box::new(metadata),
+                        });
                     }
-                };
-                let (width, height) = read_image_dimensions(&abs_path);
-                let chunks: BTreeMap<String, String> = if format == "png" {
-                    parse_png_text_chunks(&abs_path).unwrap_or_default()
-                } else {
-                    BTreeMap::new()
-                };
-                let metadata = build_image_metadata(&rel_path, &format, width, height, &chunks);
-                let mut entry = ImageMetaCacheEntry {
-                    name,
-                    rel_path: rel_path.clone(),
-                    mod_time,
-                    size,
-                    width,
-                    height,
-                    metadata_scanned: true,
-                    has_metadata: metadata.has_metadata,
-                    has_workflow: !metadata.workflow.is_empty(),
-                    positive: metadata.positive.clone(),
-                    negative: metadata.negative.clone(),
-                    model: metadata.model.clone(),
-                    sampler: metadata.sampler.clone(),
-                    loras: metadata.loras.clone(),
-                    search_text: String::new(),
-                };
-                entry.search_text = build_search_text(&entry);
-                pending_cache.insert(rel_path, entry.clone());
-                cache_dirty = true;
-                let _ = tx.send(WorkerEvent::MetadataReady {
-                    entry: Box::new(entry),
-                    metadata: Box::new(metadata),
-                });
+                    Err(error) => {
+                        let _ = tx.send(WorkerEvent::Error(error));
+                    }
+                }
             }
             WorkerRequest::LoadPromptLibrary => {
-                let rows = load_prompt_display_rows(&data_dir);
+                let rows = load_prompt_display_rows(&self.data_dir);
                 let _ = tx.send(WorkerEvent::PromptLibraryReady { rows });
             }
         }
-
-        if cache_dirty
-            && last_flush.elapsed() >= flush_interval
-            && flush_pending_cache(&data_dir, &mut pending_cache)
-        {
-            cache_dirty = false;
-            last_flush = Instant::now();
-        }
     }
-    if cache_dirty {
-        let _ = flush_pending_cache(&data_dir, &mut pending_cache);
+
+    fn process_one_warmup(&mut self, tx: &Sender<WorkerEvent>) -> bool {
+        let Some(task) = self.warmup.pop_front() else {
+            return false;
+        };
+        if self.warmup_skipped.remove(&task.rel_path) {
+            return true;
+        }
+        let root_dir = self.warmup_root.clone();
+        match scan_one_metadata(
+            &root_dir,
+            &task.rel_path,
+            &task.name,
+            &task.mod_time,
+            task.size,
+        ) {
+            Ok((entry, _metadata)) => {
+                self.pending_cache
+                    .insert(task.rel_path.clone(), entry.clone());
+                self.cache_dirty = true;
+                let _ = tx.send(WorkerEvent::MetadataWarmed {
+                    entry: Box::new(entry),
+                });
+            }
+            Err(error) => {
+                if self.diag {
+                    eprintln!("[diag] metadata warmup failed {}: {error}", task.rel_path);
+                }
+            }
+        }
+        self.warmup_done += 1;
+        if self.warmup.is_empty() && self.diag {
+            eprintln!(
+                "[diag] metadata warmup finished ({}/{})",
+                self.warmup_done, self.warmup_total
+            );
+        }
+        true
+    }
+}
+
+fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: PathBuf) {
+    let diag = std::env::var_os("COMFY_DIAG").is_some();
+    let mut state = WorkerState {
+        data_dir,
+        diag,
+        pending_cache: BTreeMap::new(),
+        cache_dirty: false,
+        last_flush: Instant::now(),
+        warmup_root: PathBuf::new(),
+        warmup: VecDeque::new(),
+        warmup_skipped: HashSet::new(),
+        warmup_done: 0,
+        warmup_total: 0,
+    };
+    let explicit_interval = Duration::from_millis(600);
+    let warmup_interval = Duration::from_millis(2500);
+
+    loop {
+        if !state.warmup.is_empty() {
+            match rx.try_recv() {
+                Ok(request) => {
+                    state.handle_request(request, &tx);
+                    state.flush_if_due(if state.warmup.is_empty() {
+                        explicit_interval
+                    } else {
+                        warmup_interval
+                    });
+                    continue;
+                }
+                Err(TryRecvError::Empty) => {
+                    state.process_one_warmup(&tx);
+                    state.flush_if_due(if state.warmup.is_empty() {
+                        explicit_interval
+                    } else {
+                        warmup_interval
+                    });
+                    continue;
+                }
+                Err(TryRecvError::Disconnected) => break,
+            }
+        }
+
+        let request = if state.cache_dirty {
+            match rx.recv_timeout(explicit_interval) {
+                Ok(request) => request,
+                Err(RecvTimeoutError::Timeout) => {
+                    state.flush_if_due(explicit_interval);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv() {
+                Ok(request) => request,
+                Err(_) => break,
+            }
+        };
+        state.handle_request(request, &tx);
+        state.flush_if_due(explicit_interval);
+    }
+    if state.cache_dirty {
+        let _ = flush_pending_cache(&state.data_dir, &mut state.pending_cache);
     }
 }
