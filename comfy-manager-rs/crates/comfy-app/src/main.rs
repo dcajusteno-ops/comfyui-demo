@@ -23,13 +23,13 @@ use comfy_core::gallery::{
 use comfy_core::health::DirectoryHealthSummary;
 use comfy_core::library::{
     load_favorite_groups, load_image_notes, load_image_tags, load_tags, save_favorite_groups,
+    PromptDisplayRow,
 };
 use comfy_core::prompt_extra::{load_prompt_templates, PromptTemplate};
 use comfy_core::settings::{load_settings, GalleryPerformanceSettings};
 use comfy_core::trash::{clean_expired_trash, TrashItem};
 use comfy_core::types::{
-    CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetadata, ImageNotesMap, ImageTagsMap,
-    PromptLibraryEntry, Tag,
+    CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetadata, ImageNotesMap, ImageTagsMap, Tag,
 };
 use comfy_platform::current_rss_bytes;
 use comfy_ui::fonts;
@@ -361,6 +361,8 @@ pub struct PrototypeApp {
     pub preview_failed: HashSet<String>,
     pub prompt_rows: Vec<PromptRow>,
     pub prompt_real: bool,
+    pub prompt_loaded: bool,
+    pub prompt_requested: bool,
     pub prompt_category: Option<String>,
     pub prompt_page: usize,
     pub prompt_filter_key: String,
@@ -550,6 +552,8 @@ impl PrototypeApp {
             preview_failed: HashSet::new(),
             prompt_rows: demo_prompt_rows(),
             prompt_real: false,
+            prompt_loaded: false,
+            prompt_requested: false,
             prompt_category: None,
             prompt_page: 0,
             prompt_filter_key: String::new(),
@@ -578,13 +582,21 @@ impl PrototypeApp {
         if demo_mode {
             app.prepare_demo(ctx);
         } else if configured {
-            app.load_prompt_library();
+            app.prompt_rows.clear();
             app.start_scan();
             let _ = clean_expired_trash(
                 &app.app_paths.app_dir,
                 &app.data_dir,
                 app.trash_retention_days,
             );
+        }
+        if let Ok(screen) = std::env::var("COMFY_START_SCREEN") {
+            app.gate = match screen.trim().to_ascii_lowercase().as_str() {
+                "prompt" => GateScreen::Prompt,
+                "lightbox" => GateScreen::Lightbox,
+                "settings" => GateScreen::Settings,
+                _ => GateScreen::Gallery,
+            };
         }
         if app.always_on_top {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
@@ -623,10 +635,16 @@ impl PrototypeApp {
         self.prompt_rows = demo_prompt_rows();
         self.prompt_templates = demo_templates();
         self.prompt_real = false;
+        self.prompt_loaded = true;
+        self.prompt_requested = false;
         self.refresh_page(ctx);
     }
 
-    fn load_prompt_library(&self) {
+    pub fn load_prompt_library(&mut self) {
+        if self.prompt_requested {
+            return;
+        }
+        self.prompt_requested = true;
         if let Some(tx) = &self.worker_tx {
             let _ = tx.send(WorkerRequest::LoadPromptLibrary);
         }
@@ -870,7 +888,6 @@ impl PrototypeApp {
                     let handle = spawn_worker(self.data_dir.clone());
                     self.worker_tx = Some(handle.tx);
                     self.worker_rx = Some(handle.rx);
-                    self.load_prompt_library();
                 }
                 self.prompt_templates = load_prompt_templates(&self.data_dir);
                 self.start_scan();
@@ -1014,7 +1031,6 @@ impl PrototypeApp {
                     item.model = entry.model.clone();
                     item.sampler = entry.sampler.clone();
                     item.loras = entry.loras.clone();
-                    item.search_text = entry.search_text.clone();
                     item.has_metadata = entry.has_metadata;
                     item.has_workflow = entry.has_workflow;
                     item.metadata_scanned = entry.metadata_scanned;
@@ -1035,8 +1051,10 @@ impl PrototypeApp {
                 self.refresh_page(ctx);
                 ctx.request_repaint();
             }
-            WorkerEvent::PromptLibraryReady { entries } => {
-                self.apply_prompt_library(entries);
+            WorkerEvent::PromptLibraryReady { rows } => {
+                self.prompt_loaded = true;
+                self.prompt_requested = false;
+                self.apply_prompt_display_rows(rows);
                 ctx.request_repaint();
             }
             WorkerEvent::Error(message) => {
@@ -1048,32 +1066,26 @@ impl PrototypeApp {
         }
     }
 
-    fn apply_prompt_library(&mut self, entries: Vec<PromptLibraryEntry>) {
-        if entries.is_empty() {
+    pub fn apply_prompt_display_rows(&mut self, rows: Vec<PromptDisplayRow>) {
+        if rows.is_empty() {
             return;
         }
-        self.prompt_rows = entries
+        self.prompt_rows = rows
             .into_iter()
-            .map(|entry| {
-                let en = if !entry.text_en.is_empty() {
-                    entry.text_en.clone()
-                } else {
-                    entry.text_zh.clone()
-                };
-                let zh = if entry.text_zh != en {
-                    entry.text_zh.clone()
-                } else {
-                    String::new()
-                };
-                let category = if entry.category.trim().is_empty() {
-                    "未分类".to_owned()
-                } else {
-                    entry.category.trim().to_owned()
-                };
-                PromptRow { en, zh, category }
+            .map(|row| PromptRow {
+                en: row.en,
+                zh: row.zh,
+                category: row.category,
             })
             .collect();
         self.prompt_real = true;
+        if std::env::var_os("COMFY_DIAG").is_some() {
+            eprintln!(
+                "[diag] prompt rows={} rss={:.1} MB",
+                self.prompt_rows.len(),
+                rss_mb()
+            );
+        }
         self.prompt_category = None;
         self.prompt_page = 0;
         self.prompt_selected = 0;
@@ -1351,6 +1363,7 @@ impl PrototypeApp {
             || !self.thumb_requests.is_empty()
             || !self.metadata_requests.is_empty()
             || self.preview_request.is_some()
+            || (self.gate == GateScreen::Prompt && self.prompt_requested && !self.prompt_loaded)
     }
 
     fn draw_gate_bar(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect) {

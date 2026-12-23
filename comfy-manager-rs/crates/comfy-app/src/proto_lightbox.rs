@@ -580,10 +580,52 @@ impl PrototypeApp {
         let info_top = negative_bottom + 10.0;
         let info_bottom_limit = area.bottom() - filmstrip_h - 4.0;
         if info_top + 76.0 <= info_bottom_limit {
-            let info_card = Rect::from_min_size(
-                egui::pos2(hud_rect.left(), info_top),
-                Vec2::new(hud_rect.width(), 84.0),
-            );
+            let can_two_rows = info_top + 110.0 <= info_bottom_limit;
+            let tag_list: Vec<Tag> = self.tags.clone();
+            let assigned: Vec<String> = self
+                .image_tags
+                .get(&item.rel_path)
+                .cloned()
+                .unwrap_or_default();
+            let card_left = hud_rect.left();
+            let card_w = hud_rect.width();
+            let chips_left = card_left + 14.0;
+            let chips_right = card_left + card_w - 14.0;
+            let max_rows = if can_two_rows { 2usize } else { 1usize };
+            let chip_h = 22.0;
+            let row_step = 26.0;
+            let usable_right = chips_right - if tag_list.len() > 1 { 30.0 } else { 0.0 };
+            let mut placed: Vec<(Tag, Rect)> = Vec::new();
+            let mut hidden = 0usize;
+            let mut cx = chips_left;
+            let mut row = 0usize;
+            for tag in &tag_list {
+                let width = 20.0 + tag.name.chars().count() as f32 * 10.5;
+                if cx + width > usable_right && cx > chips_left + 0.5 {
+                    if row + 1 < max_rows {
+                        row += 1;
+                        cx = chips_left;
+                    } else {
+                        hidden += 1;
+                        continue;
+                    }
+                }
+                let chip_rect = Rect::from_min_size(
+                    egui::pos2(cx, info_top + 28.0 + row as f32 * row_step),
+                    Vec2::new(width.min(usable_right - chips_left), chip_h),
+                );
+                placed.push((tag.clone(), chip_rect));
+                cx += width + 6.0;
+            }
+            let used_rows = placed
+                .iter()
+                .map(|(_, rect)| ((rect.top() - info_top - 28.0) / row_step).round() as usize)
+                .max()
+                .map(|row| row + 1)
+                .unwrap_or(1);
+            let card_h = 84.0 + (used_rows.saturating_sub(1)) as f32 * row_step;
+            let info_card =
+                Rect::from_min_size(egui::pos2(card_left, info_top), Vec2::new(card_w, card_h));
             widgets::fill_rounded(
                 &painter,
                 info_card,
@@ -605,29 +647,11 @@ impl PrototypeApp {
                 Color32::from_gray(170),
             );
 
-            let tag_list: Vec<Tag> = self.tags.clone();
-            let assigned: Vec<String> = self
-                .image_tags
-                .get(&item.rel_path)
-                .cloned()
-                .unwrap_or_default();
-            let mut chip_x = info_card.left() + 14.0;
-            let chips_right = info_card.right() - 14.0;
-            let mut shown = 0usize;
             let mut clicked_tag: Option<String> = None;
-            for tag in &tag_list {
+            for (tag, chip_rect) in &placed {
                 let active = assigned.iter().any(|id| id == &tag.id);
-                let label = tag.name.as_str();
-                let width = 22.0 + label.chars().count() as f32 * 11.5;
-                if chip_x + width > chips_right {
-                    break;
-                }
-                let chip_rect = Rect::from_min_size(
-                    egui::pos2(chip_x, info_card.top() + 28.0),
-                    Vec2::new(width, 22.0),
-                );
                 let response = ui.interact(
-                    chip_rect,
+                    *chip_rect,
                     Id::unique(("lightbox-tag", &tag.id)),
                     Sense::click(),
                 );
@@ -636,19 +660,24 @@ impl PrototypeApp {
                 }
                 let color = parse_tag_color(&tag.color);
                 if active {
-                    widgets::fill_rounded(&painter, chip_rect, 11.0, color);
+                    widgets::fill_rounded(&painter, *chip_rect, 11.0, color);
                     painter.text(
                         chip_rect.center(),
                         Align2::CENTER_CENTER,
-                        label,
+                        &tag.name,
                         fonts::bold(10.5),
                         Color32::from_rgb(18, 18, 22),
                     );
                 } else {
-                    widgets::fill_rounded(&painter, chip_rect, 11.0, Color32::from_white_alpha(18));
+                    widgets::fill_rounded(
+                        &painter,
+                        *chip_rect,
+                        11.0,
+                        Color32::from_white_alpha(18),
+                    );
                     widgets::stroke_rounded(
                         &painter,
-                        chip_rect,
+                        *chip_rect,
                         11.0,
                         Color32::from_white_alpha(36),
                         1.0,
@@ -656,17 +685,14 @@ impl PrototypeApp {
                     painter.text(
                         chip_rect.center(),
                         Align2::CENTER_CENTER,
-                        label,
+                        &tag.name,
                         fonts::regular(10.5),
                         Color32::from_gray(210),
                     );
                 }
                 if response.clicked() {
                     clicked_tag = Some(tag.id.clone());
-                    break;
                 }
-                chip_x += width + 6.0;
-                shown += 1;
             }
             if let Some(tag_id) = clicked_tag {
                 let is_active = self
@@ -700,11 +726,13 @@ impl PrototypeApp {
                     fonts::regular(10.5),
                     Color32::from_gray(130),
                 );
-            } else if shown < tag_list.len() {
+            } else if hidden > 0 {
+                let last_row_y =
+                    info_card.top() + 28.0 + (used_rows.saturating_sub(1)) as f32 * row_step;
                 painter.text(
-                    egui::pos2(chips_right, info_card.top() + 39.0),
+                    egui::pos2(chips_right, last_row_y + chip_h / 2.0),
                     Align2::RIGHT_CENTER,
-                    format!("+{}", tag_list.len() - shown),
+                    format!("+{hidden}"),
                     fonts::regular(10.0),
                     Color32::from_gray(140),
                 );
@@ -715,7 +743,10 @@ impl PrototypeApp {
                 self.note_draft = self.notes.get(&item.rel_path).cloned().unwrap_or_default();
             }
             let note_rect = Rect::from_min_size(
-                egui::pos2(info_card.left() + 14.0, info_card.top() + 54.0),
+                egui::pos2(
+                    info_card.left() + 14.0,
+                    info_card.top() + 54.0 + (used_rows.saturating_sub(1)) as f32 * row_step,
+                ),
                 Vec2::new(info_card.width() - 28.0, 22.0),
             );
             let note_frame = egui::Frame::NONE
@@ -732,8 +763,7 @@ impl PrototypeApp {
                     .font(fonts::regular(11.0))
                     .text_color(Color32::from_gray(225))
                     .hint_text(
-                        egui::RichText::new("添加备注（自动保存到 image-notes.json）")
-                            .color(Color32::from_gray(120)),
+                        egui::RichText::new("添加备注（自动保存）").color(Color32::from_gray(120)),
                     ),
             );
             if note_response.changed() {

@@ -11,7 +11,7 @@ struct Entry {
 
 /// Rasterizes Lucide SVGs on demand and caches the resulting textures.
 pub struct IconCache {
-    entries: HashMap<(String, u16, [u8; 4]), Entry>,
+    entries: HashMap<(String, u16), Entry>,
     bytes: usize,
 }
 
@@ -41,26 +41,16 @@ impl IconCache {
         self.entries.is_empty()
     }
 
-    pub fn texture(
-        &mut self,
-        ctx: &Context,
-        name: &str,
-        px: u16,
-        color: Color32,
-    ) -> Option<TextureHandle> {
+    pub fn texture(&mut self, ctx: &Context, name: &str, px: u16) -> Option<TextureHandle> {
         let px = px.max(8);
-        let key = (name.to_owned(), px, color.to_array());
+        let key = (name.to_owned(), px);
         if let Some(entry) = self.entries.get(&key) {
             return Some(entry.handle.clone());
         }
         let svg = icons_data::lookup(name)?;
-        let image = rasterize(svg, px, color)?;
+        let image = rasterize(svg, px, Color32::WHITE)?;
         let bytes = px as usize * px as usize * 4;
-        let handle = ctx.load_texture(
-            format!("icon:{name}:{px}:{color:?}"),
-            image,
-            TextureOptions::LINEAR,
-        );
+        let handle = ctx.load_texture(format!("icon:{name}:{px}"), image, TextureOptions::LINEAR);
         self.bytes += bytes;
         self.entries.insert(
             key,
@@ -83,12 +73,12 @@ impl IconCache {
         let side = rect.width().min(rect.height());
         let centered = Rect::from_center_size(rect.center(), egui::vec2(side, side));
         let px = (side * ctx.pixels_per_point()).ceil() as u16;
-        if let Some(texture) = self.texture(ctx, name, px.max(12), color) {
+        if let Some(texture) = self.texture(ctx, name, px.max(12)) {
             painter.image(
                 texture.id(),
                 centered,
                 Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
+                color,
             );
         } else {
             // Visible fallback so missing icons are obvious in prototypes.

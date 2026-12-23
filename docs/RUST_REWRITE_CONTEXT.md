@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第二切片：真实本地数据接入 + 管理功能已落地）
+最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第二切片 + 用户真实图库验证与内存优化已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,7 +8,7 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚，Phase 1 第二切片）**：在第一切片真实数据读取之上，补齐回收站（移入/列表/恢复/删除/清空/保留期清理）、标签与备注编辑（灯箱「标签与备注」卡片自动保存）、提示词模板/自定义词条/导入（`prompt-templates.json`、`custom-prompt-entries.json`、`.json/.csv/.txt`）、自定义根目录管理、收藏分组新建/删除、设置中心 6 个分区（外观/性能/回收站/收藏夹/文件夹/缓存与健康）、通用确认与输入弹窗。`comfy-core` 新增 `trash.rs` / `prompt_extra.rs` / `health.rs`，扩展 `library.rs` / `settings.rs` / `store.rs`；`comfy-platform` 新增 `pick_file`。41 个测试通过（core 32 + media 3 + ui 6）；已用合成夹具通过 `--shots-settings` / `--shots-modals` / `--shots-flow` / `--shots-submit` 截图与端到端验证（删除→回收站→恢复文件落盘、模板/词条/分组写入、状态提示省略）。实测真实数据模式 WS 125–136 MB / PrivateWS 56–57 MB（WebView2 进程 0），与第一切片基本持平。下一步是自动规则、数据视界、内置文档、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-23 晚，Phase 1 第二切片）**：在第一切片真实数据读取之上，补齐回收站（移入/列表/恢复/删除/清空/保留期清理）、标签与备注编辑（灯箱「标签与备注」卡片自动保存）、提示词模板/自定义词条/导入（`prompt-templates.json`、`custom-prompt-entries.json`、`.json/.csv/.txt`）、自定义根目录管理、收藏分组新建/删除、设置中心 6 个分区（外观/性能/回收站/收藏夹/文件夹/缓存与健康）、通用确认与输入弹窗。`comfy-core` 新增 `trash.rs` / `prompt_extra.rs` / `health.rs`，扩展 `library.rs` / `settings.rs` / `store.rs`；`comfy-platform` 新增 `pick_file`。41 个测试通过（core 32 + media 3 + ui 6）；已用合成夹具通过 `--shots-settings` / `--shots-modals` / `--shots-flow` / `--shots-submit` 截图与端到端验证（删除→回收站→恢复文件落盘、模板/词条/分组写入、状态提示省略）。实测真实数据模式 WS 125–136 MB / PrivateWS 56–57 MB（WebView2 进程 0），与第一切片基本持平。随后用用户本机真实 output（14,020 张 / 33.4 GB）与 Go 旧 data（24,038 条词库）完成真实图库验证，发现并修复图标缓存随悬停无限增长、元数据缓存双份常驻、词库启动常驻等问题：真实图库页 PrivateWS 100–176 MB → 78–90 MB，提示词助手 24,038 条 PrivateWS 71–75 MB。下一步是后台元数据预热、自动规则、数据视界、内置文档、快捷键/托盘等剩余功能面。
 
 ---
 
@@ -60,7 +60,7 @@ Phase 1 第二切片已落地（见 §6 第四条会话记录）。当前待办�
    - 拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作
    - 独立标签管理 UI（新建/改名/删除/配色；核心 CRUD 已有单测）
    - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
-2. **真实数据验证**：用用户本机真实 ComfyUI `output` 与 `data/` 跑一遍，与 Go 版逐屏对比（尤其是真实 PNG 的 tEXt 体积、JPEG/WebP 元数据、大图内存峰值、中文路径）。
+2. **真实数据后续**：真实图库首轮验证已完成（见 §6 第五条）；仍需逐屏对比 Go 版、补齐后台元数据低优先级预热队列（当前真实库约 4,711 张未缓存图片的元数据不会自动补齐，搜索/模型筛选在浏览到前只按名称/路径/备注/标签匹配）、验证 JPEG/WebP 元数据与大图峰值。
 3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
 4. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
 5. 注意：Rust 版回收站恢复放到 `root_dir + originalPath`；Go 版 `RestoreTrash` 是 `filepath.Join(a.imageDir, itemMeta.OriginalPath)`（上游行为待真实数据核对，如遇兼容问题再对齐）。
@@ -216,6 +216,33 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - **未验证**：用户本机真实 ComfyUI 数据；鼠标实际点击各按钮/弹窗输入/原生文件选择框/恢复-删除-清空按钮交互（目前通过核心单测 + 捕获动作端到端验证）；中文 IME；超大数据集内存峰值；JPEG/WebP 元数据解析；主题跨重启持久化（当前仅会话内）
 - **已知限制 / 后续处理**：性能设置里 `thumbPreferred`、`backgroundVariantWarmup`、初始批量大小仅持久化未接入 worker 策略；`pageSize` 与 `metadataLazy` 已生效；设置中心暂缺 toolmenu / shortcuts；标签 CRUD 核心已有但无独立管理界面；主题持久化待做；恢复路径与 Go 版实现不同（见 §4 待办 5）
 
+### 2026-12-23（用户真实图库验证与内存优化）
+
+用户提供真实输出路径 `F:\AIimg\ComfyUI-aki-v3.2\ComfyUI\output`（14,020 张图片，33.4 GB），要求继续移植并验证。把 `F:\demo\comfyui-demo-main\data`（851 MB：9,309 条 `image-meta-cache.json`、17,222 条系统词库 + 6,816 条自定义词条、3 个标签、自定义根目录 `output/多人` + 内置日期归档）复制到 `target/real-user-data`，`COMFY_APP_DIR=target/real-user-app`，未改动用户原 output / 原 data。
+
+**真实库首轮验证发现的问题与修复**
+- **图标缓存无限增长（最严重）**：`IconCache` 原来把 `color`（含 alpha）放进缓存 key，图库悬停动画每帧按渐变的 alpha 生成新纹理，真实交互 8 秒内图标 47→1000+、PrivateWS 100→176 MB 且持续上涨。改为按 `(name, px)` 只栅格化白色图标，绘制时用 `painter.image(..., color)` tint 上色；修复后稳定 21 个图标，内存不再随交互增长。
+- **Worker 元数据缓存常驻**：原来 worker 启动即加载并常驻完整 `image-meta-cache.json`，与 UI 的 `Vec<GalleryImage>` 双份重复。改为扫描时临时加载合并后 `drop`；新元数据放内存 overlay，600ms 防抖时与磁盘缓存合并写回。扫描后 RSS 167.8→138 MB。
+- **词库启动即加载且结构冗余**：原来启动就读取 45 MB `prompt-library`，UI 持有 24k 条完整 `PromptLibraryEntry`（含 search_text/preview 等）。改为进入提示词助手才加载，新增 `comfy_core::library::PromptDisplayRow` + `load_prompt_display_rows` 只反序列化 `text_en/text_zh/category`（+单测）；`apply_prompt_rows` 直接移动字段，进入页面显示「正在加载词库…」；`reload_prompt_rows` 改走精简解析。提示词页 24,038 条 PrivateWS 仅 71–75 MB。
+- **索引复制 searchText**：`scan_gallery` 不再把每条缓存的 `searchText` 复制进 `GalleryImage`；`matches_query` 改为直接匹配名称/路径/正反向提示词/模型/采样器/尺寸/LoRA/备注/标签，并新增回归单测 `search_matches_fields_without_cached_search_text`。
+- **灯箱标签与备注（真实图 3 个标签）**：标签 chips 由只能显示 2 个 + `+1` 改为最多两行自动换行（超出才显示 `+N`），3 个标签全部可点击；备注占位符缩短为「添加备注（自动保存）」。
+- 新增诊断环境变量 `COMFY_START_SCREEN=gallery|lightbox|prompt|settings`，并在 `COMFY_DIAG` 中输出 `prompt rows=N rss=...`。
+
+**真实库验证结果**
+- 扫描 14,020 张 / 约 33.4 GB；识别 6 模型 / 546 LoRA（缓存 + 当前页元数据）；标签 `Euler a 0 / SDXL 18 / Detail Boost 2379`；分页 281 页 × 50/页；真实扫描 + 5 张截图约 2.1 秒。
+- 灯箱真实显示 `catTowerNoobaiXL_chenkinnoobV12.safetensors`、LoRA、`euler_ancestral / simple / seed 7777 / 24 / 5.0`、正反向提示词、3 个标签、备注输入；提示词助手 24,038 条、2004 页 × 12；明暗截图已目视检查。
+- 内存（`measure-memory` 口径，无遗留同名进程，WebView2 0）：
+  - 真实图库页：WS 153.8–165.3 MB / **PrivateWS 78.1–89.6 MB** / Commit 118–130 MB（优化前 175–249 MB / 100–176 MB 且上涨）
+  - 提示词助手（24,038 条）：WS 147–151 MB / **PrivateWS 71–75 MB** / Commit 105–110 MB
+  - 合成夹具 6 图仍为 WS 125–136 MB / PrivateWS 56–57 MB。
+- 合成夹具回归：重跑 `--shots`（演示）、`--shots`（真实夹具）、`--shots-settings`、`--shots-modals`、`--shots-flow`、`--shots-submit` 全部成功；删除→回收站→恢复首项、存模板 2→3、新建词条 1、新建分组 2 结果符合预期，夹具已恢复 6 张图 + `old_draft.png`；截图 JPEG 已刷新。
+- 测试 43 个（core 34 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿。文档与截图已更新并镜像到主仓库 `docs/`。
+
+**真实数据已知限制（后续切片优先处理）**
+- Go 旧缓存只覆盖 9,309 / 14,020 张（11 月 8 日后新增约 4,711 张没有元数据缓存）；当前 `metadataLazy=true` 只按需解析当前页/灯箱，未像 Go 后台预热那样补齐全库，导致模型/LoRA 筛选与提示词搜索在未浏览到这些图前只按名称/路径/备注/标签匹配。真实库过滤条件与 Go 版逐屏对比时需注意。
+- 真实图中 `prompt-library` 45 MB 的词库解析若未来更大，可考虑分页/索引文件；当前按需加载后内存已可控。
+- 仍未做真实鼠标点击/弹窗输入/原生文件选择框交互验证与中文 IME 人工验证。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -229,7 +256,7 @@ cargo run --release -p comfy-app -- --shots-settings shots-settings
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 41 个测试
+cargo test --workspace                                 # 43 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

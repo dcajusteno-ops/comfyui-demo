@@ -78,7 +78,6 @@ pub fn scan_gallery(
                 image.model = entry.model.clone();
                 image.sampler = entry.sampler.clone();
                 image.loras = entry.loras.clone();
-                image.search_text = entry.search_text.clone();
                 image.has_metadata = entry.has_metadata;
                 image.has_workflow = entry.has_workflow;
                 image.metadata_scanned = entry.metadata_scanned;
@@ -372,12 +371,16 @@ pub fn matches_query(
         .unwrap_or_default();
     let loras = image.loras.join(" ");
     let tag_text = tag_names.join(" ");
+    let size_text = format!("{}x{}", image.width, image.height);
     let parts = [
         image.name.as_str(),
         image.rel_path.as_str(),
         image.prompt.as_str(),
+        image.negative.as_str(),
         image.model.as_str(),
+        image.sampler.as_str(),
         image.search_text.as_str(),
+        size_text.as_str(),
         note.as_str(),
         loras.as_str(),
         tag_text.as_str(),
@@ -537,6 +540,39 @@ mod tests {
         assert_eq!(result2.items.len(), 1);
         assert_eq!(result2.items[0].rel_path, "b.png");
         assert!(!result2.has_more);
+    }
+
+    #[test]
+    fn search_matches_fields_without_cached_search_text() {
+        let mut image = sample_image("2026-12-23/cat.png", "cat.png", "2026-12-23T01:00:00Z", 100);
+        image.prompt = "a cute cat".into();
+        image.negative = "bad hands".into();
+        image.sampler = "euler_ancestral".into();
+        image.width = 1024;
+        image.height = 1344;
+        image.loras = vec!["starLora_v2".into()];
+        image.search_text.clear();
+        let favorites: Vec<FavoriteGroup> = Vec::new();
+        let image_tags: ImageTagsMap = Default::default();
+        let tags: Vec<Tag> = Vec::new();
+        let notes: ImageNotesMap = Default::default();
+        let context = PageFilterContext {
+            favorites: &favorites,
+            image_tags: &image_tags,
+            tags: &tags,
+            notes: &notes,
+        };
+        for query in ["bad hands", "euler_ancestral", "1024x1344", "starlora_v2"] {
+            let page_query = PageQuery {
+                search_query: query.into(),
+                ..PageQuery::default()
+            };
+            assert_eq!(
+                paginate(std::slice::from_ref(&image), &page_query, &context).total,
+                1,
+                "query {query} should match"
+            );
+        }
     }
 
     #[test]

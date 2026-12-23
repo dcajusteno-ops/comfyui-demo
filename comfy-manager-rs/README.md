@@ -7,7 +7,7 @@ Comfy Manager 的 Rust 原生 UI 重构工程（B 方案）。目标：**UI 布�
 完整方案与阶段计划见：[docs/RUST_REWRITE_PLAN.md](docs/RUST_REWRITE_PLAN.md)
 交接记录（新会话 / 其他 AI 快速恢复）见：[docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md)
 
-## 当前状态：Phase 1 第二切片（真实数据接入 + 管理功能）
+## 当前状态：Phase 1 第二切片 + 真实图库验证与内存优化
 
 Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具备回收站 / 标签备注 / 模板词条 / 自定义根目录 / 设置中心等管理功能的版本，界面布局保持原样：
 
@@ -31,8 +31,8 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
   - 首次运行显示「选择 ComfyUI output 文件夹」绑定页（真实原生对话框）；绑定成功后写回 `settings.json` 并开始扫描
   - 后台 worker 线程：扫描 → 解析 PNG 元数据 → 生成缩略图/预览 → 写回 `image-meta-cache.json`（600ms 防抖），UI 线程只做上传纹理与绘制；启动时清理过期回收站；缩略图按可见卡片懒请求
   - **图库卡片**：真实图片/缩略图（cover 裁切不变形）、真实模型/采样器/体积、真实标签侧栏（名称/颜色/计数，点击切换标签筛选，当前标签显示为可清除 chip）、收藏心形（读写 favorites.json）、模型/LoRA 下拉切换、4 种排序、最近 7 天/今天/仅收藏筛选、搜索框、真实分页（每页数量读取性能设置）、卡片悬停操作（收藏/复制/信息/移入回收站，删除前弹确认框）
-  - **灯箱**：真实预览图（按原图比例）、真实 HUD 参数（模型/LoRA/采样器/调度器/种子/步数/CFG）、正反向提示词、胶片条、收藏/复制/信息/移入回收站按钮、「用此提示词」回填提示词编辑器；「标签与备注」卡片可点击标签 chips 添加/移除当前图片标签、单行编辑备注并自动保存到 `image-notes.json`
-  - **提示词助手**：读取真实词库（无文件时回退内置演示词条）、分类计数、搜索、分页、点击插入、复制/清空；提示词模板列表读写 `prompt-templates.json`，「存为模板」弹窗保存当前编辑器内容，点击模板回填编辑器；「新建词条」弹窗写入自定义词条；「导入词库」用原生文件选择框导入 `.json` / `.csv` / `.txt`（未绑定演示模式含内置 3 个模板）
+  - **灯箱**：真实预览图（按原图比例）、真实 HUD 参数（模型/LoRA/采样器/调度器/种子/步数/CFG）、正反向提示词、胶片条、收藏/复制/信息/移入回收站按钮、「用此提示词」回填提示词编辑器；「标签与备注」卡片标签 chips 支持两行换行（真实 3 个标签全部可见，超出显示 +N）、点击添加/移除当前图片标签、单行编辑备注并自动保存到 `image-notes.json`
+  - **提示词助手**：词库在首次进入该页面时按需加载（只解析展示所需的英文/中文/分类字段，24,038 条实测 PrivateWS 稳定在 ~75 MB），分类计数、搜索、分页、点击插入、复制/清空；提示词模板列表读写 `prompt-templates.json`，「存为模板」弹窗保存当前编辑器内容，点击模板回填编辑器；「新建词条」弹窗写入自定义词条；「导入词库」用原生文件选择框导入 `.json` / `.csv` / `.txt`（未绑定演示模式含内置 3 个模板）
   - **个人中心（设置中心，6 个分区）**：
     - 外观：深/浅色主题切换（当前仅会话内生效；Go 版存 localStorage，持久化待后续对齐）、窗口置顶开关（写入 settings.json `alwaysOnTop` 并下发 viewport 命令）
     - 性能：图库性能模式 / 每页数量 / 初始批量大小循环切换与 3 个开关，全部写入 settings.json 的 `galleryPerformance*` 字段；`pageSize` 与 `metadataLazy` 已实际生效（延迟元数据关闭后扫描完主动补齐全部元数据），`thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小暂仅持久化，尚未接入 worker 变体策略
@@ -48,7 +48,7 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
 
 ### 尚未移植（后续切片）
 
-自动规则引擎（`auto-rules.json` 与自动整理）、数据视界 / 统计页、内置文档查看器、启动器工具（`launcher-tools.json`）、日期工作台、快捷键设置（9 个动作，设置中心目前只有 6 个分区，toolmenu/shortcuts 未拆出）、壁纸与个人资料外观、灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为、拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作、独立标签管理（标签新建/改名/删除/配色；核心 CRUD 已实现并有单测，但尚无专门 UI；灯箱只能给现有标签打勾）、主题持久化、更多图片动作。Go/Vue 源码 `desktop-source/` 未做任何改动。
+自动规则引擎（`auto-rules.json` 与自动整理）、后台元数据低优先级预热队列（补齐真实库中未缓存图片的元数据，使全库搜索/模型筛选与 Go 版一致）、数据视界 / 统计页、内置文档查看器、启动器工具（`launcher-tools.json`）、日期工作台、快捷键设置（9 个动作，设置中心目前只有 6 个分区，toolmenu/shortcuts 未拆出）、壁纸与个人资料外观、灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为、拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作、独立标签管理（标签新建/改名/删除/配色；核心 CRUD 已实现并有单测，但尚无专门 UI；灯箱只能给现有标签打勾）、主题持久化、更多图片动作。Go/Vue 源码 `desktop-source/` 未做任何改动。
 
 ## 实测内存（Windows 11，1440×900 逻辑窗口 @200% 缩放）
 
@@ -59,6 +59,23 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
 | Rust Phase 0 原型（**glow**） | 127–166 MB | **62–82 MB** | release exe 9.7 MB |
 | Rust Phase 1 第一切片 · 本地图库（6 张测试图） | 126–137 MB | **51–62 MB** | Private 92–103 MB，WebView2 进程 0 |
 | Rust Phase 1 第二切片 · 真实数据 + 设置/回收站/模板（6 张测试图） | 125–136 MB | **56–57 MB** | Private 92–104 MB，WebView2 进程 0 |
+| Rust 真实用户图库 · 图库页（14,020 张索引，50 张/页） | 154–165 MB | **78–90 MB** | 优化后稳态 78–79 MB，Commit 118–130 MB，WebView2 0；优化前 100–176 MB 且随悬停持续增长 |
+| Rust 真实用户图库 · 提示词助手（24,038 条） | 147–151 MB | **71–75 MB** | Commit 105–110 MB；词库仅进入页面时按需加载 |
+
+### 真实图库验证（2026-12-23，用户本机 output）
+
+验证对象：`F:\AIimg\ComfyUI-aki-v3.2\ComfyUI\output`（14,020 张图片，约 33.4 GB），并把原 Go 版 `F:\demo\comfyui-demo-main\data`（851 MB，含 9,309 条 `image-meta-cache.json`、17,222 条系统词库 + 6,816 条自定义词条、3 个标签、2 个自定义根目录）复制到 `target/real-user-data` 后绑定验证；未改动用户原 `output` 与原 `data`。
+
+- 扫描 14,020 张、识别 6 个模型 / 546 个 LoRA（缓存 + 当前页元数据）、标签侧栏 `Euler a 0 / SDXL 18 / Detail Boost 2379`、分页 281 页 × 50 张/页；灯箱真实显示模型 `catTowerNoobaiXL...`、LoRA、`euler_ancestral / simple / seed 7777 / 24 / 5.0`、正反向提示词、3 个标签（换行显示）与备注输入；提示词助手 24,038 条、2004 页 × 12 条/页；图库/灯箱/提示词明暗主题截图已人工检查。
+- 扫描 + 5 张真实截图耗时约 2.1 秒；`COMFY_DIAG` 显示扫描后 RSS ~138 MB，稳态交互（`measure-memory` 口径）见上表。
+- 本轮针对真实大库做的优化：
+  1. **图标缓存去重**：`IconCache` 改为按 `(name, px)` 只栅格化一次白色图标，绘制时用顶点 tint 上色；修复了悬停动画每帧按 alpha/颜色生成新纹理（实测 8 秒涨到 1000+ 纹理、PrivateWS 从 100 涨到 176 MB 并持续上涨）的问题，修复后稳定 21 个图标。
+  2. **Worker 元数据缓存不再常驻**：扫描时临时加载 `image-meta-cache.json` 合并后释放；新提取的元数据先放内存 overlay，600ms 防抖时与磁盘缓存合并写回，避免 worker 与 UI 双份全量缓存。
+  3. **词库按需 + 精简解析**：进入提示词助手才读取词库，且只反序列化 `text_en/text_zh/category`（跳过 `search_text` 等大字段），24k 条词库不再常驻启动内存。
+  4. **索引不再复制 search_text**：扫描得到的图库项不再复制每张图的 `searchText`；搜索时直接匹配名称/路径/正反向提示词/模型/采样器/尺寸/LoRA/备注/标签（新增回归单测）。
+  5. **灯箱标签换行**：标签 chips 支持两行，真实数据的 3 个标签可全部点击；备注占位符缩短为「添加备注（自动保存）」。
+- 诊断环境变量新增 `COMFY_START_SCREEN=gallery|lightbox|prompt|settings`，便于测各页面内存。
+- **已知真实数据限制**：Go 旧缓存只覆盖 9,309 / 14,020 张图片（缓存写于 11 月 8 日，之后新增约 4,711 张未扫描）；当前 `metadataLazy=true` 只会为当前页/灯箱按需解析元数据，未像 Go 后台预热那样自动补齐全部未缓存图片的元数据，因此模型/LoRA 筛选和提示词搜索在未浏览到这些图片前只按文件名/路径/备注/标签匹配。后续切片将补后台低优先级预热队列。
 
 ## 运行
 
@@ -99,8 +116,9 @@ cargo run --release -p comfy-app -- --shots-submit shots-submit    # 存模板/�
 ## 诊断
 
 ```powershell
-$env:COMFY_DIAG = "1"                 # 输出分阶段 RSS / 扫描结果 / 失败原因到 stderr
+$env:COMFY_DIAG = "1"                 # 输出分阶段 RSS / 扫描结果 / 词库行数 / 失败原因到 stderr
 $env:COMFY_SIZE = "720x450"            # 覆盖窗口逻辑尺寸（测内存用）
+$env:COMFY_START_SCREEN = "prompt"     # 启动直接进入 gallery/lightbox/prompt/settings（测各页面内存）
 ```
 
 ## 重新生成令牌 / 图标
@@ -122,7 +140,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-当前共 41 个测试：`comfy-core` 32（store / binding / cache / paths / metadata / gallery / library / settings / trash / prompt_extra / health）、`comfy-media` 3（命名、缩放、变体缓存）、`comfy-ui` 6。
+当前共 43 个测试：`comfy-core` 34（store / binding / cache / paths / metadata / gallery / library / settings / trash / prompt_extra / health）、`comfy-media` 3（命名、缩放、变体缓存）、`comfy-ui` 6。
 
 ## 记录内存基线
 

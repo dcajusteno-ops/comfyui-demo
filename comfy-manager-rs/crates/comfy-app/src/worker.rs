@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use comfy_core::cache::{load_image_meta_cache, save_image_meta_cache};
 use comfy_core::gallery::{scan_gallery, GalleryImage};
-use comfy_core::library::{load_custom_prompt_entries, load_custom_roots, load_prompt_library};
+use comfy_core::library::{load_custom_roots, load_prompt_display_rows, PromptDisplayRow};
 use comfy_core::metadata::{
     build_image_metadata, build_search_text, parse_png_text_chunks, read_image_dimensions,
 };
 use comfy_core::paths::resolve_root_path;
-use comfy_core::types::{CustomRoot, ImageMetaCacheEntry, ImageMetadata, PromptLibraryEntry};
+use comfy_core::types::{CustomRoot, ImageMetaCacheEntry, ImageMetadata};
 use comfy_media::variants::{decode_rgba, ensure_variant};
 
 pub enum WorkerRequest {
@@ -67,7 +67,7 @@ pub enum WorkerEvent {
         metadata: Box<ImageMetadata>,
     },
     PromptLibraryReady {
-        entries: Vec<PromptLibraryEntry>,
+        rows: Vec<PromptDisplayRow>,
     },
     Error(String),
 }
@@ -103,8 +103,27 @@ fn file_format_from_rel(rel_path: &str) -> String {
     }
 }
 
+fn flush_pending_cache(
+    data_dir: &Path,
+    pending: &mut BTreeMap<String, ImageMetaCacheEntry>,
+) -> bool {
+    if pending.is_empty() {
+        return true;
+    }
+    let mut cache = load_image_meta_cache(data_dir);
+    for (key, value) in pending.iter() {
+        cache.insert(key.clone(), value.clone());
+    }
+    if save_image_meta_cache(data_dir, &cache).is_ok() {
+        pending.clear();
+        true
+    } else {
+        false
+    }
+}
+
 fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: PathBuf) {
-    let mut cache = load_image_meta_cache(&data_dir);
+    let mut pending_cache: BTreeMap<String, ImageMetaCacheEntry> = BTreeMap::new();
     let mut cache_dirty = false;
     let mut last_flush = Instant::now();
     let flush_interval = Duration::from_millis(600);
@@ -114,7 +133,7 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
             match rx.recv_timeout(flush_interval) {
                 Ok(request) => Some(request),
                 Err(RecvTimeoutError::Timeout) => {
-                    if save_image_meta_cache(&data_dir, &cache).is_ok() {
+                    if flush_pending_cache(&data_dir, &mut pending_cache) {
                         cache_dirty = false;
                         last_flush = Instant::now();
                     }
@@ -139,8 +158,10 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
                 app_dir,
             } => {
                 let roots = load_custom_roots(&data_dir);
+                let cache = load_image_meta_cache(&data_dir);
                 let images =
                     scan_gallery(&root_dir, &output_dir, app_dir.as_deref(), &roots, &cache);
+                drop(cache);
                 let _ = tx.send(WorkerEvent::Scanned {
                     images,
                     custom_roots: roots,
@@ -226,7 +247,7 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
                     search_text: String::new(),
                 };
                 entry.search_text = build_search_text(&entry);
-                cache.insert(rel_path, entry.clone());
+                pending_cache.insert(rel_path, entry.clone());
                 cache_dirty = true;
                 let _ = tx.send(WorkerEvent::MetadataReady {
                     entry: Box::new(entry),
@@ -234,22 +255,20 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
                 });
             }
             WorkerRequest::LoadPromptLibrary => {
-                let mut entries = load_prompt_library(&data_dir).unwrap_or_default();
-                entries.extend(load_custom_prompt_entries(&data_dir));
-                entries.retain(|entry| !entry.text_en.is_empty() || !entry.text_zh.is_empty());
-                let _ = tx.send(WorkerEvent::PromptLibraryReady { entries });
+                let rows = load_prompt_display_rows(&data_dir);
+                let _ = tx.send(WorkerEvent::PromptLibraryReady { rows });
             }
         }
 
         if cache_dirty
             && last_flush.elapsed() >= flush_interval
-            && save_image_meta_cache(&data_dir, &cache).is_ok()
+            && flush_pending_cache(&data_dir, &mut pending_cache)
         {
             cache_dirty = false;
             last_flush = Instant::now();
         }
     }
     if cache_dirty {
-        let _ = save_image_meta_cache(&data_dir, &cache);
+        let _ = flush_pending_cache(&data_dir, &mut pending_cache);
     }
 }

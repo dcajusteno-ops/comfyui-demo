@@ -14,16 +14,11 @@ use crate::{GateScreen, Modal, PrototypeApp};
 
 impl PrototypeApp {
     pub fn reload_prompt_rows(&mut self) {
-        let mut entries =
-            comfy_core::library::load_prompt_library(&self.data_dir).unwrap_or_default();
-        entries.extend(comfy_core::library::load_custom_prompt_entries(
-            &self.data_dir,
-        ));
-        entries.retain(|entry| !entry.text_en.is_empty() || !entry.text_zh.is_empty());
-        if entries.is_empty() {
+        let rows = comfy_core::library::load_prompt_display_rows(&self.data_dir);
+        if rows.is_empty() {
             return;
         }
-        self.apply_prompt_library(entries);
+        self.apply_prompt_display_rows(rows);
     }
 
     pub fn perform_delete(&mut self, ctx: &Context, rel_path: &str) {

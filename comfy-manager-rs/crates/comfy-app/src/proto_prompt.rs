@@ -190,6 +190,10 @@ impl PrototypeApp {
     }
 
     pub fn draw_prompt(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
+        if !self.demo_mode && !self.prompt_loaded && !self.prompt_requested {
+            self.load_prompt_library();
+            ctx.request_repaint();
+        }
         let theme = self.theme.clone();
         let bg_painter = ui.painter().with_clip_rect(area);
         bg_painter.rect_filled(area, 0.0, theme.background());
@@ -216,16 +220,20 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(left, main_rect.top() + 54.0),
             Align2::LEFT_TOP,
-            format!(
-                "词库 {} 条 · {} · 模板 {} 个",
-                format_count(self.prompt_rows.len()),
-                if self.prompt_real {
-                    "本地提示词库"
-                } else {
-                    "内置演示词条"
-                },
-                self.prompt_templates.len()
-            ),
+            if self.prompt_requested && !self.prompt_loaded {
+                "正在加载词库…".to_owned()
+            } else {
+                format!(
+                    "词库 {} 条 · {} · 模板 {} 个",
+                    format_count(self.prompt_rows.len()),
+                    if self.prompt_real {
+                        "本地提示词库"
+                    } else {
+                        "内置演示词条"
+                    },
+                    self.prompt_templates.len()
+                )
+            },
             fonts::regular(12.0),
             theme.muted_fg(),
         );

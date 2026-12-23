@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use serde::Deserialize;
 
 use crate::paths::normalize_rel_path;
 use crate::store::{read_json, write_json_atomic};
@@ -604,6 +605,68 @@ pub fn load_custom_prompt_entries(data_dir: &Path) -> Vec<PromptLibraryEntry> {
         .collect()
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PromptDisplayRow {
+    pub en: String,
+    pub zh: String,
+    pub category: String,
+}
+
+#[derive(Deserialize, Default)]
+struct RawPromptDisplayRow {
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    text_en: String,
+    #[serde(default)]
+    text_zh: String,
+}
+
+fn push_prompt_display_row(raw: RawPromptDisplayRow, rows: &mut Vec<PromptDisplayRow>) {
+    let en_raw = raw.text_en.trim();
+    let zh_raw = raw.text_zh.trim();
+    let en = if !en_raw.is_empty() {
+        en_raw.to_owned()
+    } else {
+        zh_raw.to_owned()
+    };
+    let zh = if zh_raw != en {
+        zh_raw.to_owned()
+    } else {
+        String::new()
+    };
+    if en.is_empty() && zh.is_empty() {
+        return;
+    }
+    let category = if raw.category.trim().is_empty() {
+        "未分类".to_owned()
+    } else {
+        raw.category.trim().to_owned()
+    };
+    rows.push(PromptDisplayRow { en, zh, category });
+}
+
+/// Loads only the fields needed by the prompt assistant UI, avoiding materializing the
+/// multi-megabyte prompt library entries (search_text, preview, ids, ...) in memory.
+pub fn load_prompt_display_rows(data_dir: &Path) -> Vec<PromptDisplayRow> {
+    let mut rows = Vec::new();
+    let system: Vec<RawPromptDisplayRow> = read_json(&prompt_library_file(data_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    for raw in system {
+        push_prompt_display_row(raw, &mut rows);
+    }
+    let custom: Vec<RawPromptDisplayRow> = read_json(&custom_prompt_entries_file(data_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    for raw in custom {
+        push_prompt_display_row(raw, &mut rows);
+    }
+    rows
+}
+
 pub fn save_custom_prompt_entries(data_dir: &Path, entries: &[PromptLibraryEntry]) -> Result<()> {
     let normalized: Vec<PromptLibraryEntry> = entries
         .iter()
@@ -688,6 +751,36 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].text_en, "a cat");
         assert!(entries[0].search_text.contains("cat"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prompt_display_rows_are_compact_and_merged() {
+        let dir =
+            std::env::temp_dir().join(format!("comfy-prompt-display-test-{}", std::process::id()));
+        let prompt_dir = dir.join("prompt-library");
+        std::fs::create_dir_all(&prompt_dir).unwrap();
+        std::fs::write(
+            prompt_dir.join("all_prompts_merged.cleaned.json"),
+            r#"[{"id":"1","source":"test","category":"  cat  ","text_en":"  a cat  ","text_zh":"猫","search_text":"huge ignored field"},{"category":"","text_en":"","text_zh":"只有中文"}]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("custom-prompt-entries.json"),
+            r#"[{"source":"我的词库","category":"我的词条","text_en":"my tag","text_zh":"my tag"},{"category":"","text_en":" ","text_zh":""}]"#,
+        )
+        .unwrap();
+        let rows = load_prompt_display_rows(&dir);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].en, "a cat");
+        assert_eq!(rows[0].zh, "猫");
+        assert_eq!(rows[0].category, "cat");
+        assert_eq!(rows[1].en, "只有中文");
+        assert_eq!(rows[1].zh, "");
+        assert_eq!(rows[1].category, "未分类");
+        assert_eq!(rows[2].en, "my tag");
+        assert_eq!(rows[2].zh, "");
+        assert_eq!(rows[2].category, "我的词条");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
