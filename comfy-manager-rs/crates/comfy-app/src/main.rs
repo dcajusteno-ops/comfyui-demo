@@ -10,6 +10,7 @@ mod proto_prompt;
 mod proto_rules;
 mod proto_settings;
 mod proto_stats;
+mod proto_tags;
 mod samples;
 mod worker;
 
@@ -106,6 +107,18 @@ pub enum Modal {
         extra_actions: Vec<AutoRuleAction>,
         error: Option<String>,
     },
+    TagManager {
+        editing_id: Option<String>,
+        name: String,
+        category: String,
+        color: String,
+        batch_mode: bool,
+        selected: HashSet<String>,
+        batch_categorizing: bool,
+        batch_category: String,
+        tag_scroll: f32,
+        error: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +165,13 @@ pub enum CaptureAction {
     DateCustom(&'static str, &'static str),
     DateClear,
     DateOpenGallery,
+    TagManagerOpen,
+    TagCreateFlow,
+    TagEditFlow,
+    TagBatchMode,
+    TagDeleteFlow,
+    TagCleanupFlow,
+    TagEditOpen,
 }
 
 pub struct CaptureStep {
@@ -278,6 +298,66 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "docs-scroll-4.png",
                         action: CaptureAction::DocsScroll(99999.0),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-tags" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-dark.png",
+                        action: CaptureAction::TagManagerOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "tags-light.png",
+                        action: CaptureAction::TagManagerOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-edit-dark.png",
+                        action: CaptureAction::TagEditOpen,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-tags-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-flow-create.png",
+                        action: CaptureAction::TagCreateFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-flow-edit.png",
+                        action: CaptureAction::TagEditFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-flow-batch.png",
+                        action: CaptureAction::TagBatchMode,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-flow-delete.png",
+                        action: CaptureAction::TagDeleteFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "tags-flow-cleanup.png",
+                        action: CaptureAction::TagCleanupFlow,
                     },
                 ];
                 return Some((dir, steps));
@@ -1736,6 +1816,55 @@ impl PrototypeApp {
                         },
                     );
                 }
+            }
+            CaptureAction::TagManagerOpen => {
+                self.gate = GateScreen::Gallery;
+                self.modal = Some(proto_tags::default_tag_manager_modal());
+            }
+            CaptureAction::TagCreateFlow => {
+                self.gate = GateScreen::Gallery;
+                let _ = self.submit_tag_change(ctx, None, "测试标签", "测试", "#8b5cf6");
+                self.modal = Some(proto_tags::default_tag_manager_modal());
+            }
+            CaptureAction::TagEditFlow => {
+                self.gate = GateScreen::Gallery;
+                if let Some(tag) = self.tags.last().cloned() {
+                    let _ = self.submit_tag_change(
+                        ctx,
+                        Some(&tag.id),
+                        "测试标签改",
+                        "测试2",
+                        "#ef4444",
+                    );
+                }
+                self.modal = Some(proto_tags::default_tag_manager_modal());
+            }
+            CaptureAction::TagBatchMode => {
+                self.gate = GateScreen::Gallery;
+                let mut selected = HashSet::new();
+                if let Some(tag) = self.tags.last() {
+                    selected.insert(tag.id.clone());
+                }
+                self.modal = Some(proto_tags::tag_manager_batch_modal(selected));
+            }
+            CaptureAction::TagDeleteFlow => {
+                self.gate = GateScreen::Gallery;
+                if let Some(tag) = self.tags.last().cloned() {
+                    let _ = self.batch_delete_tags_now(ctx, &[tag.id]);
+                }
+                self.modal = Some(proto_tags::default_tag_manager_modal());
+            }
+            CaptureAction::TagEditOpen => {
+                self.gate = GateScreen::Gallery;
+                self.modal = Some(match self.tags.first() {
+                    Some(tag) => proto_tags::tag_edit_modal(tag),
+                    None => proto_tags::default_tag_manager_modal(),
+                });
+            }
+            CaptureAction::TagCleanupFlow => {
+                self.gate = GateScreen::Gallery;
+                let _ = self.cleanup_tag_references_now(ctx);
+                self.modal = Some(proto_tags::default_tag_manager_modal());
             }
             CaptureAction::DatePreset(preset) => {
                 self.gate = GateScreen::DateWorkbench;

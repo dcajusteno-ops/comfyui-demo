@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第七切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第八切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24 凌晨，Phase 1 第七切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台（`proto_date.rs`：当前范围/命中数、4 张统计卡、快捷筛选（时间范围/自定义日期/模型/LoRA/清空条件）、最近活跃日期 chips、与图库共享筛选条件并支持在图库中查看）。`gallery.rs` 新增 `image_date_key` 并修正 `matches_date_preset` 对 all 空日期键的处理。50 个测试通过（core 41 + media 3 + ui 6）；真实库日期工作台 PrivateWS 64.4–67.9 MB / WS 139.1–143.7 MB / Commit 100.1–105.3 MB。下一步是启动器工具、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-24 凌晨，Phase 1 第八切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI（`proto_tags.rs`：侧栏「管理」入口、彩色标签 chips、创建/编辑表单与 8 色调色板、批量分组/批量删除、清理无效关联；`library.rs` 新增 `batch_delete_tags` / `batch_update_tag_category` 与标签 CRUD 单测）。51 个测试通过（core 42 + media 3 + ui 6）；真实库日期工作台 PrivateWS 64.4–67.9 MB。下一步是启动器工具、快捷键/托盘等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）与第七切片（日期工作台）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）与第八切片（标签管理）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,7 +49,7 @@
 
 ## 4. 下一步
 
-Phase 1 第七切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第八切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
    - 启动器工具
@@ -57,7 +57,6 @@ Phase 1 第七切片已落地（见 §6 最近会话记录）。当前待办：
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
    - 灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为
    - 拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作
-   - 独立标签管理 UI（新建/改名/删除/配色；核心 CRUD 已有单测）
    - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
 2. **真实数据后续**：真实图库验证与后台元数据预热已完成（见 §6 第五、六条）；仍需与 Go 版逐屏对比、验证 JPEG/WebP 元数据与大图峰值。
 3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
@@ -331,6 +330,27 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/date-real.jpg`（真实库日期工作台）。
 - 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第八切片：标签管理 UI）
+
+**核心（comfy-core/src/library.rs）**
+- 新增 `batch_delete_tags(data_dir, ids)`：删除标签并同步清理 image-tags 中的引用，返回实际删除数量。
+- 新增 `batch_update_tag_category(data_dir, ids, category)`：批量设置标签分类（空分类归为「未分组」），返回更新数量。
+- 新增单测 `tag_crud_and_batch_operations`：覆盖 create/update/delete、批量分类、批量删除与 image-tags 清理。
+
+**界面（comfy-app/src/proto_tags.rs + proto_modal.rs + proto_common.rs + main.rs）**
+- 侧栏「标签」标题右侧新增「管理」按钮，点击打开 `Modal::TagManager` 弹窗（500×560，居中卡片 + 遮罩 + 阴影）；Esc / X 关闭。
+- 现有标签区：彩色 chip 按宽度自动换行（超出 150px 高度可滚轮滚动）；非批量模式每个 chip 带编辑（Pencil）/删除（Trash2）图标；批量模式点击 chip 勾选，选中显示主色描边与 Check 图标，未选中半透明。
+- 创建 / 编辑表单：标签名称、分类（编辑时 default/未分组显示为空）、8 色预设调色板（#3b82f6 / #10b981 / #f59e0b / #ef4444 / #8b5cf6 / #ec4899 / #06b6d4 / #84cc16）；创建空分类归 default，编辑空分类归「未分组」；空名称禁用提交；错误信息显示在表单底部。
+- 批量模式：显示已选数量；「批量分组」进入分类输入（留空为未分组）并确认；「删除选中 (N)」直接批量删除；操作后退出批量并刷新。
+- 底部「清理无效关联」调用 `cleanup_tag_references` 清理失效图片路径的标签关联，状态提示移除数量或「标签库很干净，没有发现无效关联」。
+- 所有变更后重新加载 tags / image-tags、刷新图库分页与侧栏标签计数。
+- 截图模式：`--shots-tags` 输出 `tags-dark.png` / `tags-light.png` / `tags-edit-dark.png`；`--shots-tags-flow` 输出创建 / 编辑 / 批量模式 / 删除 / 清理 5 步。
+
+**验证**
+- 合成夹具（`target/tags-data` 副本）：`--shots-tags-flow` 创建「测试标签」（3 个标签）→ 编辑为「测试标签改」红色 → 批量模式选中 → 删除（回到 2 个标签）→ 清理无效关联；`tags.json` 与 `image-tags.json` 与初始一致；明暗弹窗与编辑态截图目视检查通过。
+- 截图：`screenshots/tags.jpg`（标签管理弹窗）。
+- 测试 51 个（core 42 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -349,13 +369,15 @@ cargo run --release -p comfy-app -- --shots-docs shots-docs
 cargo run --release -p comfy-app -- --shots-docs-flow shots-docs-flow
 cargo run --release -p comfy-app -- --shots-date shots-date
 cargo run --release -p comfy-app -- --shots-date-flow shots-date-flow
+cargo run --release -p comfy-app -- --shots-tags shots-tags
+cargo run --release -p comfy-app -- --shots-tags-flow shots-tags-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 50 个测试
+cargo test --workspace                                 # 51 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

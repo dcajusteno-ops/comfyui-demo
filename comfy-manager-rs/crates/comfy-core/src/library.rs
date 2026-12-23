@@ -254,6 +254,55 @@ pub fn delete_tag(data_dir: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn batch_delete_tags(data_dir: &Path, ids: &[String]) -> Result<usize> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let mut tags = load_tags(data_dir);
+    let before = tags.len();
+    tags.retain(|tag| !ids.iter().any(|id| id == &tag.id));
+    let removed = before - tags.len();
+    if removed > 0 {
+        save_tags(data_dir, &tags)?;
+    }
+    let mut image_tags = load_image_tags(data_dir);
+    let mut changed = false;
+    for tag_ids in image_tags.values_mut() {
+        let before = tag_ids.len();
+        tag_ids.retain(|tag_id| !ids.iter().any(|id| id == tag_id));
+        if tag_ids.len() != before {
+            changed = true;
+        }
+    }
+    if changed {
+        save_image_tags(data_dir, &image_tags)?;
+    }
+    Ok(removed)
+}
+
+pub fn batch_update_tag_category(data_dir: &Path, ids: &[String], category: &str) -> Result<usize> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let category = if category.trim().is_empty() {
+        "未分组".to_owned()
+    } else {
+        category.trim().to_owned()
+    };
+    let mut tags = load_tags(data_dir);
+    let mut updated = 0;
+    for tag in &mut tags {
+        if ids.iter().any(|id| id == &tag.id) {
+            tag.category = category.clone();
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        save_tags(data_dir, &tags)?;
+    }
+    Ok(updated)
+}
+
 pub fn save_image_tags(data_dir: &Path, image_tags: &ImageTagsMap) -> Result<()> {
     write_json_atomic(&image_tags_file(data_dir), image_tags)
 }
@@ -735,6 +784,56 @@ mod tests {
         assert!(roots[0].enabled);
         assert!(roots[0].is_builtin);
         assert_eq!(roots[0].path, "日期归档");
+    }
+
+    #[test]
+    fn tag_crud_and_batch_operations() {
+        let dir = std::env::temp_dir().join(format!("comfy-tag-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = create_tag(&dir, " 精选 ", "#f59e0b", "").unwrap();
+        assert_eq!(first.name, "精选");
+        assert_eq!(first.category, "default");
+        let second = create_tag(&dir, "夜景", "#3b82f6", "场景").unwrap();
+        let third = create_tag(&dir, "人像", "#10b981", "场景").unwrap();
+        update_tag(
+            &dir,
+            &first.id,
+            Some("精选集"),
+            Some("#ef4444"),
+            Some("收藏"),
+        )
+        .unwrap();
+        let tags = load_tags(&dir);
+        assert_eq!(tags.len(), 3);
+        assert_eq!(tags[0].name, "精选集");
+        assert_eq!(tags[0].color, "#ef4444");
+        assert_eq!(tags[0].category, "收藏");
+        let mut image_tags: ImageTagsMap = Default::default();
+        image_tags.insert(
+            "a.png".into(),
+            vec![first.id.clone(), second.id.clone(), third.id.clone()],
+        );
+        save_image_tags(&dir, &image_tags).unwrap();
+        let updated =
+            batch_update_tag_category(&dir, &[second.id.clone(), third.id.clone()], "").unwrap();
+        assert_eq!(updated, 2);
+        let tags = load_tags(&dir);
+        assert!(tags
+            .iter()
+            .filter(|tag| tag.id == second.id || tag.id == third.id)
+            .all(|tag| tag.category == "未分组"));
+        let removed = batch_delete_tags(&dir, &[first.id.clone(), second.id.clone()]).unwrap();
+        assert_eq!(removed, 2);
+        let tags = load_tags(&dir);
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].id, third.id);
+        let image_tags = load_image_tags(&dir);
+        assert_eq!(image_tags.get("a.png").unwrap(), &vec![third.id.clone()]);
+        delete_tag(&dir, &third.id).unwrap();
+        assert!(load_tags(&dir).is_empty());
+        assert!(load_image_tags(&dir).get("a.png").unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

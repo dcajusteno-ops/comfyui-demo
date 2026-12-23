@@ -387,6 +387,35 @@ impl PrototypeApp {
             fonts::bold(11.0),
             theme.muted_fg(),
         );
+        let manage_rect = Rect::from_min_size(
+            egui::pos2(rect.right() - 18.0 - 44.0, y - 10.0),
+            Vec2::new(44.0, 20.0),
+        );
+        let manage_response = ui.interact(
+            manage_rect,
+            Id::unique("sidebar-tag-manage"),
+            Sense::click(),
+        );
+        if manage_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if manage_response.hovered() {
+            widgets::fill_rounded(&painter, manage_rect, 6.0, theme.accent());
+        }
+        painter.text(
+            manage_rect.center(),
+            Align2::CENTER_CENTER,
+            "管理",
+            fonts::regular(10.5),
+            if manage_response.hovered() {
+                theme.fg()
+            } else {
+                theme.muted_fg()
+            },
+        );
+        if manage_response.clicked() {
+            self.modal = Some(crate::proto_tags::default_tag_manager_modal());
+        }
         y += 20.0;
         let tag_rows: Vec<(String, String, Color32, usize)> = self
             .tags

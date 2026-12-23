@@ -7,9 +7,9 @@ Comfy Manager 的 Rust 原生 UI 重构工程（B 方案）。目标：**UI 布�
 完整方案与阶段计划见：[docs/RUST_REWRITE_PLAN.md](docs/RUST_REWRITE_PLAN.md)
 交接记录（新会话 / 其他 AI 快速恢复）见：[docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md)
 
-## 当前状态：Phase 1 第七切片（真实数据 + 后台预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台）
+## 当前状态：Phase 1 第八切片（真实数据 + 后台预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理）
 
-Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具备回收站 / 标签备注 / 模板词条 / 自定义根目录 / 设置中心 / 自动规则 / 工作台总览 / 内置文档 / 日期工作台等管理功能的版本，界面布局保持原样：
+Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具备回收站 / 标签备注 / 模板词条 / 自定义根目录 / 设置中心 / 自动规则 / 工作台总览 / 内置文档 / 日期工作台 / 标签管理等管理功能的版本，界面布局保持原样：
 
 - **Cargo workspace**：`comfy-core` / `comfy-media` / `comfy-platform` / `comfy-ui` / `comfy-app`
 - **渲染后端**：**eframe + glow（OpenGL）**。实测 wgpu 的 DX12/Vulkan 后端在初始化阶段枚举适配器就会占用 400–600 MB，已放弃。
@@ -19,7 +19,7 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
   - `paths.rs`：相对路径规范化、根目录约束、图片扩展名、跳过目录（node_modules/.git/.trash/comfy-manager*）、managed roots 扫描
   - `settings.rs` / `binding.rs`：绑定 ComfyUI `output` 目录（根目录 = 其父目录），写回 settings.json（`outputConfigured=true`、`pathVersion=2`）；`galleryPerformance*` 字段（mode auto/standard/performance、initialBatchSize 60、pageSize 50、thumbPreferred、backgroundVariantWarmup、metadataLazy）通过 extra 读写并保留未知字段；`update_settings` 原子更新
   - `cache.rs`：`data/image-meta-cache.json` 读写（modTime 采用 Go RFC3339Nano 同格式）
-  - `library.rs`：favorites（兼容旧版字符串数组 + 分组对象，支持新建分组/删除非默认分组）、tags / image-tags / image-notes（标签增删改、图片打标签/取消、备注读写）、custom-roots（version 3，内置日期归档根目录规范化且锁定；支持新增/删除/启用禁用，允许 rootDir 外的绝对路径）、提示词库 `prompt-library/all_prompts_merged.cleaned.json` 与 `custom-prompt-entries.json`
+  - `library.rs`：favorites（兼容旧版字符串数组 + 分组对象，支持新建分组/删除非默认分组）、tags / image-tags / image-notes（标签增删改、批量删除、批量设置分类、图片打标签/取消、备注读写；标签 CRUD/批量操作有单测）、custom-roots（version 3，内置日期归档根目录规范化且锁定；支持新增/删除/启用禁用，允许 rootDir 外的绝对路径）、提示词库 `prompt-library/all_prompts_merged.cleaned.json` 与 `custom-prompt-entries.json`
   - `trash.rs`：`app_dir/.trash/` + `data/trash-metadata.json`；移入回收站（重名追加时间戳）、列表（按删除时间倒序，自动核对缺失文件）、恢复（恢复至 root_dir + originalPath，冲突加时间后缀）、永久删除、批量恢复/删除、清空、按 `trashRetentionDays` 清理过期项
   - `prompt_extra.rs`：`prompt-templates.json` 模板增删查、`custom-prompt-entries.json` 自定义词条（与系统词库及我的词库判重，来源固定“我的词库”）、从 `.json` / `.csv` / `.txt` 导入词条（来源“外部导入”）
   - `health.rs`：目录与缓存健康统计（图片总数、空文件夹、失效标签/收藏引用、缩略图/预览缓存大小）、清理预览缓存、清理空文件夹、清理失效标签/收藏引用
@@ -41,8 +41,9 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
     - 收藏夹：分组列表、新建分组弹窗、删除非默认分组
     - 文件夹：当前绑定目录展示与重新选择、自定义根目录列表（启用开关、删除、原生文件夹选择框新增；内置日期归档根目录锁定不可删）
     - 缓存与健康：6 项统计卡片、清理预览缓存 / 清理空文件夹 / 清理失效标签引用 / 清理失效收藏引用 / 重新扫描 / 刷新健康检查、健康提示列表
-  - **通用弹窗层**：移入回收站确认、清空回收站确认、存为模板、新建词条、新建收藏分组、删除自动规则确认、新建 / 编辑自动规则
+  - **通用弹窗层**：移入回收站确认、清空回收站确认、存为模板、新建词条、新建收藏分组、删除自动规则确认、新建 / 编辑自动规则、标签管理
   - **后台元数据预热**：扫描后 worker 对缺少元数据的图片维护低优先级队列，只在没有 UI 请求（缩略图/预览/显式元数据/词库）时逐张解析 PNG 元数据并发送 `MetadataWarmed`；显式请求优先并跳过重复项；新元数据 overlay 每 2.5 秒与磁盘缓存合并写回；UI 对预热结果 400ms 节流刷新且不驻留 `metadata_details`。真实库 4,661 张未缓存图片约 11 秒补齐，全库搜索/模型/LoRA 筛选与 Go 版一致。
+  - **标签管理**：侧栏「标签」标题右侧「管理」按钮打开标签管理弹窗（500×560）：现有标签以彩色 chip 展示，非批量模式带编辑 / 删除图标；创建 / 编辑表单含标签名称、分类、8 色预设调色板；批量模式可勾选标签、批量分组（设置分类）或批量删除；底部「清理无效关联」调用 `cleanup_tag_references` 清理失效图片路径的标签关联；支持 Esc / X 关闭，操作后刷新侧栏标签计数与图库；`--shots-tags` / `--shots-tags-flow` 可截明暗弹窗、编辑态与增删改批量流程。
   - **日期工作台**：侧栏「日期产出」进入日期工作台，顶部卡片显示「当前范围 / 当前命中 N 张」与「在图库中查看」；4 张可点击统计卡（今日出图 / 昨日出图 / 最近7天 / 本月累计）；左侧「快捷筛选」卡（时间范围 全部/今天/昨天/最近7天/本月、指定日期范围开始/结束输入框、模型/LoRA 选择、清空条件）；右侧「最近活跃日期」卡（日期图片总数 + 最多 12 个日期 chip，点击切到单日自定义范围）；筛选条件与图库共享（`date_preset` / `date_start` / `date_end` / `model_filter` / `lora_filter`），页面支持滚轮滚动；`--shots-date` / `--shots-date-flow` 可截明暗页面与筛选流程，`COMFY_START_SCREEN=date`。
   - **内置文档**：侧栏「内置文档」进入使用文档页，顶部栏显示 BookOpen 图标、「使用文档」与 v3.3.1 徽标；正文为可滚动长页（滚轮滚动 + 右侧滚动条）：版本说明 Hero 卡片、核心能力 16 张双列卡片、快速上手 7 张步骤卡片、常用快捷操作 8 行（动作 + 键位徽标）、常见问题 9 张问答卡片与页脚；文本按宽度自动换行并动态计算卡片高度，内容宽度上限 960px 居中；`--shots-docs` / `--shots-docs-flow` 可截明暗首页与 4 段滚动位置，`COMFY_START_SCREEN=docs`。
   - **工作台总览**：侧栏「工作台总览」进入首页，顶部问候语与「收藏夹 / 数据视界 / 提示词助手」快捷按钮；左侧 Hero 聚焦最新作品（背景取自缩略图并叠加渐变、最新作品徽标、文件名、修改时间与体积、查看详情按钮，点击进入灯箱并可在关闭后返回工作台）；右侧 2×2 统计卡片显示今日新增 / 图片总数 / 存储占用（GB/MB 自动格式化）；底部「最近更新」横向胶片条展示最新 15 张（首张为 Hero），支持滚轮横向滚动与左右箭头翻页、「查看更多」/「查看全部」跳转默认目录；缩略图按可见项懒请求，统计与最近列表按需缓存（扫描/删除后失效）。`--shots-home` / `--shots-home-flow` 可截明暗首页与首页→灯箱→返回流程，`COMFY_START_SCREEN=home`。
@@ -50,12 +51,12 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
   - **数据视界**：侧栏「数据视界」进入统计页，包含今日新增 / 作品总量 / 活跃天数 / 存储占用卡片、最近作品缩略图与预览/在图库查看、最长连更 / 当前节奏 / 活跃日均产出 / 统计范围、按年/按月/按日的产出趋势图、标签分布条；`comfy-core/src/statistics.rs` 提供聚合与连更计算（2 个单测），`--shots-stats` 可截明暗两张图。
   - 顶部栏：主题切换、RSS / 纹理占用 / 字体数，状态消息超长自动省略不遮挡中间标签；未绑定且非截图模式时只显示绑定页
 - `comfy-ui`：令牌 / 239 个 Lucide 图标 / mmap 系统字体 / 主题 / 绘制工具（沿用 Phase 0）
-- `screenshots/`：Phase 0 样张 5 张 + Phase 1 真实数据截图 `gallery-real.jpg` / `lightbox-real.jpg` / `prompt-real.jpg` / `binding-dark.jpg`，以及第二切片 `settings-appearance.jpg` / `settings-performance.jpg` / `settings-trash.jpg` / `flow-trash-after-delete.jpg` / `settings-favorites.jpg` / `settings-folders.jpg` / `settings-cache.jpg` / `modal-delete.jpg` / `modal-template.jpg` / `modal-new-entry.jpg`，第三切片 `stats-real.jpg`，第四切片 `rules-real.jpg` / `rules-run.jpg` / `modal-rule-editor.jpg`，第五切片 `home-real.jpg`，第六切片 `docs.jpg`，第七切片 `date-real.jpg`
+- `screenshots/`：Phase 0 样张 5 张 + Phase 1 真实数据截图 `gallery-real.jpg` / `lightbox-real.jpg` / `prompt-real.jpg` / `binding-dark.jpg`，以及第二切片 `settings-appearance.jpg` / `settings-performance.jpg` / `settings-trash.jpg` / `flow-trash-after-delete.jpg` / `settings-favorites.jpg` / `settings-folders.jpg` / `settings-cache.jpg` / `modal-delete.jpg` / `modal-template.jpg` / `modal-new-entry.jpg`，第三切片 `stats-real.jpg`，第四切片 `rules-real.jpg` / `rules-run.jpg` / `modal-rule-editor.jpg`，第五切片 `home-real.jpg`，第六切片 `docs.jpg`，第七切片 `date-real.jpg`，第八切片 `tags.jpg`
 - CI：`.github/workflows/rust-ci.yml`（fmt / clippy -D warnings / test / build）
 
 ### 尚未移植（后续切片）
 
-启动器工具（`launcher-tools.json`）、快捷键设置（9 个动作，设置中心目前只有 6 个分区，toolmenu/shortcuts 未拆出）、壁纸与个人资料外观、灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为、拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作、独立标签管理（标签新建/改名/删除/配色；核心 CRUD 已实现并有单测，但尚无专门 UI；灯箱只能给现有标签打勾）、主题持久化、更多图片动作。Go/Vue 源码 `desktop-source/` 未做任何改动。
+启动器工具（`launcher-tools.json`）、快捷键设置（9 个动作，设置中心目前只有 6 个分区，toolmenu/shortcuts 未拆出）、壁纸与个人资料外观、灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为、拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作、主题持久化、更多图片动作。Go/Vue 源码 `desktop-source/` 未做任何改动。
 
 ## 实测内存（Windows 11，1440×900 逻辑窗口 @200% 缩放）
 
@@ -92,6 +93,7 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
 - **工作台总览验证**：真实库显示今日新增 0 / 图片总数 14020 / 存储占用 32.58 GB，Hero 为最新作品并显示 15 张最近更新的横向胶片条；合成夹具显示今日新增 4 / 图片总数 6 / 存储占用 0.42 MB；`--shots-home-flow` 验证从首页打开灯箱（1/6）并返回工作台；缩略图改为仅请求可见卡片后，真实库稳态 PrivateWS 从 95.8 MB 降到 88.8 MB（WS 164.3–178.1 MB / Commit 133.6–148.2 MB）；明暗主题截图目视检查无文字重叠。
 - **内置文档验证**：16 张核心能力卡片、7 张快速上手卡片、8 条快捷操作、9 条常见问题与页脚全部渲染；`--shots-docs-flow` 4 段滚动截图（核心能力下半 / 快速上手 / 快捷操作+常见问题 / 常见问题底部+页脚）目视检查无重叠、无截断；真实库实测 WS 148.9–153.1 MB / PrivateWS 72.4–76.7 MB / Commit 110.4–114.7 MB。
 - **日期工作台验证**：真实库显示今日出图 0 / 昨日出图 0 / 最近7天 1235 / 本月累计 1935 / 日期图片 14020，最近活跃日期 `2026-12-20 41 / 2026-12-19 1194 / 2026-12-08 2 / 2026-12-06 3 / 2026-12-03 695 …`；合成夹具显示今日 0 / 昨日 4 / 最近7天 6 / 本月 6；`--shots-date-flow` 验证今天（命中 0）→ 自定义 2026-12-23（命中 4）→ 清空条件（命中 6）→ 在图库中查看（图库 6 张）；真实库实测 WS 139.1–143.7 MB / PrivateWS 64.4–67.9 MB / Commit 100.1–105.3 MB。
+- **标签管理验证**：合成夹具（`target/tags-data` 副本）`--shots-tags-flow`：创建「测试标签」（3 个标签）→ 编辑为「测试标签改」红色 → 批量模式选中 → 删除（回到 2 个标签）→ 清理无效关联；`tags.json` / `image-tags.json` 与初始一致；明暗弹窗与编辑态截图目视检查通过；`comfy-core` 新增标签 CRUD / 批量删除 / 批量分类单测。
 
 ## 运行
 
@@ -130,6 +132,8 @@ cargo run --release -p comfy-app -- --shots-docs shots-docs
 cargo run --release -p comfy-app -- --shots-docs-flow shots-docs-flow
 cargo run --release -p comfy-app -- --shots-date shots-date
 cargo run --release -p comfy-app -- --shots-date-flow shots-date-flow
+cargo run --release -p comfy-app -- --shots-tags shots-tags
+cargo run --release -p comfy-app -- --shots-tags-flow shots-tags-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run   # 运行自动规则（会写入标签/收藏，请指向夹具副本）
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow # 新建/编辑/删除/错误提示流程
@@ -167,7 +171,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-当前共 50 个测试：`comfy-core` 41（store / binding / cache / paths / metadata / gallery / library / settings / trash / prompt_extra / health / statistics / auto_rules）、`comfy-media` 3（命名、缩放、变体缓存）、`comfy-ui` 6。
+当前共 51 个测试：`comfy-core` 42（store / binding / cache / paths / metadata / gallery / library / settings / trash / prompt_extra / health / statistics / auto_rules）、`comfy-media` 3（命名、缩放、变体缓存）、`comfy-ui` 6。
 
 ## 记录内存基线
 
