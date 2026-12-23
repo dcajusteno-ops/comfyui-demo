@@ -1,6 +1,7 @@
 mod app_paths;
 mod proto_common;
 mod proto_gallery;
+mod proto_home;
 mod proto_lightbox;
 mod proto_modal;
 mod proto_prompt;
@@ -52,6 +53,7 @@ use worker::{spawn as spawn_worker, WorkerEvent, WorkerRequest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateScreen {
+    Home,
     Gallery,
     Lightbox,
     Prompt,
@@ -139,6 +141,8 @@ pub enum CaptureAction {
     EditFirstRuleFlow,
     DeleteFirstRuleFlow,
     RuleEditorError,
+    HomeOpenLightbox,
+    HomeCloseLightbox,
 }
 
 pub struct CaptureStep {
@@ -217,6 +221,42 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "settings-cache.png",
                         action: CaptureAction::Settings(SettingsSection::CacheHealth),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-home-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Home,
+                        theme: CaptureTheme::Dark,
+                        file: "home-lightbox-dark.png",
+                        action: CaptureAction::HomeOpenLightbox,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Home,
+                        theme: CaptureTheme::Dark,
+                        file: "home-return-dark.png",
+                        action: CaptureAction::HomeCloseLightbox,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-home" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Home,
+                        theme: CaptureTheme::Dark,
+                        file: "home-dark.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Home,
+                        theme: CaptureTheme::Light,
+                        file: "home-light.png",
+                        action: CaptureAction::None,
                     },
                 ];
                 return Some((dir, steps));
@@ -458,7 +498,13 @@ pub struct PrototypeApp {
     pub preview: Option<PreviewTexture>,
     pub lightbox_items: Vec<GalleryImage>,
     pub lightbox_index: usize,
+    pub lightbox_return: GateScreen,
     pub gallery_scroll: f32,
+    pub home_recent: Vec<GalleryImage>,
+    pub home_stats: Option<StatisticsSummary>,
+    pub home_dirty: bool,
+    pub home_scroll: f32,
+    pub home_greeting: String,
     pub search_query: String,
     pub prompt_selected: usize,
     pub prompt_positive: String,
@@ -651,7 +697,13 @@ impl PrototypeApp {
             preview: None,
             lightbox_items: Vec::new(),
             lightbox_index: 0,
+            lightbox_return: GateScreen::Gallery,
             gallery_scroll: 0.0,
+            home_recent: Vec::new(),
+            home_stats: None,
+            home_dirty: true,
+            home_scroll: 0.0,
+            home_greeting: proto_home::pick_home_greeting(),
             search_query: String::new(),
             prompt_selected: 0,
             prompt_positive: String::from(
@@ -756,6 +808,7 @@ impl PrototypeApp {
                 "settings" => GateScreen::Settings,
                 "statistics" => GateScreen::Statistics,
                 "rules" | "auto-rules" => GateScreen::AutoRules,
+                "home" | "dashboard" => GateScreen::Home,
                 _ => GateScreen::Gallery,
             };
         }
@@ -918,6 +971,11 @@ impl PrototypeApp {
                 needed.insert(current.rel_path.clone());
             }
         }
+        if self.gate == GateScreen::Home {
+            for item in &self.home_recent {
+                needed.insert(item.rel_path.clone());
+            }
+        }
         needed
     }
 
@@ -939,6 +997,14 @@ impl PrototypeApp {
             {
                 return true;
             }
+        }
+        if self.gate == GateScreen::Home
+            && self
+                .home_recent
+                .iter()
+                .any(|item| item.rel_path == rel_path)
+        {
+            return true;
         }
         false
     }
@@ -1076,6 +1142,7 @@ impl PrototypeApp {
             } => {
                 self.scanning = false;
                 self.stats_dirty = true;
+                self.home_dirty = true;
                 self.custom_roots = custom_roots;
                 self.all_items = images;
                 self.favorites = load_favorite_groups(&self.data_dir);
@@ -1299,6 +1366,11 @@ impl PrototypeApp {
             .unwrap_or(0);
         self.lightbox_items = list;
         self.lightbox_index = index;
+        self.lightbox_return = if self.gate == GateScreen::Home {
+            GateScreen::Home
+        } else {
+            GateScreen::Gallery
+        };
         self.preview = None;
         self.preview_request = None;
         self.gate = GateScreen::Lightbox;
@@ -1548,6 +1620,20 @@ impl PrototypeApp {
                             name: rule.name.clone(),
                         },
                     );
+                }
+            }
+            CaptureAction::HomeOpenLightbox => {
+                self.gate = GateScreen::Home;
+                self.refresh_home();
+                let recent = self.home_recent.clone();
+                if let Some(first) = recent.first() {
+                    self.open_home_lightbox(ctx, &recent, &first.rel_path);
+                }
+            }
+            CaptureAction::HomeCloseLightbox => {
+                if self.gate == GateScreen::Lightbox {
+                    self.gate = self.lightbox_return;
+                    self.preview = None;
                 }
             }
             CaptureAction::RuleEditorError => {
@@ -1959,6 +2045,7 @@ impl eframe::App for PrototypeApp {
             self.draw_binding(&ctx, ui, content);
         } else {
             match self.gate {
+                GateScreen::Home => self.draw_home(&ctx, ui, content),
                 GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
                 GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
                 GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),

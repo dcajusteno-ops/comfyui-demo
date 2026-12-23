@@ -44,7 +44,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "LayoutDashboard",
         label: "工作台总览",
-        target: GateScreen::Gallery,
+        target: GateScreen::Home,
     },
     SidebarItem {
         icon: "FolderOpen",
@@ -313,6 +313,9 @@ impl PrototypeApp {
                         if self.gate == GateScreen::AutoRules {
                             self.auto_rules =
                                 comfy_core::auto_rules::load_auto_rules_store(&self.data_dir);
+                        }
+                        if self.gate == GateScreen::Home {
+                            self.home_dirty = true;
                         }
                     }
                 }

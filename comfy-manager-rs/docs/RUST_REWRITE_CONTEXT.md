@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第四切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则已落地）
+最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第五切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚，Phase 1 第四切片）**：第一切片完成真实数据读取（绑定/扫描/PNG 元数据/缩略图/图库/灯箱/提示词库/收藏）；第二切片补齐回收站、标签备注编辑、提示词模板/自定义词条/导入、自定义根目录、收藏分组、设置中心 6 分区与通用弹窗；第三切片补齐后台低优先级元数据预热（真实库 4,661 张约 11 秒补齐，全库 14,020 张元数据完整，模型 9 / LoRA 598）与数据视界统计页；第四切片补齐自动规则（`auto-rules.json` 读写、6 条默认规则、规则 CRUD、全局/单条开关、条件匹配、打标签/收藏分组/移动文件夹动作、运行摘要与错误记录、规则页与编辑/删除弹窗）。`comfy-core` 新增 `auto_rules.rs`（5 个单测），`comfy-app` 新增 `proto_rules.rs`。50 个测试通过（core 41 + media 3 + ui 6）；真实库规则页 PrivateWS 67.5–69 MB / WS 142.6–144.3 MB / Commit 96.8–101 MB；合成夹具运行 6 张 → 匹配 2 / 更新 2 / 错误 0，CRUD 流程通过。下一步是工作台总览、内置文档、启动器工具、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-23 晚，Phase 1 第五切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则（`auto_rules.rs`、`proto_rules.rs`、5 个单测）；第五切片补齐工作台总览（`proto_home.rs`：最新作品 Hero、今日新增/图片总数/存储占用卡片、最近更新横向胶片条、快捷入口、首页↔灯箱上下文返回、可见缩略图懒请求与统计缓存）。50 个测试通过（core 41 + media 3 + ui 6）；真实库工作台稳态 PrivateWS 88.8 MB / WS 164.3–178.1 MB / Commit 133.6–148.2 MB；真实库规则页 PrivateWS 67.5–69 MB。下一步是内置文档、启动器工具、日期工作台、快捷键/托盘等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）与第四切片（自动规则）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）与第五切片（工作台总览）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,10 +49,10 @@
 
 ## 4. 下一步
 
-Phase 1 第四切片已落地（见 §6 第七、八条会话记录）。当前待办：
+Phase 1 第五切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 工作台总览、内置文档查看器、启动器工具、日期工作台
+   - 内置文档查看器、启动器工具、日期工作台
    - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
    - 灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为
@@ -282,6 +282,21 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/rules-real.jpg`（真实库）、`rules-run.jpg`（夹具运行后）、`modal-rule-editor.jpg`；明暗主题与编辑/删除弹窗均目视检查无重叠/截断。
 - 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-23（第五切片：工作台总览）
+
+**界面（comfy-app/src/proto_home.rs + main.rs + proto_common.rs + proto_lightbox.rs）**
+- 侧栏「工作台总览」目标改为 `GateScreen::Home`，导航时置 `home_dirty`；`COMFY_START_SCREEN=home|dashboard` 可直接进入。
+- 首页布局对齐 Go `Home.vue`：顶部标题「工作台总览」+ 随机问候语 + 右侧「收藏夹 / 数据视界 / 提示词助手」快捷按钮；左侧约 65% 宽 Hero 卡片展示最新作品（背景为缩略图 cover + 白色 tint 与底部渐变遮罩，主图 contain 居中，最新作品徽标、文件名单行省略、修改时间 / 体积、查看详情按钮；整卡可点击打开灯箱）；右侧约 35% 宽展示「今日新增 / 图片总数 / 存储占用」三张统计卡（浅色/深色琥珀色值、GB/MB 自动格式化）；底部「最近更新」横向胶片条展示最新 15 张中的后 14 张，支持滚轮横向滚动、左右箭头翻页与「查看更多」卡片，「查看全部」与「查看更多」跳转默认目录并清空筛选。
+- 数据缓存：`home_stats: Option<StatisticsSummary>`（按 `day` 聚合，扫描/删除后失效）与 `home_recent: Vec<GalleryImage>`（按 modTime 降序取前 15）；`refresh_home` 仅在 dirty 时重算，避免每帧排序 14k 条。缩略图仅对 Hero 与当前可见卡片请求，`needed_rels` / `needed_rel` 在首页时保留 `home_recent` 的缩略图。
+- 灯箱上下文：新增 `lightbox_return: GateScreen`，从工作台打开灯箱时记录返回工作台，关闭 / Esc / 删除至空列表时回到来源页；灯箱底部提示文案按来源显示「返回工作台 / 返回图库」。`open_lightbox`（图库/统计页）行为保持返回图库。
+- 截图模式：`--shots-home` 输出 `home-dark.png` / `home-light.png`；`--shots-home-flow` 输出 `home-lightbox-dark.png`（首页首图进入灯箱 1/6）与 `home-return-dark.png`（返回工作台）。
+
+**验证**
+- 合成夹具：今日新增 4 / 图片总数 6 / 存储占用 0.42 MB；Hero 为 ComfyUI_00001_.png；底部 5 张最近图片 + 查看更多；明暗主题目视检查通过（修复了文件名与修改时间重叠）。
+- 真实库（`target/real-user-data` 副本）：今日新增 0 / 图片总数 14020 / 存储占用 32.58 GB；Hero 为最新作品，底部横向 14 张 + 查看更多并可左右滚动；`target/probe-screen-mem.ps1 -Screen home` 实测 WS 164.3–178.1 MB / PrivateWS 88.6–102.5 MB / Commit 133.6–148.2 MB，稳态 PrivateWS 88.8 MB；将缩略图请求限制为可见卡片后从 95.8 MB 降至 88.8 MB。
+- 截图：`screenshots/home-real.jpg`（真实库工作台）；`--shots-home-flow` 验证首页→灯箱→返回工作台流程通过。
+- 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -294,6 +309,8 @@ cargo run --release -p comfy-app -- --shots-binding shots-binding  # 绑定页�
 cargo run --release -p comfy-app -- --shots-settings shots-settings
 cargo run --release -p comfy-app -- --shots-stats shots-stats
 cargo run --release -p comfy-app -- --shots-rules shots-rules
+cargo run --release -p comfy-app -- --shots-home shots-home
+cargo run --release -p comfy-app -- --shots-home-flow shots-home-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow

@@ -34,6 +34,7 @@ impl PrototypeApp {
         match delete_image(&self.app_paths.app_dir, &self.data_dir, &root, rel_path) {
             Ok(trash_name) => {
                 self.all_items.retain(|item| item.rel_path != rel_path);
+                self.home_dirty = true;
                 self.metadata_details.remove(rel_path);
                 self.thumbs.remove(rel_path);
                 self.thumb_requests.remove(rel_path);
@@ -42,7 +43,7 @@ impl PrototypeApp {
                 if self.gate == GateScreen::Lightbox {
                     self.lightbox_items.retain(|item| item.rel_path != rel_path);
                     if self.lightbox_items.is_empty() {
-                        self.gate = GateScreen::Gallery;
+                        self.gate = self.lightbox_return;
                         self.lightbox_index = 0;
                     } else {
                         self.lightbox_index =

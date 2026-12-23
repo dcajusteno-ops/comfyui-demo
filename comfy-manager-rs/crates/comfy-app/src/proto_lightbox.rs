@@ -65,12 +65,12 @@ impl PrototypeApp {
 
     pub fn draw_lightbox(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
         if self.lightbox_items.is_empty() {
-            self.gate = GateScreen::Gallery;
+            self.gate = self.lightbox_return;
             return;
         }
         // keyboard navigation
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
-            self.gate = GateScreen::Gallery;
+            self.gate = self.lightbox_return;
             self.preview = None;
             return;
         }
@@ -152,7 +152,7 @@ impl PrototypeApp {
         // top bar
         let close_rect = Rect::from_min_size(area.min + Vec2::new(20.0, 16.0), Vec2::splat(36.0));
         if self.icon_button(ctx, ui, close_rect, "X", "lightbox-close") {
-            self.gate = GateScreen::Gallery;
+            self.gate = self.lightbox_return;
             self.preview = None;
             return;
         }
@@ -876,10 +876,15 @@ impl PrototypeApp {
         }
 
         // HUD toggle hint
-        let hint = if item.rel_path.starts_with(DEMO_PREFIX) {
-            "← / → 切换  ·  Esc 返回图库  ·  当前为演示数据".to_owned()
+        let back_label = if self.lightbox_return == GateScreen::Home {
+            "返回工作台"
         } else {
-            format!("← / → 切换  ·  Esc 返回图库  ·  {}", item.rel_path)
+            "返回图库"
+        };
+        let hint = if item.rel_path.starts_with(DEMO_PREFIX) {
+            format!("← / → 切换  ·  Esc {back_label}  ·  当前为演示数据")
+        } else {
+            format!("← / → 切换  ·  Esc {back_label}  ·  {}", item.rel_path)
         };
         painter.text(
             egui::pos2(area.center().x, area.bottom() - 10.0),
