@@ -1,5 +1,6 @@
 mod app_paths;
 mod proto_common;
+mod proto_docs;
 mod proto_gallery;
 mod proto_home;
 mod proto_lightbox;
@@ -60,6 +61,7 @@ pub enum GateScreen {
     Settings,
     Statistics,
     AutoRules,
+    Documentation,
 }
 
 pub enum Modal {
@@ -121,7 +123,7 @@ pub enum CaptureTheme {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CaptureAction {
     None,
     Settings(SettingsSection),
@@ -143,6 +145,7 @@ pub enum CaptureAction {
     RuleEditorError,
     HomeOpenLightbox,
     HomeCloseLightbox,
+    DocsScroll(f32),
 }
 
 pub struct CaptureStep {
@@ -239,6 +242,54 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "home-return-dark.png",
                         action: CaptureAction::HomeCloseLightbox,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-docs-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Documentation,
+                        theme: CaptureTheme::Dark,
+                        file: "docs-scroll-1.png",
+                        action: CaptureAction::DocsScroll(620.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Documentation,
+                        theme: CaptureTheme::Dark,
+                        file: "docs-scroll-2.png",
+                        action: CaptureAction::DocsScroll(1240.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Documentation,
+                        theme: CaptureTheme::Dark,
+                        file: "docs-scroll-3.png",
+                        action: CaptureAction::DocsScroll(1860.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Documentation,
+                        theme: CaptureTheme::Dark,
+                        file: "docs-scroll-4.png",
+                        action: CaptureAction::DocsScroll(99999.0),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-docs" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Documentation,
+                        theme: CaptureTheme::Dark,
+                        file: "docs-dark.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Documentation,
+                        theme: CaptureTheme::Light,
+                        file: "docs-light.png",
+                        action: CaptureAction::None,
                     },
                 ];
                 return Some((dir, steps));
@@ -505,6 +556,7 @@ pub struct PrototypeApp {
     pub home_dirty: bool,
     pub home_scroll: f32,
     pub home_greeting: String,
+    pub doc_scroll: f32,
     pub search_query: String,
     pub prompt_selected: usize,
     pub prompt_positive: String,
@@ -704,6 +756,7 @@ impl PrototypeApp {
             home_dirty: true,
             home_scroll: 0.0,
             home_greeting: proto_home::pick_home_greeting(),
+            doc_scroll: 0.0,
             search_query: String::new(),
             prompt_selected: 0,
             prompt_positive: String::from(
@@ -809,6 +862,7 @@ impl PrototypeApp {
                 "statistics" => GateScreen::Statistics,
                 "rules" | "auto-rules" => GateScreen::AutoRules,
                 "home" | "dashboard" => GateScreen::Home,
+                "docs" | "documentation" => GateScreen::Documentation,
                 _ => GateScreen::Gallery,
             };
         }
@@ -1622,6 +1676,10 @@ impl PrototypeApp {
                     );
                 }
             }
+            CaptureAction::DocsScroll(value) => {
+                self.gate = GateScreen::Documentation;
+                self.doc_scroll = value;
+            }
             CaptureAction::HomeOpenLightbox => {
                 self.gate = GateScreen::Home;
                 self.refresh_home();
@@ -2052,6 +2110,7 @@ impl eframe::App for PrototypeApp {
                 GateScreen::Settings => self.draw_settings(&ctx, ui, content),
                 GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
                 GateScreen::AutoRules => self.draw_rules(&ctx, ui, content),
+                GateScreen::Documentation => self.draw_docs(&ctx, ui, content),
             }
         }
         self.draw_modal(&ctx, ui);

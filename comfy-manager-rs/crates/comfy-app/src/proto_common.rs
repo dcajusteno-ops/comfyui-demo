@@ -79,7 +79,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "Book",
         label: "内置文档",
-        target: GateScreen::Gallery,
+        target: GateScreen::Documentation,
     },
     SidebarItem {
         icon: "Cog",
@@ -316,6 +316,9 @@ impl PrototypeApp {
                         }
                         if self.gate == GateScreen::Home {
                             self.home_dirty = true;
+                        }
+                        if self.gate == GateScreen::Documentation {
+                            self.doc_scroll = 0.0;
                         }
                     }
                 }

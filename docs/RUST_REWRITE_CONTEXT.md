@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第五切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览已落地）
+最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第六切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚，Phase 1 第五切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则（`auto_rules.rs`、`proto_rules.rs`、5 个单测）；第五切片补齐工作台总览（`proto_home.rs`：最新作品 Hero、今日新增/图片总数/存储占用卡片、最近更新横向胶片条、快捷入口、首页↔灯箱上下文返回、可见缩略图懒请求与统计缓存）。50 个测试通过（core 41 + media 3 + ui 6）；真实库工作台稳态 PrivateWS 88.8 MB / WS 164.3–178.1 MB / Commit 133.6–148.2 MB；真实库规则页 PrivateWS 67.5–69 MB。下一步是内置文档、启动器工具、日期工作台、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-23 晚，Phase 1 第六切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则（`auto_rules.rs`、`proto_rules.rs`、5 个单测）；第五切片补齐工作台总览（`proto_home.rs`）；第六切片补齐内置文档查看器（`proto_docs.rs`：版本说明 Hero、16 张核心能力卡片、7 张快速上手卡片、8 条快捷操作、9 条常见问题、页脚、滚轮滚动与滚动条）。50 个测试通过（core 41 + media 3 + ui 6）；真实库工作台稳态 PrivateWS 88.8 MB；内置文档页 PrivateWS 72.4–76.7 MB / WS 148.9–153.1 MB / Commit 110.4–114.7 MB。下一步是启动器工具、日期工作台、快捷键/托盘等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）与第五切片（工作台总览）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）与第六切片（内置文档）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,10 +49,10 @@
 
 ## 4. 下一步
 
-Phase 1 第五切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第六切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 内置文档查看器、启动器工具、日期工作台
+   - 启动器工具、日期工作台
    - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
    - 灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为
@@ -297,6 +297,21 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/home-real.jpg`（真实库工作台）；`--shots-home-flow` 验证首页→灯箱→返回工作台流程通过。
 - 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-23（第六切片：内置文档查看器）
+
+**界面（comfy-app/src/proto_docs.rs + main.rs + proto_common.rs）**
+- 侧栏「内置文档」目标改为 `GateScreen::Documentation`，进入时重置滚动位置；`COMFY_START_SCREEN=docs|documentation` 可直接进入。
+- 顶部栏：BookOpen 图标 + 「使用文档」+ v3.3.1 徽标，底部分隔线；正文内容宽度上限 960px 居中，左右留白 24px。
+- 内容与 Go `Documentation.vue` 对齐：版本说明 Hero 卡片（当前版本说明 / v3.3.1 使用说明 / 说明段落）；「核心能力」16 张双列卡片（图标、标题、描述）；「快速上手」7 张双列步骤卡片（标题 + 编号步骤）；「常用快捷操作」8 行双列（动作 + 键位徽标）；「常见问题」9 张单列问答卡片；页脚版本说明。
+- 布局：使用 `widgets::wrapped` 按内容宽度自动换行，动态计算每张卡片高度（同一行取较高者）；`doc_scroll` 支持滚轮滚动并 clamp 到最大滚动范围；右侧绘制滚动条轨道与滑块；仅绘制视口内块。
+- 截图模式：`--shots-docs` 输出 `docs-dark.png` / `docs-light.png`；`--shots-docs-flow` 输出 4 段滚动位置（`docs-scroll-1..4.png`）。
+
+**验证**
+- 合成夹具：`--shots-docs` 明暗两张目视检查通过（Hero、核心能力卡片、滚动条正常）；`--shots-docs-flow` 4 段滚动截图覆盖核心能力下半、快速上手、快捷操作、常见问题与页脚，无重叠/截断。
+- 真实库（`target/real-user-data` 副本）：`target/probe-screen-mem.ps1 -Screen docs` 实测 WS 148.9–153.1 MB / PrivateWS 72.4–76.7 MB / Commit 110.4–114.7 MB（纯文本页面不加载图片）。
+- 截图：`screenshots/docs.jpg`（合成夹具文档页）。
+- 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -311,6 +326,8 @@ cargo run --release -p comfy-app -- --shots-stats shots-stats
 cargo run --release -p comfy-app -- --shots-rules shots-rules
 cargo run --release -p comfy-app -- --shots-home shots-home
 cargo run --release -p comfy-app -- --shots-home-flow shots-home-flow
+cargo run --release -p comfy-app -- --shots-docs shots-docs
+cargo run --release -p comfy-app -- --shots-docs-flow shots-docs-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
