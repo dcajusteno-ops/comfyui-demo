@@ -1,0 +1,158 @@
+# Rust 重构交接记录（AI / 新会话快速恢复用）
+
+最后更新：`2026-12-23`（Phase 0 已完成首轮落地）
+当前基线：`v3.3.1`（commit `e09fda5`）
+项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
+
+配套方案：[RUST_REWRITE_PLAN.md](./RUST_REWRITE_PLAN.md)
+
+> 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
+>
+> **最新状态（2026-12-23 晚）**：Phase 0 已落地——`F:\demo\comfy-manager-rs` workspace、tokens/icons 生成脚本、eframe+glow 原型（三个 Gate 样张 + 自动截图模式）全部可运行；渲染后端已由 wgpu 改为 **glow/OpenGL**（实测 wgpu DX12 初始化就吃 500+ MB）。实测空载 PrivateWS：Go/Wails ≈456 MB → Rust 原型 ≈70 MB。详见 §6 会话记录与 §7 实测数据。
+
+---
+
+## 1. 一句话现状
+
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + wgpu）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。方案文档已写完，代码尚未开始改。
+
+---
+
+## 2. 本次会话做了什么
+
+1. 通读项目：后端 40 个 Go 文件（约 10,200 行，含 333 行测试，117 个导出 `App` 方法）、前端 118 个 `.vue` + 40 个 `.js`（约 22,760 行，其中 96 个 shadcn-vue 基础组件、42 个业务组件）、`docs/` 全部文档。
+2. 评估了“用 Rust 重构降内存”的可行性：
+   - 结论：内存大头是 Windows WebView2（Chromium 多进程）+ Vue 前端，不是 Go；只换后端（Tauri）收益有限。
+   - 唯一能把内存压到最低的是 B 方案（去掉 WebView2 的原生 UI 重写）。
+3. 产出 `docs/RUST_REWRITE_PLAN.md`：技术选型、workspace 架构、内存预算与规则、数据兼容、设计系统映射、6 个阶段（P0–P5）与工期、风险对策、117 个 Go 方法对照表、42 个业务组件映射表。
+4. 产出本文件 `docs/RUST_REWRITE_CONTEXT.md`。
+
+**工作区状态**：以上两个文档是新增的未跟踪文件（未提交、未开 PR）。按规则不要擅自 commit/push，除非用户明确要求。
+
+---
+
+## 3. 已确定的关键决策（不要反复推翻）
+
+| 项 | 决定 |
+|---|---|
+| 路线 | B 方案：纯 Rust 原生 UI 重写，彻底去掉 WebView2 / Go / Vue |
+| UI 框架 | **egui（eframe + glow/OpenGL 后端）+ 自研设计系统层**；wgpu 经实测否决（初始化 400–600 MB）；Slint 为备选；iced / Dioxus-Blitz / gpui / Qt 已否决（理由见方案 §2.2、§4.4） |
+| 硬约束 | UI 布局与视觉不变、功能不变（117 方法 + 42 业务组件）、数据格式不变（复用现有 `data/`，Go 旧版可继续读写） |
+| 内存目标 | 空载 40–80MB PrivateWS（Phase 0 原型实测 62–79MB）；图库 50 张 70–110MB；4K 灯箱峰值 140–200MB；灵动小窗 45–70MB；5 万条索引 15–25MB |
+| 元数据策略 | 内存只留轻量索引；`Positive`/`Negative`/`SearchText` 落 SQLite（`data/index.db`，派生可重建）；源 JSON 仍按原格式写盘 |
+| 缩略图策略 | 沿用现有 `md5("{kind}:{relPath}").png` 命名，直接复用 `data/image-variants/{thumb,preview}`；thumb 640 / preview 1600；解码并发 1–2；LRU 纹理缓存 128MB 预算 |
+| 过渡策略 | Rust 版先独立 exe 与 Go 版并行、共用 `data/`，稳定后替换 `desktop-app.exe`；回滚切回旧 exe 即可 |
+| 工期估算 | 1 人全职约 14–18 周（P0 1 周、P1 3–4 周、P2 3–4 周、P3 2–3 周、P4 3–4 周、P5 2–3 周）；业余按 2.5–3 倍 |
+| 第一道关卡 | **Phase 0 Gate**：先用 egui 做图库卡片、灯箱、提示词助手三个最复杂样张，验证视觉还原度与中文 IME；不达标就换 Slint 或调整方案，避免后期返工 |
+
+---
+
+## 4. 下一步
+
+Phase 0 首轮已落地（见 §6 第二条会话记录）。当前待办：
+
+1. **用户手动验证 IME**：运行 `cargo run --release -p comfy-app`，切到「提示词助手」，在右侧输入框用中文输入法打字，确认组合输入与候选框正常。
+2. **Gate 评审**：查看 `comfy-manager-rs/screenshots/*.jpg`（或直接跑原型），确认布局/视觉可接受。
+3. Gate 通过后进入 **Phase 1 核心领域层移植**（`comfy-core` / `comfy-media` / `comfy-platform`，117 个 Go 方法见方案附录 A），并补 JSON 兼容快照测试。
+4. 如果用户要求继续，不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
+
+> 注意：用户说 C 路线“之前一直都在做、效果不显著”，不要再建议回到“只优化 Go/前端”的路线；渲染后端不要改回 wgpu。
+
+## 5. 项目速查（重新上手用）
+
+### 5.1 技术栈与目录
+
+- 桌面壳：Wails v2.11 + Go 1.25；前端 Vue 3.5 / Vite 7 / Tailwind 4 / shadcn-vue / reka-ui / vue-sonner / lucide-vue-next。
+- 入口：`desktop-source/main.go`（Wails 配置、嵌入 `frontend/dist`、`AssetServer.Handler = app.ServeImage`、绑定 `backend.App`）。
+- 后端：`desktop-source/backend/`，分组规则：`app_core_*` 生命周期/常量、`app_feature_*` 业务、`app_support_*` 基础设施、`app_types_*` 类型。
+- 前端：`desktop-source/frontend/src/`，`App.vue` 装配视图；`api.js` 112 个桥接导出；`composables/` 状态与数据流；`components/ui/` 96 个基础组件；`lib/icons.js` 图标映射；`lib/shortcuts.js` 9 个快捷键动作。
+- 文档：`docs/PROJECT_CONTEXT.md`（项目上下文）、`docs/BACKEND_FILE_MAP.md`（后端文件地图）、`docs/REFACTOR_PLAN.md`（旧收敛计划）、`docs/RUST_REWRITE_PLAN.md`（本次方案）、本文件。
+
+### 5.2 视图与页面（`App.vue` 的 `activeRoot`）
+
+`dashboard`（Home 总览）、`profile`（个人中心）、`documentation`（内置文档）、`statistics`（数据视界）、`auto-rules`（自动规则）、`date-workbench`（日期产出）、`prompt-assistant`（提示词助手）、`favorites`、`output`、自定义根（`custom:<id>`，含内置 `builtin-date-archive` 日期归档根）→ 其余走 `ImageGallery`。
+另有独立 `CompactWindow`（灵动图库小窗，1369 行）与 `DirectoryBindingDialog`（首次绑定 output）。
+
+### 5.3 关键行为常量
+
+- 图库模式：`totalImages >= 3000` 自动切性能模式（`resolveGalleryLoadMode`）；性能模式走 `GetImagesPage` 分页，标准模式走 `GetImages` 全量。
+- 变体：`thumb` 最大边 640、`preview` 最大边 1600；文件名 `md5("{kind}:{relPath}").png`；生成并发上限 4（Go 版）。
+- 文件监听：`fsnotify`，事件防抖 350ms，发 `images:changed`；自动规则进度事件 `auto-rules:progress`；热键事件 `shortcut:triggered`。
+- 主窗口 1440×900，最小 900×600；小窗最小 320×260，实际尺寸为屏幕宽 30%（440–560）× 高 50%（520–680），右下角边距 22/72，置顶。
+- 支持图片扩展名：`.png .jpg .jpeg .webp .gif`；跳过目录：`node_modules`、`.git`、`.trash`、`comfy-manager*`、应用自身目录。
+- 设置中心 8 个分区：`toolmenu`、`appearance`、`performance`、`favorites`、`shortcuts`、`health`、`cache`、`folders`。
+- 快捷键动作 9 个：`switch_dashboard`、`switch_gallery`、`switch_favorites`、`switch_documentation`、`refresh_images`、`toggle_sidebar`、`toggle_selection_mode`、`switch_auto_rules`、`switch_date_workbench`（默认 `Ctrl+Shift+F1..F9`）。
+- 主题：`localStorage.theme`；壁纸配置存 `settings.json` 的 `wallpaper` 字段，图片复制到 `data/wallpaper/`，路径前缀 `__wallpaper__/`；头像 `__profile__/`；回收站 `__trash__/`；变体 `__variant__/thumb|preview/`。
+
+### 5.4 `data/` 持久化文件（Rust 版必须兼容）
+
+`settings.json`、`favorites.json`、`tags.json`、`image-tags.json`、`image-notes.json`、`custom-roots.json`、`auto-rules.json`、`trash-metadata.json`、`image-meta-cache.json`、`launcher-tools.json`、`prompt-tool-links.json`、`prompt-templates.json`、`custom-prompt-entries.json`、`prompt-assistant-state.json`、`prompt-library/all_prompts_merged.cleaned.json`、`profile/`、`wallpaper/`、`image-variants/{thumb,preview}/`、`icons/`；回收站目录 `.trash/`（位于 appDir）。
+
+JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case（`text_en`、`text_zh`、`extra_id`、`search_text`）。写盘统一“临时文件 + rename”原子替换。
+
+### 5.5 内存热点（Go 版，Rust 重写时要避免重蹈）
+
+- `ImageMetaCacheEntry` 常驻 `Positive`/`Negative`/`SearchText`（`SearchText` 是 name+relPath+positive+model+loras 的重复拼接）；`GetImages` / `GetImagesPage` / `GetWorkbenchAggregate` 每次 `snapshotImageMetaCache()` 整表复制 + 重建 `newCache`。
+- 缩略图生成用 `image.Decode` 全尺寸解码（4K RGBA ≈ 64MB，8K ≈ 256MB），并发 4。
+- `loadPromptLibrary()` 每次调用 `append` 复制整个词库 slice。
+- 前端标准模式把全库图片（含 prompt/searchText）放进 Vue 深响应式 `ref`；36 处 `backdrop-blur`。
+
+---
+
+## 6. 会话记录（新会话请追加）
+
+### 2026-12-23（评估与方案）
+
+- 用户提出：查看完整项目，评估用 Rust 重构以降内存的可能性。
+- 评估结论：内存大头是 WebView2 + 前端，不是 Go；建议先做 C 路线专项优化。
+- 用户反馈：C 路线之前一直在做、效果不显著，要求 B 方案（UI 布局不变、功能不变）。
+- 产出：`docs/RUST_REWRITE_PLAN.md`（B 方案完整计划）、`docs/RUST_REWRITE_CONTEXT.md`（本交接记录）。
+- 状态：仅文档产出，未改任何源码，未提交。
+
+### 2026-12-23（Phase 0 落地）
+
+用户确认“开始”后完成 Phase 0 首轮：
+
+**已创建（原在 worktree 的 `comfy-manager-rs/`，已按用户要求迁移到 `F:\demo\comfy-manager-rs`）**
+- Cargo workspace：`Cargo.toml`、`.cargo/config.toml`（rsproxy 镜像）、`.gitignore`、`README.md`
+- `crates/comfy-core`、`comfy-media`（Phase 0 仅占位 lib）、`comfy-platform`（进程内存读取）
+- `crates/comfy-ui`：`color.rs`（OKLCH→sRGB + 测试）、`tokens.rs`（生成）、`fonts.rs`（mmap 系统微软雅黑/雅黑粗体/Segoe/Consolas + 自定义 bold family）、`icons_data.rs`（生成 239 个 Lucide 图标 SVG）、`icons.rs`（resvg 栅格化 + 纹理缓存 + 测试）、`theme.rs`（明暗主题 + 壁纸透明混合 + egui 样式）、`widgets.rs`（圆角/阴影/文字/径向光晕/倒影网格等绘制工具）
+- `crates/comfy-app`：`main.rs`（eframe 入口、Gate 顶栏、主题切换、内存 HUD、`--shots` 自动截图模式、`COMFY_DIAG` 诊断、`COMFY_SIZE` 窗口尺寸）、`samples.rs`（程序生成占位图）、`proto_common.rs`（侧栏/控件）、`proto_gallery.rs`（图库卡片样张）、`proto_lightbox.rs`（灯箱样张）、`proto_prompt.rs`（提示词助手三栏样张）
+- `scripts/`：`gen-tokens.mjs`、`gen-icons.mjs`、`package.json`（lucide-static 0.563.0 + lucide-vue-next 0.563.0）、`measure-memory.ps1`
+- `screenshots/`：5 张 Gate 样张 JPEG（gallery/lightbox/prompt × dark/light）
+- 仓库根 `.github/workflows/rust-ci.yml`（windows-latest：fmt / clippy -D warnings / test / build）
+
+**关键实测数据**（Windows 11 开发机，1440×900 逻辑窗口 @200% 缩放，详见方案 §4.4）
+- Go/Wails v3.3.1 空载：Go 宿主 WS 34.8 MB / PrivateWS 9–13 MB；WebView2 6 进程 WS 605 MB / PrivateWS 447 MB；合计 WS ≈640 MB / PrivateWS ≈456 MB。
+- Rust 原型 wgpu DX12：WS 460 MB / Commit 630 MB（初始化即 376 MB）→ **否决 wgpu**；Vulkan 同样 456 MB commit。
+- Rust 原型 **glow/OpenGL**：WS 127–166 MB / PrivateWS 62–82 MB；release exe 9.7 MB。
+- 720×450 小窗：PrivateWS 60.6 MB（窗口物理像素越小越低）。
+- eframe 默认 `system_font_fallback`（system_fonts 特性）会枚举全部系统字体，多占 ~50 MB → 已关闭并从 eframe 特性中移除。
+- 系统字体改为 `memmap2` 映射，WS 增量从 +36 MB 变为 +0.1 MB。
+
+**验证情况**
+- `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（6 个测试）全部通过。
+- `comfy-manager-rs.exe --shots <dir>` 自动渲染并保存 5 张截图，已人工看过：布局/明暗主题/中文/图标/光晕/倒影正常。
+- **未验证**：中文输入法（IME）实际候选框与组合输入（需用户在提示词助手样张里手动打字确认）；与真实 Go 版在真实图库数据上的逐屏对比；全库/灯箱真实 4K 图内存峰值。
+
+**下一步**
+1. 用户手动验证 IME：`cd comfy-manager-rs && cargo run --release -p comfy-app`，切到「提示词助手」，在右侧输入框用中文输入法打字。
+2. 确认 Gate 通过后，进入 Phase 1：按方案移植 `comfy-core`（settings/binding/扫描/PNG 元数据解析/收藏/标签/回收站/规则/提示词等，117 个 Go 方法见方案附录 A），并补 JSON 兼容测试。
+3. 若 Gate 不通过（视觉或 IME 不达标），按方案备选评估 Slint，或对输入区做原生控件兜底。
+
+## 7. 快速上手（新会话）
+
+```powershell
+cd F:\demo\comfy-manager-rs
+cargo run --release -p comfy-app                  # 运行 Gate 原型
+cargo run --release -p comfy-app -- --shots shots # 自动截图到 shots/ 后退出
+cargo test --workspace
+node scripts/gen-tokens.mjs                       # style.css -> tokens.rs
+node scripts/gen-icons.mjs                        # 图标 -> icons_data.rs（需先 npm install）
+powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe ..\desktop-app.exe  # 测 Go 版内存
+```
+
+- 渲染后端：`eframe` 仅启用 `["accesskit", "clipboard", "default_fonts", "glow"]`，`NativeOptions { renderer: Renderer::Glow, system_font_fallback: false }`；不要改回 wgpu（见实测）。
+- 诊断：`COMFY_DIAG=1` 输出分阶段 RSS/适配器/帧信息；`COMFY_SIZE=720x450` 可改窗口尺寸测内存。
+- `scripts/node_modules/` 只在重新生成图标时需要（`npm install` 可重装）；`target/` 为构建产物；生成文件 `tokens.rs`/`icons_data.rs` 随源码保存。
+- 主项目仓库 `F:\demo\comfyui-demo-main` 的 `docs/` 下也保留了一份方案与交接记录副本，方便在旧仓库里被检索到。

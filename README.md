@@ -159,6 +159,8 @@ D:\AiImg\ComfyUI-aki-v3\ComfyUI\output\comfy-manager
 - [项目上下文](./docs/PROJECT_CONTEXT.md)
 - [后端文件地图](./docs/BACKEND_FILE_MAP.md)
 - [重构收敛计划](./docs/REFACTOR_PLAN.md)
+- [Rust 原生重构方案（工程位于 ../comfy-manager-rs）](./docs/RUST_REWRITE_PLAN.md)
+- [Rust 重构交接记录（AI / 新会话恢复用）](./docs/RUST_REWRITE_CONTEXT.md)
 - [发布说明](./docs/RELEASE.md)
 - [Windows 安装器说明](./docs/WINDOWS_INSTALLER.md)
 

@@ -1,0 +1,6 @@
+# crates.io 在中国大陆网络下不稳定，这里使用 rsproxy 稀疏镜像；如网络通畅可删除本文件。
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"

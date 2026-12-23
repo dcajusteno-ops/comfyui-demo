@@ -1,0 +1,9 @@
+[package]
+name = "comfy-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+egui.workspace = true
+memmap2.workspace = true
+resvg.workspace = true

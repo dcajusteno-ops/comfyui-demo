@@ -1,0 +1,15 @@
+[package]
+name = "comfy-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "comfy-manager-rs"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+image.workspace = true
+comfy-ui = { path = "../comfy-ui" }
+comfy-platform = { path = "../comfy-platform" }
