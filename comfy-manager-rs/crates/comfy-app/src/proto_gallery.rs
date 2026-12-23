@@ -140,6 +140,8 @@ impl PrototypeApp {
             self.model_filter.clear();
             self.lora_filter.clear();
             self.date_preset.clear();
+            self.date_start.clear();
+            self.date_end.clear();
             self.favorites_only = false;
             self.active_tag_id.clear();
             self.search_query.clear();
@@ -225,6 +227,8 @@ impl PrototypeApp {
                         } else {
                             "last7".to_owned()
                         };
+                        self.date_start.clear();
+                        self.date_end.clear();
                     }
                     1 => {
                         self.date_preset = if self.date_preset == "today" {
@@ -232,6 +236,8 @@ impl PrototypeApp {
                         } else {
                             "today".to_owned()
                         };
+                        self.date_start.clear();
+                        self.date_end.clear();
                     }
                     2 => self.favorites_only = !self.favorites_only,
                     _ => self.active_tag_id.clear(),

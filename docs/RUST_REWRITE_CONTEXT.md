@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第六切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第七切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚，Phase 1 第六切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则（`auto_rules.rs`、`proto_rules.rs`、5 个单测）；第五切片补齐工作台总览（`proto_home.rs`）；第六切片补齐内置文档查看器（`proto_docs.rs`：版本说明 Hero、16 张核心能力卡片、7 张快速上手卡片、8 条快捷操作、9 条常见问题、页脚、滚轮滚动与滚动条）。50 个测试通过（core 41 + media 3 + ui 6）；真实库工作台稳态 PrivateWS 88.8 MB；内置文档页 PrivateWS 72.4–76.7 MB / WS 148.9–153.1 MB / Commit 110.4–114.7 MB。下一步是启动器工具、日期工作台、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-24 凌晨，Phase 1 第七切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台（`proto_date.rs`：当前范围/命中数、4 张统计卡、快捷筛选（时间范围/自定义日期/模型/LoRA/清空条件）、最近活跃日期 chips、与图库共享筛选条件并支持在图库中查看）。`gallery.rs` 新增 `image_date_key` 并修正 `matches_date_preset` 对 all 空日期键的处理。50 个测试通过（core 41 + media 3 + ui 6）；真实库日期工作台 PrivateWS 64.4–67.9 MB / WS 139.1–143.7 MB / Commit 100.1–105.3 MB。下一步是启动器工具、快捷键/托盘等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）与第六切片（内置文档）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）与第七切片（日期工作台）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,10 +49,10 @@
 
 ## 4. 下一步
 
-Phase 1 第六切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第七切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 启动器工具、日期工作台
+   - 启动器工具
    - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
    - 灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为
@@ -312,6 +312,25 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/docs.jpg`（合成夹具文档页）。
 - 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第七切片：日期工作台）
+
+**核心（comfy-core/src/gallery.rs）**
+- 新增 `image_date_key(image)`：优先取相对路径中的 `YYYY-MM-DD` 目录，否则回退到 `modTime` 本地日期；补充断言到现有日期测试。
+- 修正 `matches_date_preset`：`all` / 空预设直接返回 true（即使日期键为空），与 Go `matchesDatePreset` 一致；其余预设仍要求有效日期键。
+
+**界面（comfy-app/src/proto_date.rs + main.rs + proto_common.rs + proto_gallery.rs + proto_home.rs）**
+- 侧栏「日期产出」目标改为 `GateScreen::DateWorkbench`，进入时重置滚动；`COMFY_START_SCREEN=date|date-workbench` 可直接进入。
+- 页面布局对齐 Go `DateWorkbench.vue`：内容宽度上限 1152px 居中；顶部卡片（日期工作台 eyebrow / 日期产出工作台 / 说明 / 当前范围与当前命中 N 张 pill / 在图库中查看按钮）；4 张可点击统计卡（今日出图 / 昨日出图 / 最近7天 / 本月累计）；左侧「快捷筛选」卡（时间范围 5 个 pill、指定日期范围两个输入框、模型/LoRA 选择 pill、清空条件按钮）；右侧「最近活跃日期」卡（日期图片总数、最多 12 个日期+数量 chip，点击切到该日自定义范围）；支持滚轮滚动。
+- 筛选与图库共享：`PrototypeApp` 新增 `date_start` / `date_end`，`build_query` 传入 `active_date_start` / `active_date_end`；图库筛选 chip、清空筛选、侧栏默认目录/收藏夹、工作台跳转图库时同步清空自定义范围；日期工作台「在图库中查看」保留当前日期/模型/LoRA 条件并刷新图库。
+- 统计口径：今日/昨日/最近7天/本月计数叠加当前模型/LoRA 筛选；最近活跃日期与日期图片总数基于全库日期键；当前命中数按日期范围 + 模型 + LoRA 计算。
+- 截图模式：`--shots-date` 输出 `date-dark.png` / `date-light.png`；`--shots-date-flow` 输出今天 / 自定义 2026-12-23 / 清空条件 / 在图库中查看 4 步。
+
+**验证**
+- 合成夹具：今日出图 0 / 昨日出图 4 / 最近7天 6 / 本月累计 6 / 日期图片 6，最近活跃日期 `2026-12-23 4 / 2026-12-22 1 / 2026-12-20 1`；`--shots-date-flow`：今天命中 0 → 自定义 2026-12-23 命中 4 → 清空条件命中 6 → 图库显示 6 张；明暗截图目视检查通过。
+- 真实库（`target/real-user-data` 副本）：今日 0 / 昨日 0 / 最近7天 1235 / 本月 1935 / 日期图片 14020，最近活跃日期 `2026-12-20 41 / 2026-12-19 1194 / 2026-12-08 2 / 2026-12-06 3 / 2026-12-03 695 …`；`target/probe-screen-mem.ps1 -Screen date` 实测 WS 139.1–143.7 MB / PrivateWS 64.4–67.9 MB / Commit 100.1–105.3 MB。
+- 截图：`screenshots/date-real.jpg`（真实库日期工作台）。
+- 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -328,6 +347,8 @@ cargo run --release -p comfy-app -- --shots-home shots-home
 cargo run --release -p comfy-app -- --shots-home-flow shots-home-flow
 cargo run --release -p comfy-app -- --shots-docs shots-docs
 cargo run --release -p comfy-app -- --shots-docs-flow shots-docs-flow
+cargo run --release -p comfy-app -- --shots-date shots-date
+cargo run --release -p comfy-app -- --shots-date-flow shots-date-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow

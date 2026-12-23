@@ -161,6 +161,8 @@ impl PrototypeApp {
         self.model_filter.clear();
         self.lora_filter.clear();
         self.date_preset.clear();
+        self.date_start.clear();
+        self.date_end.clear();
         self.search_query.clear();
         self.last_search_applied.clear();
         self.page = 1;
@@ -751,6 +753,8 @@ impl PrototypeApp {
             self.model_filter.clear();
             self.lora_filter.clear();
             self.date_preset.clear();
+            self.date_start.clear();
+            self.date_end.clear();
             self.page = 1;
             self.gallery_scroll = 0.0;
             self.gate = GateScreen::Gallery;

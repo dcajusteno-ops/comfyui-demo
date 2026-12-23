@@ -194,11 +194,20 @@ pub fn extract_date_key(rel_path: &str, mod_time: SystemTime) -> String {
     local.format("%Y-%m-%d").to_string()
 }
 
+pub fn image_date_key(image: &GalleryImage) -> String {
+    let parsed = mod_time_system_time(&image.mod_time).unwrap_or(UNIX_EPOCH);
+    extract_date_key(&image.rel_path, parsed)
+}
+
 fn parse_date(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok()
 }
 
 pub fn matches_date_preset(date_key: &str, preset: &str, start: &str, end: &str) -> bool {
+    let preset = preset.trim().to_lowercase();
+    if preset.is_empty() || preset == "all" {
+        return true;
+    }
     if date_key.trim().is_empty() {
         return false;
     }
@@ -206,8 +215,7 @@ pub fn matches_date_preset(date_key: &str, preset: &str, start: &str, end: &str)
         return false;
     };
     let today = Local::now().date_naive();
-    match preset.trim().to_lowercase().as_str() {
-        "" | "all" => true,
+    match preset.as_str() {
         "today" => date_value == today,
         "yesterday" => Some(date_value) == today.checked_sub_signed(Duration::days(1)),
         "last7" => {
@@ -499,6 +507,10 @@ mod tests {
         assert_eq!(extract_date_key("2026-12-23/a.png", time), "2026-12-23");
         let fallback = extract_date_key("misc/a.png", time);
         assert!(fallback.len() == 10 && is_date_folder(&fallback));
+        let image = sample_image("2026-12-23/a.png", "a.png", "2026-12-20T00:00:00Z", 10);
+        assert_eq!(image_date_key(&image), "2026-12-23");
+        assert!(matches_date_preset("", "all", "", ""));
+        assert!(!matches_date_preset("", "today", "", ""));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 mod app_paths;
 mod proto_common;
+mod proto_date;
 mod proto_docs;
 mod proto_gallery;
 mod proto_home;
@@ -62,6 +63,7 @@ pub enum GateScreen {
     Statistics,
     AutoRules,
     Documentation,
+    DateWorkbench,
 }
 
 pub enum Modal {
@@ -146,6 +148,10 @@ pub enum CaptureAction {
     HomeOpenLightbox,
     HomeCloseLightbox,
     DocsScroll(f32),
+    DatePreset(&'static str),
+    DateCustom(&'static str, &'static str),
+    DateClear,
+    DateOpenGallery,
 }
 
 pub struct CaptureStep {
@@ -272,6 +278,54 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "docs-scroll-4.png",
                         action: CaptureAction::DocsScroll(99999.0),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-date-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::DateWorkbench,
+                        theme: CaptureTheme::Dark,
+                        file: "date-flow-today.png",
+                        action: CaptureAction::DatePreset("today"),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::DateWorkbench,
+                        theme: CaptureTheme::Dark,
+                        file: "date-flow-custom.png",
+                        action: CaptureAction::DateCustom("2026-12-23", "2026-12-23"),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::DateWorkbench,
+                        theme: CaptureTheme::Dark,
+                        file: "date-flow-clear.png",
+                        action: CaptureAction::DateClear,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::DateWorkbench,
+                        theme: CaptureTheme::Dark,
+                        file: "date-flow-gallery.png",
+                        action: CaptureAction::DateOpenGallery,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-date" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::DateWorkbench,
+                        theme: CaptureTheme::Dark,
+                        file: "date-dark.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::DateWorkbench,
+                        theme: CaptureTheme::Light,
+                        file: "date-light.png",
+                        action: CaptureAction::None,
                     },
                 ];
                 return Some((dir, steps));
@@ -557,6 +611,7 @@ pub struct PrototypeApp {
     pub home_scroll: f32,
     pub home_greeting: String,
     pub doc_scroll: f32,
+    pub date_scroll: f32,
     pub search_query: String,
     pub prompt_selected: usize,
     pub prompt_positive: String,
@@ -583,6 +638,8 @@ pub struct PrototypeApp {
     pub sort_index: usize,
     pub favorites_only: bool,
     pub date_preset: String,
+    pub date_start: String,
+    pub date_end: String,
     pub model_filter: String,
     pub lora_filter: String,
     pub favorites: Vec<FavoriteGroup>,
@@ -757,6 +814,7 @@ impl PrototypeApp {
             home_scroll: 0.0,
             home_greeting: proto_home::pick_home_greeting(),
             doc_scroll: 0.0,
+            date_scroll: 0.0,
             search_query: String::new(),
             prompt_selected: 0,
             prompt_positive: String::from(
@@ -790,6 +848,8 @@ impl PrototypeApp {
             sort_index: 0,
             favorites_only: false,
             date_preset: String::new(),
+            date_start: String::new(),
+            date_end: String::new(),
             model_filter: String::new(),
             lora_filter: String::new(),
             favorites: Vec::new(),
@@ -863,6 +923,7 @@ impl PrototypeApp {
                 "rules" | "auto-rules" => GateScreen::AutoRules,
                 "home" | "dashboard" => GateScreen::Home,
                 "docs" | "documentation" => GateScreen::Documentation,
+                "date" | "date-workbench" => GateScreen::DateWorkbench,
                 _ => GateScreen::Gallery,
             };
         }
@@ -953,8 +1014,8 @@ impl PrototypeApp {
             active_model_filter: self.model_filter.clone(),
             active_lora_filter: self.lora_filter.clone(),
             active_date_preset: self.date_preset.clone(),
-            active_date_start: String::new(),
-            active_date_end: String::new(),
+            active_date_start: self.date_start.clone(),
+            active_date_end: self.date_end.clone(),
         }
     }
 
@@ -1676,6 +1737,41 @@ impl PrototypeApp {
                     );
                 }
             }
+            CaptureAction::DatePreset(preset) => {
+                self.gate = GateScreen::DateWorkbench;
+                self.date_preset = preset.to_owned();
+                self.date_start.clear();
+                self.date_end.clear();
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
+            CaptureAction::DateCustom(start, end) => {
+                self.gate = GateScreen::DateWorkbench;
+                self.date_start = start.to_owned();
+                self.date_end = end.to_owned();
+                self.date_preset = "custom".to_owned();
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
+            CaptureAction::DateClear => {
+                self.gate = GateScreen::DateWorkbench;
+                self.date_preset.clear();
+                self.date_start.clear();
+                self.date_end.clear();
+                self.model_filter.clear();
+                self.lora_filter.clear();
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
+            CaptureAction::DateOpenGallery => {
+                self.gate = GateScreen::Gallery;
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
             CaptureAction::DocsScroll(value) => {
                 self.gate = GateScreen::Documentation;
                 self.doc_scroll = value;
@@ -2111,6 +2207,7 @@ impl eframe::App for PrototypeApp {
                 GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
                 GateScreen::AutoRules => self.draw_rules(&ctx, ui, content),
                 GateScreen::Documentation => self.draw_docs(&ctx, ui, content),
+                GateScreen::DateWorkbench => self.draw_date_workbench(&ctx, ui, content),
             }
         }
         self.draw_modal(&ctx, ui);

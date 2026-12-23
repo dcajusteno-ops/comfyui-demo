@@ -54,7 +54,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "Calendar",
         label: "日期产出",
-        target: GateScreen::Gallery,
+        target: GateScreen::DateWorkbench,
     },
     SidebarItem {
         icon: "Heart",
@@ -283,6 +283,8 @@ impl PrototypeApp {
                         self.model_filter.clear();
                         self.lora_filter.clear();
                         self.date_preset.clear();
+                        self.date_start.clear();
+                        self.date_end.clear();
                         self.page = 1;
                         self.gallery_scroll = 0.0;
                         self.gate = GateScreen::Gallery;
@@ -319,6 +321,9 @@ impl PrototypeApp {
                         }
                         if self.gate == GateScreen::Documentation {
                             self.doc_scroll = 0.0;
+                        }
+                        if self.gate == GateScreen::DateWorkbench {
+                            self.date_scroll = 0.0;
                         }
                     }
                 }
