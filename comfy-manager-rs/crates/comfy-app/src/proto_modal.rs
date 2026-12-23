@@ -1,5 +1,6 @@
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
+use comfy_core::auto_rules::{create_auto_rule, update_auto_rule};
 use comfy_core::library::load_favorite_groups;
 use comfy_core::prompt_extra::{
     add_custom_prompt_entry, add_prompt_template, load_prompt_templates,
@@ -9,8 +10,13 @@ use comfy_core::types::PromptLibraryEntry;
 use comfy_ui::fonts;
 use comfy_ui::widgets;
 
+use crate::proto_rules::{
+    action_label, build_rule_from_editor, cycle_option, field_label, match_mode_label,
+    operator_label, RuleEditorInput,
+};
 use crate::proto_settings::create_favorite_group;
 use crate::{GateScreen, Modal, PrototypeApp};
+use comfy_core::auto_rules::{AUTO_RULE_ACTION_TYPES, AUTO_RULE_FIELDS, AUTO_RULE_OPERATORS};
 
 impl PrototypeApp {
     pub fn reload_prompt_rows(&mut self) {
@@ -200,6 +206,64 @@ impl PrototypeApp {
                     }
                 }
             }
+            Modal::ConfirmDeleteRule { id, .. } => {
+                self.delete_rule_by_id(&id);
+            }
+            Modal::AutoRuleEditor {
+                id,
+                name,
+                enabled,
+                match_mode,
+                field,
+                operator,
+                value,
+                action_type,
+                action_value,
+                extra_conditions,
+                extra_actions,
+                error: _,
+            } => {
+                let rule = build_rule_from_editor(RuleEditorInput {
+                    id: id.clone(),
+                    name: name.clone(),
+                    enabled,
+                    match_mode: match_mode.clone(),
+                    field: field.clone(),
+                    operator: operator.clone(),
+                    value: value.clone(),
+                    action_type: action_type.clone(),
+                    action_value: action_value.clone(),
+                    extra_conditions: extra_conditions.clone(),
+                    extra_actions: extra_actions.clone(),
+                });
+                let result = if id.is_some() {
+                    update_auto_rule(&self.data_dir, rule)
+                } else {
+                    create_auto_rule(&self.data_dir, rule)
+                };
+                match result {
+                    Ok(saved) => {
+                        self.reload_auto_rules();
+                        self.set_status(format!("已保存规则：{}", saved.name));
+                    }
+                    Err(error) => {
+                        self.modal = Some(Modal::AutoRuleEditor {
+                            id,
+                            name,
+                            enabled,
+                            match_mode,
+                            field,
+                            operator,
+                            value,
+                            action_type,
+                            action_value,
+                            extra_conditions,
+                            extra_actions,
+                            error: Some(error.to_string()),
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -218,6 +282,8 @@ impl PrototypeApp {
             Modal::SaveTemplate { .. } => 276.0,
             Modal::NewPromptEntry { .. } => 386.0,
             Modal::NewFavoriteGroup { .. } => 236.0,
+            Modal::ConfirmDeleteRule { .. } => 206.0,
+            Modal::AutoRuleEditor { .. } => 430.0,
         };
         let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h));
         let painter = ui.painter().with_clip_rect(full);
@@ -233,6 +299,14 @@ impl PrototypeApp {
             Modal::SaveTemplate { .. } => "存为模板",
             Modal::NewPromptEntry { .. } => "新建词条",
             Modal::NewFavoriteGroup { .. } => "新建收藏分组",
+            Modal::ConfirmDeleteRule { .. } => "删除自动规则",
+            Modal::AutoRuleEditor { id, .. } => {
+                if id.is_some() {
+                    "编辑自动规则"
+                } else {
+                    "新建自动规则"
+                }
+            }
         };
         painter.text(
             egui::pos2(x, card.top() + 30.0),
@@ -374,6 +448,147 @@ impl PrototypeApp {
                     );
                 }
             }
+            Modal::ConfirmDeleteRule { name, .. } => {
+                let message =
+                    format!("确定删除规则「{name}」吗？已执行的标签、收藏或移动结果不会撤销。");
+                let galley = widgets::wrapped(
+                    &painter,
+                    &message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::AutoRuleEditor {
+                name,
+                enabled,
+                match_mode,
+                field,
+                operator,
+                value,
+                action_type,
+                action_value,
+                error,
+                ..
+            } => {
+                painter.text(
+                    egui::pos2(x, card.top() + 62.0),
+                    Align2::LEFT_CENTER,
+                    "规则名称",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let name_rect = Rect::from_min_size(
+                    egui::pos2(x, card.top() + 74.0),
+                    Vec2::new(right - x, 34.0),
+                );
+                self.modal_input(ui, name_rect, name, "例如：Pony 自动打标签", "rule-name");
+
+                let enabled_rect =
+                    Rect::from_min_size(egui::pos2(x, card.top() + 126.0), Vec2::new(92.0, 32.0));
+                if self.modal_button(
+                    ctx,
+                    ui,
+                    enabled_rect,
+                    if *enabled { "已启用" } else { "已停用" },
+                    *enabled,
+                    false,
+                ) {
+                    *enabled = !*enabled;
+                }
+                let mode_rect = Rect::from_min_size(
+                    egui::pos2(x + 100.0, card.top() + 126.0),
+                    Vec2::new(132.0, 32.0),
+                );
+                if self.modal_button(
+                    ctx,
+                    ui,
+                    mode_rect,
+                    match_mode_label(match_mode),
+                    false,
+                    false,
+                ) {
+                    *match_mode = if match_mode == "any" {
+                        "all".to_owned()
+                    } else {
+                        "any".to_owned()
+                    };
+                }
+
+                painter.text(
+                    egui::pos2(x, card.top() + 180.0),
+                    Align2::LEFT_CENTER,
+                    "条件",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let field_rect =
+                    Rect::from_min_size(egui::pos2(x, card.top() + 192.0), Vec2::new(96.0, 34.0));
+                if self.modal_button(ctx, ui, field_rect, field_label(field), false, false) {
+                    *field = cycle_option(AUTO_RULE_FIELDS, field);
+                }
+                let op_rect = Rect::from_min_size(
+                    egui::pos2(x + 104.0, card.top() + 192.0),
+                    Vec2::new(88.0, 34.0),
+                );
+                if self.modal_button(ctx, ui, op_rect, operator_label(operator), false, false) {
+                    *operator = cycle_option(AUTO_RULE_OPERATORS, operator);
+                }
+                let value_rect = Rect::from_min_size(
+                    egui::pos2(x + 200.0, card.top() + 192.0),
+                    Vec2::new(right - x - 200.0, 34.0),
+                );
+                self.modal_input(ui, value_rect, value, "匹配值，例如 pony", "rule-value");
+
+                painter.text(
+                    egui::pos2(x, card.top() + 248.0),
+                    Align2::LEFT_CENTER,
+                    "动作",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let action_rect =
+                    Rect::from_min_size(egui::pos2(x, card.top() + 260.0), Vec2::new(132.0, 34.0));
+                if self.modal_button(
+                    ctx,
+                    ui,
+                    action_rect,
+                    action_label(action_type),
+                    false,
+                    false,
+                ) {
+                    *action_type = cycle_option(AUTO_RULE_ACTION_TYPES, action_type);
+                }
+                let action_value_rect = Rect::from_min_size(
+                    egui::pos2(x + 140.0, card.top() + 260.0),
+                    Vec2::new(right - x - 140.0, 34.0),
+                );
+                self.modal_input(
+                    ui,
+                    action_value_rect,
+                    action_value,
+                    "标签名 / 分组名 / 目标文件夹",
+                    "rule-action-value",
+                );
+                painter.text(
+                    egui::pos2(x, card.top() + 316.0),
+                    Align2::LEFT_CENTER,
+                    "多条件/多动作规则会保留其余条件与动作，此处编辑第一条。",
+                    fonts::regular(10.5),
+                    theme.muted_fg(),
+                );
+                if let Some(message) = error {
+                    painter.text(
+                        egui::pos2(x, card.bottom() - 70.0),
+                        Align2::LEFT_CENTER,
+                        message,
+                        fonts::regular(11.0),
+                        Color32::from_rgb(248, 113, 113),
+                    );
+                }
+            }
         }
 
         let (confirm_label, primary, danger) = match &modal {
@@ -382,6 +597,8 @@ impl PrototypeApp {
             Modal::SaveTemplate { .. } => ("保存", true, false),
             Modal::NewPromptEntry { .. } => ("添加", true, false),
             Modal::NewFavoriteGroup { .. } => ("创建", true, false),
+            Modal::ConfirmDeleteRule { .. } => ("删除", false, true),
+            Modal::AutoRuleEditor { .. } => ("保存", true, false),
         };
         let button_y = card.bottom() - 52.0;
         let cancel_rect =

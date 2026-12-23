@@ -4,6 +4,7 @@ mod proto_gallery;
 mod proto_lightbox;
 mod proto_modal;
 mod proto_prompt;
+mod proto_rules;
 mod proto_settings;
 mod proto_stats;
 mod samples;
@@ -16,6 +17,9 @@ use std::time::{Duration, Instant};
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
+use comfy_core::auto_rules::{
+    load_auto_rules_store, AutoRuleAction, AutoRuleCondition, AutoRulesRunSummary, AutoRulesStore,
+};
 use comfy_core::binding::{binding_from_settings, save_output_directory};
 use comfy_core::gallery::{
     collect_filter_options, matches_query, paginate, sort_images, GalleryImage, PageFilterContext,
@@ -53,6 +57,7 @@ pub enum GateScreen {
     Prompt,
     Settings,
     Statistics,
+    AutoRules,
 }
 
 pub enum Modal {
@@ -75,6 +80,24 @@ pub enum Modal {
     },
     NewFavoriteGroup {
         name: String,
+        error: Option<String>,
+    },
+    ConfirmDeleteRule {
+        id: String,
+        name: String,
+    },
+    AutoRuleEditor {
+        id: Option<String>,
+        name: String,
+        enabled: bool,
+        match_mode: String,
+        field: String,
+        operator: String,
+        value: String,
+        action_type: String,
+        action_value: String,
+        extra_conditions: Vec<AutoRuleCondition>,
+        extra_actions: Vec<AutoRuleAction>,
         error: Option<String>,
     },
 }
@@ -109,6 +132,13 @@ pub enum CaptureAction {
     NewPromptEntryFlow,
     NewFavoriteGroupFlow,
     RestoreFirstTrash,
+    RunAutoRules,
+    ModalRuleEditor,
+    ModalConfirmDeleteRule,
+    NewRuleFlow,
+    EditFirstRuleFlow,
+    DeleteFirstRuleFlow,
+    RuleEditorError,
 }
 
 pub struct CaptureStep {
@@ -187,6 +217,96 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "settings-cache.png",
                         action: CaptureAction::Settings(SettingsSection::CacheHealth),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-rules" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-dark.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Light,
+                        file: "rules-light.png",
+                        action: CaptureAction::None,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-rules-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-flow-new-dark.png",
+                        action: CaptureAction::NewRuleFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Light,
+                        file: "rules-flow-edit-light.png",
+                        action: CaptureAction::EditFirstRuleFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-flow-delete-dark.png",
+                        action: CaptureAction::DeleteFirstRuleFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-flow-error-dark.png",
+                        action: CaptureAction::RuleEditorError,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-rules-modals" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-editor-dark.png",
+                        action: CaptureAction::ModalRuleEditor,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Light,
+                        file: "rules-editor-light.png",
+                        action: CaptureAction::ModalRuleEditor,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-delete-dark.png",
+                        action: CaptureAction::ModalConfirmDeleteRule,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-rules-run" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Dark,
+                        file: "rules-run-dark.png",
+                        action: CaptureAction::RunAutoRules,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::AutoRules,
+                        theme: CaptureTheme::Light,
+                        file: "rules-run-light.png",
+                        action: CaptureAction::None,
                     },
                 ];
                 return Some((dir, steps));
@@ -408,6 +528,9 @@ pub struct PrototypeApp {
     pub stats: Option<StatisticsSummary>,
     pub stats_period: String,
     pub stats_dirty: bool,
+    pub auto_rules: AutoRulesStore,
+    pub auto_rules_summary: Option<AutoRulesRunSummary>,
+    pub rules_scroll: f32,
     capture: Option<CaptureConfig>,
     capture_tx: Option<Sender<std::sync::Arc<egui::ColorImage>>>,
     capture_rx: Option<Receiver<std::sync::Arc<egui::ColorImage>>>,
@@ -475,6 +598,7 @@ impl PrototypeApp {
         let always_on_top = settings.always_on_top;
         let trash_retention_days = settings.trash_retention_days;
         let prompt_templates = load_prompt_templates(&data_dir);
+        let auto_rules = load_auto_rules_store(&data_dir);
         let mut binding = binding_from_settings(&settings);
         if binding.configured
             && (!PathBuf::from(&binding.root_dir).is_dir()
@@ -604,6 +728,9 @@ impl PrototypeApp {
             stats: None,
             stats_period: "month".to_owned(),
             stats_dirty: true,
+            auto_rules,
+            auto_rules_summary: None,
+            rules_scroll: 0.0,
             capture,
             capture_tx,
             capture_rx,
@@ -628,6 +755,7 @@ impl PrototypeApp {
                 "lightbox" => GateScreen::Lightbox,
                 "settings" => GateScreen::Settings,
                 "statistics" => GateScreen::Statistics,
+                "rules" | "auto-rules" => GateScreen::AutoRules,
                 _ => GateScreen::Gallery,
             };
         }
@@ -1335,6 +1463,113 @@ impl PrototypeApp {
                 self.settings_section = SettingsSection::Trash;
                 self.gate = GateScreen::Settings;
             }
+            CaptureAction::RunAutoRules => {
+                self.gate = GateScreen::AutoRules;
+                self.run_auto_rules_now(ctx);
+            }
+            CaptureAction::ModalRuleEditor => {
+                self.gate = GateScreen::AutoRules;
+                self.modal = Some(match self.auto_rules.rules.first() {
+                    Some(rule) => proto_rules::rule_editor_modal(rule),
+                    None => proto_rules::default_rule_editor(),
+                });
+            }
+            CaptureAction::ModalConfirmDeleteRule => {
+                self.gate = GateScreen::AutoRules;
+                if let Some(rule) = self.auto_rules.rules.first() {
+                    self.modal = Some(Modal::ConfirmDeleteRule {
+                        id: rule.id.clone(),
+                        name: rule.name.clone(),
+                    });
+                }
+            }
+            CaptureAction::NewRuleFlow => {
+                self.gate = GateScreen::AutoRules;
+                self.submit_modal(
+                    ctx,
+                    Modal::AutoRuleEditor {
+                        id: None,
+                        name: "Flow Rule".to_owned(),
+                        enabled: true,
+                        match_mode: "all".to_owned(),
+                        field: "filename".to_owned(),
+                        operator: "contains".to_owned(),
+                        value: "00001".to_owned(),
+                        action_type: "add_tag".to_owned(),
+                        action_value: "Flow Tag".to_owned(),
+                        extra_conditions: Vec::new(),
+                        extra_actions: Vec::new(),
+                        error: None,
+                    },
+                );
+            }
+            CaptureAction::EditFirstRuleFlow => {
+                self.gate = GateScreen::AutoRules;
+                if let Some(rule) = self.auto_rules.rules.first() {
+                    if let Modal::AutoRuleEditor {
+                        id,
+                        enabled,
+                        match_mode,
+                        field,
+                        operator,
+                        action_type,
+                        extra_conditions,
+                        extra_actions,
+                        ..
+                    } = proto_rules::rule_editor_modal(rule)
+                    {
+                        self.submit_modal(
+                            ctx,
+                            Modal::AutoRuleEditor {
+                                id,
+                                name: "Flow Rule Edited".to_owned(),
+                                enabled,
+                                match_mode,
+                                field,
+                                operator,
+                                value: "00002".to_owned(),
+                                action_type,
+                                action_value: "Flow Tag Edited".to_owned(),
+                                extra_conditions,
+                                extra_actions,
+                                error: None,
+                            },
+                        );
+                    }
+                }
+            }
+            CaptureAction::DeleteFirstRuleFlow => {
+                self.gate = GateScreen::AutoRules;
+                if let Some(rule) = self.auto_rules.rules.first() {
+                    self.submit_modal(
+                        ctx,
+                        Modal::ConfirmDeleteRule {
+                            id: rule.id.clone(),
+                            name: rule.name.clone(),
+                        },
+                    );
+                }
+            }
+            CaptureAction::RuleEditorError => {
+                self.gate = GateScreen::AutoRules;
+                self.submit_modal(
+                    ctx,
+                    Modal::AutoRuleEditor {
+                        id: None,
+                        name: String::new(),
+                        enabled: true,
+                        match_mode: "all".to_owned(),
+                        field: "model".to_owned(),
+                        operator: "contains".to_owned(),
+                        value: "pony".to_owned(),
+                        action_type: "add_tag".to_owned(),
+                        action_value: "Pony".to_owned(),
+                        extra_conditions: Vec::new(),
+                        extra_actions: Vec::new(),
+                        error: None,
+                    },
+                );
+            }
         }
         if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {
             let first = self.first_rel_path();
@@ -1729,6 +1964,7 @@ impl eframe::App for PrototypeApp {
                 GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
                 GateScreen::Settings => self.draw_settings(&ctx, ui, content),
                 GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
+                GateScreen::AutoRules => self.draw_rules(&ctx, ui, content),
             }
         }
         self.draw_modal(&ctx, ui);

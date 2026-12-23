@@ -3,7 +3,7 @@
 基线版本：`v3.3.1`（Go 后端 117 个导出方法 + Vue 3 前端 118 个组件 / 22,760 行）
 目标：**UI 布局不变、功能不变、数据格式不变**，用纯 Rust 原生 UI 重写桌面端，彻底去掉 WebView2 与 Go 运行时，把内存占用压到最低。
 
-> **执行进度（2026-12-23）**：Phase 0 视觉原型已完成；Phase 1 第一切片（真实数据读取：绑定/扫描/PNG 元数据/缩略图/图库/灯箱/提示词库/收藏）与第二切片（回收站、标签备注编辑、提示词模板/自定义词条/导入、自定义根目录、收藏分组、设置中心 6 分区与弹窗）已落地；并已用用户真实 output（14,020 张 / 33.4 GB）完成首轮验证与内存优化（图标缓存去重、worker 缓存 overlay、词库按需精简加载），真实图库页 PrivateWS 80–91 MB；第三切片补齐后台元数据预热（全库 14,020 张元数据完整）与数据视界统计页。详见 [RUST_REWRITE_CONTEXT.md](./RUST_REWRITE_CONTEXT.md)。
+> **执行进度（2026-12-23）**：Phase 0 视觉原型已完成；Phase 1 第一切片（真实数据读取：绑定/扫描/PNG 元数据/缩略图/图库/灯箱/提示词库/收藏）与第二切片（回收站、标签备注编辑、提示词模板/自定义词条/导入、自定义根目录、收藏分组、设置中心 6 分区与弹窗）已落地；并已用用户真实 output（14,020 张 / 33.4 GB）完成首轮验证与内存优化（图标缓存去重、worker 缓存 overlay、词库按需精简加载），真实图库页 PrivateWS 80–91 MB；第三切片补齐后台元数据预热（全库 14,020 张元数据完整）与数据视界统计页；第四切片补齐自动规则（`auto-rules.json`、6 条默认规则、规则 CRUD、匹配与打标签/收藏分组/移动文件夹动作、规则页与弹窗）。详见 [RUST_REWRITE_CONTEXT.md](./RUST_REWRITE_CONTEXT.md)。
 
 ---
 
@@ -91,7 +91,7 @@ comfy-manager-rs/                    Cargo workspace
 │  │   ├─ favorites.rs              收藏分组、批量收藏
 │  │   ├─ tags.rs                    标签、图片标签、图片笔记
 │  │   ├─ trash.rs                   删除入回收站、恢复、批量、清空、过期清理
-│  │   ├─ rules.rs                   自动规则匹配/执行/进度/结果
+│  │   ├─ auto_rules.rs              自动规则匹配/执行/进度/结果
 │  │   ├─ prompts.rs                 词库、我的词库、模板、工具链接、助手状态、导入导出
 │  │   ├─ health.rs                  目录健康汇总与治理动作
 │  │   ├─ statistics.rs              统计聚合
@@ -370,7 +370,7 @@ UI 线程 (egui update)
 | 分组 | Go 方法（数量） | Rust 模块 |
 |---|---|---|
 | 运行时 | `CopyText`（1） | `comfy-platform::clipboard` |
-| 自动规则 | `GetAutoRules` `SetAutoRulesEnabled` `CreateAutoRule` `UpdateAutoRule` `DeleteAutoRule` `RunAutoRulesNow`（6） | `comfy-core::rules` |
+| 自动规则 | `GetAutoRules` `SetAutoRulesEnabled` `CreateAutoRule` `UpdateAutoRule` `DeleteAutoRule` `RunAutoRulesNow`（6） | `comfy-core::auto_rules` |
 | 自定义根 | `GetCustomRoots` `AddCustomRoot` `UpdateCustomRoot` `DeleteCustomRoot` `UpdateCustomRootEnabled` `MoveCustomRoot` `PinCustomRoot` `GetRelativePath` `GetSubFolders`（9） | `comfy-core::custom_roots` |
 | 目录绑定 | `GetDirectoryBinding` `SaveDirectoryBinding` `SaveOutputDirectory`（3） | `comfy-core::binding` |
 | 收藏 | `GetFavorites` `GetFavoriteGroups` `CreateFavoriteGroup` `UpdateFavoriteGroup` `DeleteFavoriteGroup` `SetImageFavoriteGroups` `AddImageToFavoriteGroup` `RemoveImageFromFavoriteGroup` `AddFavorite` `RemoveFavorite` `BatchFavorites`（11） | `comfy-core::favorites` |

@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第三切片：真实图库验证 + 后台元数据预热 + 数据视界已落地）
+最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第四切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚，Phase 1 第二切片）**：在第一切片真实数据读取之上，补齐回收站（移入/列表/恢复/删除/清空/保留期清理）、标签与备注编辑（灯箱「标签与备注」卡片自动保存）、提示词模板/自定义词条/导入（`prompt-templates.json`、`custom-prompt-entries.json`、`.json/.csv/.txt`）、自定义根目录管理、收藏分组新建/删除、设置中心 6 个分区（外观/性能/回收站/收藏夹/文件夹/缓存与健康）、通用确认与输入弹窗。`comfy-core` 新增 `trash.rs` / `prompt_extra.rs` / `health.rs`，扩展 `library.rs` / `settings.rs` / `store.rs`；`comfy-platform` 新增 `pick_file`。41 个测试通过（core 32 + media 3 + ui 6）；已用合成夹具通过 `--shots-settings` / `--shots-modals` / `--shots-flow` / `--shots-submit` 截图与端到端验证（删除→回收站→恢复文件落盘、模板/词条/分组写入、状态提示省略）。实测真实数据模式 WS 125–136 MB / PrivateWS 56–57 MB（WebView2 进程 0），与第一切片基本持平。随后用用户本机真实 output（14,020 张 / 33.4 GB）与 Go 旧 data（24,038 条词库）完成真实图库验证，发现并修复图标缓存随悬停无限增长、元数据缓存双份常驻、词库启动常驻等问题：真实图库页 PrivateWS 100–176 MB → 78–90 MB，提示词助手 24,038 条 PrivateWS 71–75 MB。第三切片补齐后台低优先级元数据预热（真实库 4,661 张约 11 秒补齐，全库 14,020 张元数据完整，模型 9/LoRA 598）与数据视界统计页（卡片、趋势图、标签分布、连更/节奏）。45 个测试通过。下一步是自动规则、内置文档、工作台总览、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-23 晚，Phase 1 第四切片）**：第一切片完成真实数据读取（绑定/扫描/PNG 元数据/缩略图/图库/灯箱/提示词库/收藏）；第二切片补齐回收站、标签备注编辑、提示词模板/自定义词条/导入、自定义根目录、收藏分组、设置中心 6 分区与通用弹窗；第三切片补齐后台低优先级元数据预热（真实库 4,661 张约 11 秒补齐，全库 14,020 张元数据完整，模型 9 / LoRA 598）与数据视界统计页；第四切片补齐自动规则（`auto-rules.json` 读写、6 条默认规则、规则 CRUD、全局/单条开关、条件匹配、打标签/收藏分组/移动文件夹动作、运行摘要与错误记录、规则页与编辑/删除弹窗）。`comfy-core` 新增 `auto_rules.rs`（5 个单测），`comfy-app` 新增 `proto_rules.rs`。50 个测试通过（core 41 + media 3 + ui 6）；真实库规则页 PrivateWS 67.5–69 MB / WS 142.6–144.3 MB / Commit 96.8–101 MB；合成夹具运行 6 张 → 匹配 2 / 更新 2 / 错误 0，CRUD 流程通过。下一步是工作台总览、内置文档、启动器工具、快捷键/托盘等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）与第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）与第四切片（自动规则）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,10 +49,9 @@
 
 ## 4. 下一步
 
-Phase 1 第二切片已落地（见 §6 第四条会话记录）。当前待办：
+Phase 1 第四切片已落地（见 §6 第七、八条会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 自动规则（`auto-rules.json` 读取、规则 CRUD、自动整理执行与进度）
    - 工作台总览、内置文档查看器、启动器工具、日期工作台
    - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
@@ -260,6 +259,29 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 真实验证：14,020 张 / 32.58 GB / 75 活跃日 / 最长连更 8 天 / 当前 2 天 / 日均 186.9 张 / 趋势 2026-06~2026-12 / 标签 Detail Boost 2379、SDXL 18；合成夹具截图 `screenshots/stats-real.jpg` 已生成并目视检查。
 - 文档 README / CONTEXT / PLAN 与主仓库 `docs/` 副本同步；测试 45 个（core 36 / media 3 / ui 6），fmt / clippy / test 全绿。
 
+### 2026-12-23（第四切片：自动规则）
+
+**核心（comfy-core/src/auto_rules.rs，5 个单测）**
+- 类型与 Go `app_types_rules.go` 对齐：`AutoRuleCondition` / `AutoRuleAction`（`type` 映射 `action_type`）/ `AutoRule` / `AutoRulesStore` / `AutoRulesRunSummary`，camelCase、`lastMatchCount` 为 0 时省略；常量 `AUTO_RULE_FIELDS`（model/sampler/lora/dimensions/filename/prompt/negative）、`AUTO_RULE_OPERATORS`（contains/equals/starts_with/ends_with）、`AUTO_RULE_ACTION_TYPES`（add_tag/add_favorite_group/move_to_folder）。
+- `load_auto_rules_store`：文件缺失时写入并返回 6 条默认规则（Pony Auto Tag / SDXL Auto Tag / Detail LoRA Auto Tag / Euler a Auto Tag 启用，Portrait / Landscape Folder Rule 禁用）；读取时规范化并回写；`save_auto_rules_store` 规范化后原子写入。
+- CRUD：`create_auto_rule` 生成新 ID 并置顶（与 Go 一致）；`update_auto_rule` 保留原 `createdAt` / `lastRunAt` / `lastMatchCount` / `lastStatus` / `lastError`；`delete_auto_rule`；`set_auto_rules_enabled`。
+- 匹配：`AutoRuleMatchContext::from_image` 读取 `GalleryImage` 元数据，`matches_auto_rule` 支持 all / any；字段值经 `normalize_search_value` 归一化后按运算符比较。
+- 动作：`ensure_tag_assigned`（按名称忽略大小写复用或新建 `#64748b` 标签）、`ensure_favorite_group_assigned`（复用或新建分组）、`move_managed_image_to_folder`（目标在 `root_dir` 下，重名追加 `_YYYYMMDD_HHMMSS`，rename 失败回退 copy+remove）；移动后 `remap_managed_image_references` 重映射 image-tags / image-notes / favorites / image-meta-cache。
+- `run_auto_rules`：跳过禁用规则与禁用全局开关；每条启用规则记录 `lastRunAt` / `lastStatus=success` / `lastMatchCount`；逐图逐规则匹配并执行动作；移动动作后继续执行同一规则剩余动作（使用新路径与新文件名），随后停止该图后续规则（与 Go `stopAfterRule` 一致）；动作失败记录 `lastStatus=error` / `lastError` 与摘要错误；保存规则文件失败也计入错误。
+
+**界面（comfy-app/src/proto_rules.rs + proto_modal.rs + main.rs）**
+- 侧栏「自动规则」→ `GateScreen::AutoRules`，导航时重新加载规则；顶部全局开关（写回 `auto-rules.json`）、立即运行、新建规则；规则卡片显示启停开关、名称、状态徽标（待运行 / 成功 / 失败）、匹配模式、条件与动作摘要、上次运行时间与匹配数、编辑 / 删除按钮；列表支持滚轮滚动。
+- 弹窗：`Modal::AutoRuleEditor`（规则名称、启用状态、满足全部/任一条件、条件字段/运算符/值、动作类型/目标值、多条件/多动作提示、错误信息；保存走 `create_auto_rule` / `update_auto_rule`，失败保留输入并显示错误）；`Modal::ConfirmDeleteRule`（删除二次确认）。
+- 运行完成后刷新 `tags` / `image_tags` / `notes` / `favorites`，有更新时触发重新扫描，并更新顶部状态与规则页摘要。
+- 截图模式：`--shots-rules`（明暗）、`--shots-rules-run`（运行后）、`--shots-rules-modals`（编辑/删除弹窗）、`--shots-rules-flow`（新建→编辑→删除→空名称错误）；`COMFY_START_SCREEN=rules|auto-rules`。
+
+**验证**
+- 合成夹具（`target/real-data` 副本 `target/rules-data`）：运行处理 6 张、匹配 2、更新 2、错误 0；`Detail LoRA Auto Tag` 命中 ComfyUI_00001_ 并新增 `Detail Boost` 标签，`Euler a Auto Tag` 命中 ComfyUI_00002_ 并新增 `Euler a` 标签；禁用规则保持 idle；`lastMatchCount=1` 写回。
+- CRUD 流程（`target/rules-flow-data`）：新建规则置顶（7 条）→ 编辑名称/条件/动作（保留 ID 与位置）→ 删除（回到 6 条）→ 空名称保存显示「规则名称不能为空」；`auto-rules.json` 字段与 Go 版兼容。
+- 真实库（`target/real-user-data` 副本）：规则页显示 6 条规则、4 条启用、上次运行 2026-11-07 23:37 成功、标签侧栏 `Euler a 0 / SDXL 18 / Detail Boost 2379`；实测 PrivateWS 67.5–69 MB / WS 142.6–144.3 MB / Commit 96.8–101 MB（`target/probe-screen-mem.ps1 -Screen rules`）。
+- 截图：`screenshots/rules-real.jpg`（真实库）、`rules-run.jpg`（夹具运行后）、`modal-rule-editor.jpg`；明暗主题与编辑/删除弹窗均目视检查无重叠/截断。
+- 测试 50 个（core 41 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -271,10 +293,14 @@ cargo run --release -p comfy-app -- --shots-binding shots-binding  # 绑定页�
 # 第二切片：设置中心/弹窗/夹具流程（会改测试数据，勿指向真实数据）
 cargo run --release -p comfy-app -- --shots-settings shots-settings
 cargo run --release -p comfy-app -- --shots-stats shots-stats
+cargo run --release -p comfy-app -- --shots-rules shots-rules
+cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
+cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
+cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 45 个测试
+cargo test --workspace                                 # 50 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

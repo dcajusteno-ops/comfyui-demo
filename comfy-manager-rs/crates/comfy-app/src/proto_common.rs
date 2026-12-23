@@ -74,7 +74,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "Workflow",
         label: "自动规则",
-        target: GateScreen::Gallery,
+        target: GateScreen::AutoRules,
     },
     SidebarItem {
         icon: "Book",
@@ -309,6 +309,10 @@ impl PrototypeApp {
                         }
                         if self.gate == GateScreen::Statistics {
                             self.stats_dirty = true;
+                        }
+                        if self.gate == GateScreen::AutoRules {
+                            self.auto_rules =
+                                comfy_core::auto_rules::load_auto_rules_store(&self.data_dir);
                         }
                     }
                 }

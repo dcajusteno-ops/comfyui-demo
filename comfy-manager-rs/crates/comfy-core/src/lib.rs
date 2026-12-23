@@ -1,5 +1,6 @@
 //! Core domain logic for the Comfy Manager Rust rewrite (paths, settings, gallery, metadata).
 
+pub mod auto_rules;
 pub mod binding;
 pub mod cache;
 pub mod gallery;
