@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, Ui, Vec2};
 
+use comfy_core::prompt_extra::PromptTemplate;
 use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
@@ -62,6 +63,22 @@ const DEMO_ENTRIES: &[(&str, &str, &str)] = &[
         "人物角色",
     ),
 ];
+
+pub fn demo_templates() -> Vec<PromptTemplate> {
+    TEMPLATES
+        .iter()
+        .enumerate()
+        .map(|(index, (name, content))| PromptTemplate {
+            id: format!("demo-template-{index}"),
+            name: (*name).to_owned(),
+            content: (*content).to_owned(),
+            kind: "positive".to_owned(),
+            category: "内置".to_owned(),
+            source_path: String::new(),
+            created_at: String::new(),
+        })
+        .collect()
+}
 
 pub fn demo_prompt_rows() -> Vec<PromptRow> {
     DEMO_ENTRIES
@@ -207,7 +224,7 @@ impl PrototypeApp {
                 } else {
                     "内置演示词条"
                 },
-                TEMPLATES.len()
+                self.prompt_templates.len()
             ),
             fonts::regular(12.0),
             theme.muted_fg(),
@@ -221,7 +238,7 @@ impl PrototypeApp {
             egui::pos2(new_btn_rect.left() - 8.0 - 92.0, main_rect.top() + 24.0),
             Vec2::new(92.0, 34.0),
         );
-        let _ = self.pill_button(
+        if self.pill_button(
             ctx,
             ui,
             import_btn_rect,
@@ -232,8 +249,23 @@ impl PrototypeApp {
                 stroke: Some(theme.tokens.input.to_color32()),
             },
             "prompt-import",
-        );
-        let _ = self.pill_button(
+        ) {
+            if let Some(path) =
+                comfy_platform::pick_file("选择提示词库文件", &["txt", "csv", "json"])
+            {
+                match comfy_core::prompt_extra::import_prompt_entries_from_path(
+                    &self.data_dir,
+                    &path,
+                ) {
+                    Ok(count) => {
+                        self.reload_prompt_rows();
+                        self.set_status(format!("已导入 {count} 条词条"));
+                    }
+                    Err(error) => self.set_status(format!("导入失败：{error}")),
+                }
+            }
+        }
+        if self.pill_button(
             ctx,
             ui,
             new_btn_rect,
@@ -244,7 +276,14 @@ impl PrototypeApp {
                 stroke: None,
             },
             "prompt-new",
-        );
+        ) {
+            self.modal = Some(crate::Modal::NewPromptEntry {
+                en: String::new(),
+                zh: String::new(),
+                category: "我的词条".to_owned(),
+                error: None,
+            });
+        }
 
         // three panes
         let content_top = main_rect.top() + 88.0;
@@ -742,7 +781,7 @@ impl PrototypeApp {
                 PromptEditorTab::Negative => self.prompt_negative.clear(),
             }
         }
-        let _ = self.pill_button(
+        if self.pill_button(
             ctx,
             ui,
             save_rect,
@@ -753,7 +792,22 @@ impl PrototypeApp {
                 stroke: Some(theme.tokens.input.to_color32()),
             },
             "prompt-save",
-        );
+        ) {
+            let (content, kind) = match self.prompt_editor {
+                PromptEditorTab::Positive => (self.prompt_positive.trim().to_owned(), "positive"),
+                PromptEditorTab::Negative => (self.prompt_negative.trim().to_owned(), "negative"),
+            };
+            if content.is_empty() {
+                self.set_status("当前编辑器为空，无法存为模板");
+            } else {
+                self.modal = Some(crate::Modal::SaveTemplate {
+                    name: format!("模板 {}", self.prompt_templates.len() + 1),
+                    content,
+                    kind: kind.to_owned(),
+                    error: None,
+                });
+            }
+        }
 
         // templates
         let template_top = actions_y + 52.0;
@@ -772,7 +826,17 @@ impl PrototypeApp {
             theme.muted_fg(),
         );
         let mut template_y = template_top + 22.0;
-        for (index, (name, content)) in TEMPLATES.iter().enumerate() {
+        let templates = self.prompt_templates.clone();
+        if templates.is_empty() {
+            painter.text(
+                egui::pos2(r_left, template_y + 8.0),
+                Align2::LEFT_CENTER,
+                "暂无模板，点击「存为模板」保存当前提示词",
+                fonts::regular(11.5),
+                theme.muted_fg(),
+            );
+        }
+        for (index, template) in templates.iter().enumerate() {
             let card = Rect::from_min_size(
                 egui::pos2(r_left, template_y),
                 Vec2::new(r_right - r_left, 54.0),
@@ -799,13 +863,13 @@ impl PrototypeApp {
             painter.text(
                 egui::pos2(card.left() + 12.0, card.top() + 16.0),
                 Align2::LEFT_CENTER,
-                *name,
+                &template.name,
                 fonts::bold(12.0),
                 theme.fg(),
             );
             let preview = widgets::single_line(
                 &painter,
-                content,
+                &template.content,
                 fonts::regular(10.5),
                 theme.muted_fg(),
                 card.width() - 44.0,
@@ -826,7 +890,7 @@ impl PrototypeApp {
                 theme.muted_fg(),
             );
             if response.clicked() {
-                self.prompt_positive = (*content).to_owned();
+                self.prompt_positive = template.content.clone();
                 self.prompt_editor = PromptEditorTab::Positive;
             }
             template_y += 62.0;

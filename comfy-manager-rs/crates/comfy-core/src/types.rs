@@ -257,3 +257,6 @@ pub const DEFAULT_FAVORITE_GROUP_ID: &str = "default";
 pub const DEFAULT_FAVORITE_GROUP_NAME: &str = "Default Favorites";
 pub const PATH_VERSION_ROOT_RELATIVE: i32 = 2;
 pub const DEFAULT_TRASH_RETENTION_DAYS: i64 = 30;
+pub const CUSTOM_PROMPT_SOURCE: &str = "我的词库";
+pub const IMPORTED_PROMPT_SOURCE: &str = "外部导入";
+pub const CUSTOM_ROOTS_VERSION: i32 = 3;

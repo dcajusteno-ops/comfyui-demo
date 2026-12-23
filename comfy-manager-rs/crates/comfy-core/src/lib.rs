@@ -3,9 +3,12 @@
 pub mod binding;
 pub mod cache;
 pub mod gallery;
+pub mod health;
 pub mod library;
 pub mod metadata;
 pub mod paths;
+pub mod prompt_extra;
 pub mod settings;
 pub mod store;
+pub mod trash;
 pub mod types;

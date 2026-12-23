@@ -1,11 +1,12 @@
 use egui::{Align2, Color32, Context, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2};
 
 use comfy_core::gallery::GalleryImage;
+use comfy_core::types::Tag;
 use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
-use crate::proto_common::cover_uv;
+use crate::proto_common::{cover_uv, parse_tag_color};
 use crate::samples::{accent_for, make_image, seed_from_key, DEMO_PREFIX};
 use crate::worker::WorkerRequest;
 use crate::{format_size, GateScreen, PreviewTexture, PromptEditorTab, PrototypeApp};
@@ -182,7 +183,7 @@ impl PrototypeApp {
         );
 
         let favorite = self.is_favorite(&item.rel_path);
-        let toolbar_icons = ["Heart", "Copy", "Info"];
+        let toolbar_icons = ["Heart", "Copy", "Info", "Trash2"];
         let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
             let center = egui::pos2(
@@ -255,6 +256,12 @@ impl PrototypeApp {
                         .unwrap_or("—"),
                 );
                 ctx.copy_text(summary);
+            }
+            Some("Trash2") => {
+                self.modal = Some(crate::Modal::ConfirmDelete {
+                    rel_path: item.rel_path.clone(),
+                    name: item.name.clone(),
+                });
             }
             _ => {}
         }
@@ -564,6 +571,183 @@ impl PrototypeApp {
                     galley,
                     Color32::from_gray(150),
                 );
+            }
+        }
+
+        // tags & note editor card (below prompt cards when space allows)
+        let prompt_bottom = hud_rect.bottom() + 14.0 + 148.0;
+        let negative_bottom = prompt_bottom + 10.0 + 74.0;
+        let info_top = negative_bottom + 10.0;
+        let info_bottom_limit = area.bottom() - filmstrip_h - 4.0;
+        if info_top + 76.0 <= info_bottom_limit {
+            let info_card = Rect::from_min_size(
+                egui::pos2(hud_rect.left(), info_top),
+                Vec2::new(hud_rect.width(), 84.0),
+            );
+            widgets::fill_rounded(
+                &painter,
+                info_card,
+                tokens::RADIUS_LG,
+                Color32::from_rgba_unmultiplied(22, 22, 26, 170),
+            );
+            widgets::stroke_rounded(
+                &painter,
+                info_card,
+                tokens::RADIUS_LG,
+                Color32::from_white_alpha(10),
+                1.0,
+            );
+            painter.text(
+                egui::pos2(info_card.left() + 14.0, info_card.top() + 15.0),
+                Align2::LEFT_CENTER,
+                "标签与备注",
+                fonts::bold(11.5),
+                Color32::from_gray(170),
+            );
+
+            let tag_list: Vec<Tag> = self.tags.clone();
+            let assigned: Vec<String> = self
+                .image_tags
+                .get(&item.rel_path)
+                .cloned()
+                .unwrap_or_default();
+            let mut chip_x = info_card.left() + 14.0;
+            let chips_right = info_card.right() - 14.0;
+            let mut shown = 0usize;
+            let mut clicked_tag: Option<String> = None;
+            for tag in &tag_list {
+                let active = assigned.iter().any(|id| id == &tag.id);
+                let label = tag.name.as_str();
+                let width = 22.0 + label.chars().count() as f32 * 11.5;
+                if chip_x + width > chips_right {
+                    break;
+                }
+                let chip_rect = Rect::from_min_size(
+                    egui::pos2(chip_x, info_card.top() + 28.0),
+                    Vec2::new(width, 22.0),
+                );
+                let response = ui.interact(
+                    chip_rect,
+                    Id::unique(("lightbox-tag", &tag.id)),
+                    Sense::click(),
+                );
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let color = parse_tag_color(&tag.color);
+                if active {
+                    widgets::fill_rounded(&painter, chip_rect, 11.0, color);
+                    painter.text(
+                        chip_rect.center(),
+                        Align2::CENTER_CENTER,
+                        label,
+                        fonts::bold(10.5),
+                        Color32::from_rgb(18, 18, 22),
+                    );
+                } else {
+                    widgets::fill_rounded(&painter, chip_rect, 11.0, Color32::from_white_alpha(18));
+                    widgets::stroke_rounded(
+                        &painter,
+                        chip_rect,
+                        11.0,
+                        Color32::from_white_alpha(36),
+                        1.0,
+                    );
+                    painter.text(
+                        chip_rect.center(),
+                        Align2::CENTER_CENTER,
+                        label,
+                        fonts::regular(10.5),
+                        Color32::from_gray(210),
+                    );
+                }
+                if response.clicked() {
+                    clicked_tag = Some(tag.id.clone());
+                    break;
+                }
+                chip_x += width + 6.0;
+                shown += 1;
+            }
+            if let Some(tag_id) = clicked_tag {
+                let is_active = self
+                    .image_tags
+                    .get(&item.rel_path)
+                    .map(|ids| ids.iter().any(|id| id == &tag_id))
+                    .unwrap_or(false);
+                let result = if is_active {
+                    comfy_core::library::remove_tag_from_image(
+                        &self.data_dir,
+                        &item.rel_path,
+                        &tag_id,
+                    )
+                } else {
+                    comfy_core::library::add_tag_to_image(&self.data_dir, &item.rel_path, &tag_id)
+                };
+                match result {
+                    Ok(_) => {
+                        self.image_tags = comfy_core::library::load_image_tags(&self.data_dir);
+                        self.refresh_page(ctx);
+                        ctx.request_repaint();
+                    }
+                    Err(error) => self.set_status(format!("更新标签失败：{error}")),
+                }
+            }
+            if tag_list.is_empty() {
+                painter.text(
+                    egui::pos2(info_card.left() + 14.0, info_card.top() + 39.0),
+                    Align2::LEFT_CENTER,
+                    "还没有标签（可在个人中心的标签管理中创建）",
+                    fonts::regular(10.5),
+                    Color32::from_gray(130),
+                );
+            } else if shown < tag_list.len() {
+                painter.text(
+                    egui::pos2(chips_right, info_card.top() + 39.0),
+                    Align2::RIGHT_CENTER,
+                    format!("+{}", tag_list.len() - shown),
+                    fonts::regular(10.0),
+                    Color32::from_gray(140),
+                );
+            }
+
+            if self.note_draft_rel != item.rel_path {
+                self.note_draft_rel = item.rel_path.clone();
+                self.note_draft = self.notes.get(&item.rel_path).cloned().unwrap_or_default();
+            }
+            let note_rect = Rect::from_min_size(
+                egui::pos2(info_card.left() + 14.0, info_card.top() + 54.0),
+                Vec2::new(info_card.width() - 28.0, 22.0),
+            );
+            let note_frame = egui::Frame::NONE
+                .fill(Color32::from_rgba_unmultiplied(12, 12, 16, 180))
+                .stroke(egui::Stroke::new(1.0, Color32::from_white_alpha(22)))
+                .corner_radius(7.0)
+                .inner_margin(egui::Margin::symmetric(8, 3));
+            let note_response = ui.put(
+                note_rect,
+                egui::TextEdit::singleline(&mut self.note_draft)
+                    .id(Id::unique(("lightbox-note", &item.rel_path)))
+                    .frame(note_frame)
+                    .desired_width(f32::INFINITY)
+                    .font(fonts::regular(11.0))
+                    .text_color(Color32::from_gray(225))
+                    .hint_text(
+                        egui::RichText::new("添加备注（自动保存到 image-notes.json）")
+                            .color(Color32::from_gray(120)),
+                    ),
+            );
+            if note_response.changed() {
+                if self.note_draft.trim().is_empty() {
+                    self.notes.remove(&item.rel_path);
+                } else {
+                    self.notes
+                        .insert(item.rel_path.clone(), self.note_draft.clone());
+                }
+                if let Err(error) =
+                    comfy_core::library::save_image_notes(&self.data_dir, &self.notes)
+                {
+                    self.set_status(format!("保存备注失败：{error}"));
+                }
             }
         }
 

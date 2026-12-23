@@ -5,7 +5,7 @@ use comfy_ui::tokens;
 use comfy_ui::widgets;
 
 use crate::proto_common::cover_uv;
-use crate::{cycle_filter, format_size, mod_time_display, PrototypeApp, PAGE_SIZE};
+use crate::{cycle_filter, format_size, mod_time_display, Modal, PrototypeApp};
 
 impl PrototypeApp {
     pub fn draw_gallery(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -141,6 +141,7 @@ impl PrototypeApp {
             self.lora_filter.clear();
             self.date_preset.clear();
             self.favorites_only = false;
+            self.active_tag_id.clear();
             self.search_query.clear();
             self.last_search_applied.clear();
             self.page = 1;
@@ -154,13 +155,27 @@ impl PrototypeApp {
 
         // active filter chips
         let chips_y = header_top + 68.0;
-        let chips: [(&str, bool, u8); 3] = [
-            ("最近 7 天", self.date_preset == "last7", 0),
-            ("今天", self.date_preset == "today", 1),
-            ("仅收藏", self.favorites_only, 2),
+        let active_tag_name = if self.active_tag_id.is_empty() {
+            None
+        } else {
+            self.tags
+                .iter()
+                .find(|tag| tag.id == self.active_tag_id)
+                .map(|tag| tag.name.clone())
+        };
+        let mut chips: Vec<(String, bool, u8)> = vec![
+            ("最近 7 天".to_owned(), self.date_preset == "last7", 0),
+            ("今天".to_owned(), self.date_preset == "today", 1),
+            ("仅收藏".to_owned(), self.favorites_only, 2),
         ];
+        if let Some(name) = active_tag_name {
+            chips.push((format!("标签：{name}"), true, 3));
+        }
         let mut chip_x = left;
-        for (label, active, kind) in chips {
+        for (label, active, kind) in &chips {
+            let label = label.as_str();
+            let active = *active;
+            let kind = *kind;
             let width = 30.0 + label.chars().count() as f32 * 12.0;
             let chip_rect =
                 Rect::from_min_size(egui::pos2(chip_x, chips_y), Vec2::new(width, 26.0));
@@ -218,7 +233,8 @@ impl PrototypeApp {
                             "today".to_owned()
                         };
                     }
-                    _ => self.favorites_only = !self.favorites_only,
+                    2 => self.favorites_only = !self.favorites_only,
+                    _ => self.active_tag_id.clear(),
                 }
                 self.page = 1;
                 self.gallery_scroll = 0.0;
@@ -316,6 +332,7 @@ impl PrototypeApp {
                 continue;
             }
 
+            self.request_thumb(ctx, &item.rel_path);
             let id = Id::unique(("gallery-card", &item.rel_path));
             let response = ui.interact(card_rect, id, Sense::click());
             let hovered = response.hovered();
@@ -481,7 +498,7 @@ impl PrototypeApp {
             // hover actions (right column of round buttons)
             if hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
-                let actions = ["Heart", "Copy", "Info"];
+                let actions = ["Heart", "Copy", "Info", "Trash2"];
                 for (action_index, icon) in actions.iter().enumerate() {
                     let button_center = egui::pos2(
                         image_rect.right() - 30.0,
@@ -526,9 +543,15 @@ impl PrototypeApp {
                                     ctx.copy_text(item.prompt.clone());
                                 }
                             }
-                            _ => {
+                            "Info" => {
                                 self.open_lightbox(ctx, &item.rel_path);
                                 return;
+                            }
+                            _ => {
+                                self.modal = Some(Modal::ConfirmDelete {
+                                    rel_path: item.rel_path.clone(),
+                                    name: item.name.clone(),
+                                });
                             }
                         }
                     }
@@ -628,7 +651,7 @@ impl PrototypeApp {
         grid_painter.text(
             egui::pos2(pagination_rect.left() + 132.0, pagination_rect.center().y),
             Align2::LEFT_CENTER,
-            format!("{PAGE_SIZE} 张/页"),
+            format!("{} 张/页", self.page_size()),
             fonts::regular(11.5),
             theme.muted_fg(),
         );

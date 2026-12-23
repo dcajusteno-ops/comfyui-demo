@@ -64,3 +64,13 @@ pub fn current_memory_snapshot() -> Option<MemorySnapshot> {
 pub fn pick_folder(title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).pick_folder()
 }
+
+/// Opens the native file picker dialog with optional extension filters (e.g. `["txt", "csv"]`).
+pub fn pick_file(title: &str, extensions: &[&str]) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new().set_title(title);
+    if !extensions.is_empty() {
+        dialog = dialog.add_filter("支持的文件", extensions);
+        dialog = dialog.add_filter("所有文件", &["*"]);
+    }
+    dialog.pick_file()
+}

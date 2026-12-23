@@ -2,7 +2,9 @@ mod app_paths;
 mod proto_common;
 mod proto_gallery;
 mod proto_lightbox;
+mod proto_modal;
 mod proto_prompt;
+mod proto_settings;
 mod samples;
 mod worker;
 
@@ -18,10 +20,13 @@ use comfy_core::gallery::{
     collect_filter_options, matches_query, paginate, sort_images, GalleryImage, PageFilterContext,
     PageQuery, PageResult,
 };
+use comfy_core::health::DirectoryHealthSummary;
 use comfy_core::library::{
     load_favorite_groups, load_image_notes, load_image_tags, load_tags, save_favorite_groups,
 };
-use comfy_core::settings::load_settings;
+use comfy_core::prompt_extra::{load_prompt_templates, PromptTemplate};
+use comfy_core::settings::{load_settings, GalleryPerformanceSettings};
+use comfy_core::trash::{clean_expired_trash, TrashItem};
 use comfy_core::types::{
     CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetadata, ImageNotesMap, ImageTagsMap,
     PromptLibraryEntry, Tag,
@@ -33,17 +38,41 @@ use comfy_ui::theme::Theme;
 use comfy_ui::widgets;
 
 use app_paths::{discover as discover_paths, AppPaths};
-use proto_prompt::{demo_prompt_rows, PromptRow};
+use proto_prompt::{demo_prompt_rows, demo_templates, PromptRow};
+use proto_settings::SettingsSection;
 use samples::{build_demo, make_image, seed_from_key, DEMO_PREFIX};
 use worker::{spawn as spawn_worker, WorkerEvent, WorkerRequest};
-
-pub const PAGE_SIZE: u32 = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateScreen {
     Gallery,
     Lightbox,
     Prompt,
+    Settings,
+}
+
+pub enum Modal {
+    ConfirmDelete {
+        rel_path: String,
+        name: String,
+    },
+    ConfirmEmptyTrash,
+    SaveTemplate {
+        name: String,
+        content: String,
+        kind: String,
+        error: Option<String>,
+    },
+    NewPromptEntry {
+        en: String,
+        zh: String,
+        category: String,
+        error: Option<String>,
+    },
+    NewFavoriteGroup {
+        name: String,
+        error: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,10 +92,26 @@ pub enum CaptureTheme {
     Light,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureAction {
+    None,
+    Settings(SettingsSection),
+    ModalSaveTemplate,
+    ModalNewPromptEntry,
+    ModalConfirmDelete,
+    ModalNewFavoriteGroup,
+    DeleteFirstThenTrash,
+    SaveTemplateFlow,
+    NewPromptEntryFlow,
+    NewFavoriteGroupFlow,
+    RestoreFirstTrash,
+}
+
 pub struct CaptureStep {
     pub screen: GateScreen,
     pub theme: CaptureTheme,
     pub file: &'static str,
+    pub action: CaptureAction,
 }
 
 pub struct CaptureConfig {
@@ -75,6 +120,7 @@ pub struct CaptureConfig {
     pub stage: usize,
     pub frames: u32,
     pub requested: bool,
+    pub started: bool,
 }
 
 impl CaptureConfig {
@@ -88,11 +134,125 @@ impl CaptureConfig {
                         screen: GateScreen::Gallery,
                         theme: CaptureTheme::Dark,
                         file: "binding-dark.png",
+                        action: CaptureAction::None,
                     },
                     CaptureStep {
                         screen: GateScreen::Gallery,
                         theme: CaptureTheme::Light,
                         file: "binding-light.png",
+                        action: CaptureAction::None,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-settings" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-appearance.png",
+                        action: CaptureAction::Settings(SettingsSection::Appearance),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-performance.png",
+                        action: CaptureAction::Settings(SettingsSection::Performance),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-trash.png",
+                        action: CaptureAction::Settings(SettingsSection::Trash),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-favorites.png",
+                        action: CaptureAction::Settings(SettingsSection::Favorites),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-folders.png",
+                        action: CaptureAction::Settings(SettingsSection::Folders),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-cache.png",
+                        action: CaptureAction::Settings(SettingsSection::CacheHealth),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-modals" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "modal-delete.png",
+                        action: CaptureAction::ModalConfirmDelete,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "modal-template.png",
+                        action: CaptureAction::ModalSaveTemplate,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "modal-entry.png",
+                        action: CaptureAction::ModalNewPromptEntry,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "modal-favgroup.png",
+                        action: CaptureAction::ModalNewFavoriteGroup,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![CaptureStep {
+                    screen: GateScreen::Settings,
+                    theme: CaptureTheme::Dark,
+                    file: "flow-trash-after-delete.png",
+                    action: CaptureAction::DeleteFirstThenTrash,
+                }];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-submit" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "flow-template-saved.png",
+                        action: CaptureAction::SaveTemplateFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "flow-entry-added.png",
+                        action: CaptureAction::NewPromptEntryFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "flow-favgroup-created.png",
+                        action: CaptureAction::NewFavoriteGroupFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "flow-trash-after-restore.png",
+                        action: CaptureAction::RestoreFirstTrash,
                     },
                 ];
                 return Some((dir, steps));
@@ -104,26 +264,31 @@ impl CaptureConfig {
                         screen: GateScreen::Gallery,
                         theme: CaptureTheme::Dark,
                         file: "gallery-dark.png",
+                        action: CaptureAction::None,
                     },
                     CaptureStep {
                         screen: GateScreen::Lightbox,
                         theme: CaptureTheme::Dark,
                         file: "lightbox-dark.png",
+                        action: CaptureAction::None,
                     },
                     CaptureStep {
                         screen: GateScreen::Prompt,
                         theme: CaptureTheme::Dark,
                         file: "prompt-dark.png",
+                        action: CaptureAction::None,
                     },
                     CaptureStep {
                         screen: GateScreen::Gallery,
                         theme: CaptureTheme::Light,
                         file: "gallery-light.png",
+                        action: CaptureAction::None,
                     },
                     CaptureStep {
                         screen: GateScreen::Prompt,
                         theme: CaptureTheme::Light,
                         file: "prompt-light.png",
+                        action: CaptureAction::None,
                     },
                 ];
                 return Some((dir, steps));
@@ -202,6 +367,18 @@ pub struct PrototypeApp {
     pub prompt_filtered: Vec<usize>,
     pub last_error: Option<String>,
     pub last_search_applied: String,
+    pub active_tag_id: String,
+    pub perf: GalleryPerformanceSettings,
+    pub always_on_top: bool,
+    pub trash_retention_days: i64,
+    pub settings_section: SettingsSection,
+    pub modal: Option<Modal>,
+    pub status: Option<(String, std::time::Instant)>,
+    pub trash_items: Vec<TrashItem>,
+    pub health: Option<DirectoryHealthSummary>,
+    pub prompt_templates: Vec<PromptTemplate>,
+    pub note_draft: String,
+    pub note_draft_rel: String,
     capture: Option<CaptureConfig>,
     capture_tx: Option<Sender<std::sync::Arc<egui::ColorImage>>>,
     capture_rx: Option<Receiver<std::sync::Arc<egui::ColorImage>>>,
@@ -265,6 +442,10 @@ impl PrototypeApp {
         let app_paths = discover_paths();
         let data_dir = app_paths.data_dir.clone();
         let settings = load_settings(&data_dir);
+        let perf = settings.gallery_performance();
+        let always_on_top = settings.always_on_top;
+        let trash_retention_days = settings.trash_retention_days;
+        let prompt_templates = load_prompt_templates(&data_dir);
         let mut binding = binding_from_settings(&settings);
         if binding.configured
             && (!PathBuf::from(&binding.root_dir).is_dir()
@@ -281,6 +462,7 @@ impl PrototypeApp {
                     stage: 0,
                     frames: 0,
                     requested: false,
+                    started: false,
                 };
                 (Some(config), Some(tx), Some(rx))
             }
@@ -343,7 +525,7 @@ impl PrototypeApp {
             all_items: Vec::new(),
             page_result: PageResult {
                 page: 1,
-                page_size: PAGE_SIZE,
+                page_size: perf.page_size.clamp(1, 500) as u32,
                 ..PageResult::default()
             },
             page: 1,
@@ -374,6 +556,18 @@ impl PrototypeApp {
             prompt_filtered: Vec::new(),
             last_error: None,
             last_search_applied: String::new(),
+            active_tag_id: String::new(),
+            perf,
+            always_on_top,
+            trash_retention_days,
+            settings_section: SettingsSection::Appearance,
+            modal: None,
+            status: None,
+            trash_items: Vec::new(),
+            health: None,
+            prompt_templates,
+            note_draft: String::new(),
+            note_draft_rel: String::new(),
             capture,
             capture_tx,
             capture_rx,
@@ -386,6 +580,16 @@ impl PrototypeApp {
         } else if configured {
             app.load_prompt_library();
             app.start_scan();
+            let _ = clean_expired_trash(
+                &app.app_paths.app_dir,
+                &app.data_dir,
+                app.trash_retention_days,
+            );
+        }
+        if app.always_on_top {
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::WindowLevel::AlwaysOnTop,
+            ));
         }
         if diag {
             eprintln!(
@@ -417,6 +621,7 @@ impl PrototypeApp {
         self.model_options = models;
         self.lora_options = loras;
         self.prompt_rows = demo_prompt_rows();
+        self.prompt_templates = demo_templates();
         self.prompt_real = false;
         self.refresh_page(ctx);
     }
@@ -485,8 +690,8 @@ impl PrototypeApp {
         list
     }
 
-    pub fn refresh_page(&mut self, ctx: &Context) {
-        let query = self.build_query(self.page, PAGE_SIZE);
+    pub fn refresh_page(&mut self, _ctx: &Context) {
+        let query = self.build_query(self.page, self.page_size());
         let result = {
             let context = PageFilterContext {
                 favorites: &self.favorites,
@@ -511,7 +716,6 @@ impl PrototypeApp {
 
         let page_items = self.page_result.items.clone();
         for item in &page_items {
-            self.request_thumb(ctx, &item.rel_path);
             if !item.metadata_scanned {
                 self.request_metadata(item);
             }
@@ -651,7 +855,7 @@ impl PrototypeApp {
         self.last_error = None;
     }
 
-    fn handle_pick_output(&mut self, ctx: &Context) {
+    pub fn handle_pick_output(&mut self, ctx: &Context) {
         let Some(path) = comfy_platform::pick_folder("选择 ComfyUI output 目录") else {
             return;
         };
@@ -668,7 +872,13 @@ impl PrototypeApp {
                     self.worker_rx = Some(handle.rx);
                     self.load_prompt_library();
                 }
+                self.prompt_templates = load_prompt_templates(&self.data_dir);
                 self.start_scan();
+                let _ = clean_expired_trash(
+                    &self.app_paths.app_dir,
+                    &self.data_dir,
+                    self.trash_retention_days,
+                );
                 if self.diag {
                     eprintln!("[diag] bound output={}", self.binding.output_dir);
                 }
@@ -713,6 +923,17 @@ impl PrototypeApp {
                     );
                 }
                 self.refresh_page(ctx);
+                if !self.perf.metadata_lazy {
+                    let pending: Vec<GalleryImage> = self
+                        .all_items
+                        .iter()
+                        .filter(|item| !item.metadata_scanned)
+                        .cloned()
+                        .collect();
+                    for item in &pending {
+                        self.request_metadata(item);
+                    }
+                }
                 ctx.request_repaint();
             }
             WorkerEvent::ThumbReady {
@@ -925,6 +1146,7 @@ impl PrototypeApp {
             config.stage += 1;
             config.frames = 0;
             config.requested = false;
+            config.started = false;
         }
 
         let Some(step) = config.current() else {
@@ -933,11 +1155,122 @@ impl PrototypeApp {
         };
         let screen = step.screen;
         let theme_kind = step.theme;
-        let start_phase = config.frames == 0;
+        let action = step.action;
+        let start_phase = !config.started;
         if !start_phase {
             return;
         }
+        if self.scanning {
+            ctx.request_repaint_after(Duration::from_millis(60));
+            return;
+        }
+        config.started = true;
+        self.modal = None;
         self.gate = screen;
+        match action {
+            CaptureAction::None => {}
+            CaptureAction::Settings(section) => {
+                self.settings_section = section;
+                if section == SettingsSection::Trash {
+                    self.reload_trash();
+                }
+                if section == SettingsSection::CacheHealth {
+                    self.health = None;
+                }
+            }
+            CaptureAction::ModalSaveTemplate => {
+                self.prompt_positive =
+                    "masterpiece, best quality, 1girl, night city, cinematic lighting".to_owned();
+                self.modal = Some(Modal::SaveTemplate {
+                    name: "夜景人像模板".to_owned(),
+                    content: self.prompt_positive.clone(),
+                    kind: "positive".to_owned(),
+                    error: None,
+                });
+            }
+            CaptureAction::ModalNewPromptEntry => {
+                self.modal = Some(Modal::NewPromptEntry {
+                    en: "cinematic night city, neon reflections".to_owned(),
+                    zh: "电影感夜景城市，霓虹倒影".to_owned(),
+                    category: "我的词条".to_owned(),
+                    error: None,
+                });
+            }
+            CaptureAction::ModalConfirmDelete => {
+                if let Some(item) = self.filtered_images().first() {
+                    self.modal = Some(Modal::ConfirmDelete {
+                        rel_path: item.rel_path.clone(),
+                        name: item.name.clone(),
+                    });
+                }
+            }
+            CaptureAction::ModalNewFavoriteGroup => {
+                self.settings_section = SettingsSection::Favorites;
+                self.modal = Some(Modal::NewFavoriteGroup {
+                    name: "实验精选".to_owned(),
+                    error: None,
+                });
+            }
+            CaptureAction::DeleteFirstThenTrash => {
+                let first = self
+                    .filtered_images()
+                    .first()
+                    .map(|item| item.rel_path.clone());
+                if let Some(rel_path) = first {
+                    self.perform_delete(ctx, &rel_path);
+                }
+                self.reload_trash();
+                self.settings_section = SettingsSection::Trash;
+                self.gate = GateScreen::Settings;
+            }
+            CaptureAction::SaveTemplateFlow => {
+                self.prompt_positive =
+                    "masterpiece, best quality, 1girl, night city, cinematic lighting".to_owned();
+                self.gate = GateScreen::Prompt;
+                self.submit_modal(
+                    ctx,
+                    Modal::SaveTemplate {
+                        name: "夜景人像模板".to_owned(),
+                        content: self.prompt_positive.clone(),
+                        kind: "positive".to_owned(),
+                        error: None,
+                    },
+                );
+            }
+            CaptureAction::NewPromptEntryFlow => {
+                self.gate = GateScreen::Prompt;
+                self.submit_modal(
+                    ctx,
+                    Modal::NewPromptEntry {
+                        en: "cinematic night city, neon reflections".to_owned(),
+                        zh: "电影感夜景城市，霓虹倒影".to_owned(),
+                        category: "我的词条".to_owned(),
+                        error: None,
+                    },
+                );
+            }
+            CaptureAction::NewFavoriteGroupFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Favorites;
+                self.submit_modal(
+                    ctx,
+                    Modal::NewFavoriteGroup {
+                        name: "实验精选".to_owned(),
+                        error: None,
+                    },
+                );
+            }
+            CaptureAction::RestoreFirstTrash => {
+                self.reload_trash();
+                let filename = self.trash_items.first().map(|item| item.filename.clone());
+                if let Some(filename) = filename {
+                    self.restore_trash_item(&filename);
+                }
+                self.reload_trash();
+                self.settings_section = SettingsSection::Trash;
+                self.gate = GateScreen::Settings;
+            }
+        }
         if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {
             let first = self.first_rel_path();
             self.open_lightbox(ctx, &first);
@@ -1159,21 +1492,43 @@ impl PrototypeApp {
             self.theme.apply(ctx);
         }
 
-        // subtle hint between badge and tabs
-        let hint = if self.demo_mode {
-            "演示数据（未绑定目录）".to_owned()
-        } else if self.binding.configured {
-            format!("数据目录：{}", self.data_dir.display())
+        // subtle hint between badge and tabs (transient status messages take priority)
+        let status_text = self
+            .status
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(5))
+            .map(|(message, _)| message.clone());
+        let hint_color = if status_text.is_some() {
+            Color32::from_rgb(196, 196, 208)
         } else {
-            "未绑定目录 · 选择 ComfyUI output 文件夹开始".to_owned()
+            Color32::from_rgb(110, 110, 120)
         };
-        painter.text(
-            egui::pos2(badge_rect.right() + 14.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            hint,
-            fonts::regular(10.5),
-            Color32::from_rgb(110, 110, 120),
-        );
+        let hint = status_text.unwrap_or_else(|| {
+            if self.demo_mode {
+                "演示数据（未绑定目录）".to_owned()
+            } else if self.binding.configured {
+                format!("数据目录：{}", self.data_dir.display())
+            } else {
+                "未绑定目录 · 选择 ComfyUI output 文件夹开始".to_owned()
+            }
+        });
+        let hint_left = badge_rect.right() + 14.0;
+        let hint_right = rect.center().x - total_w / 2.0 - 12.0;
+        let hint_max = (hint_right - hint_left).max(0.0);
+        if hint_max > 8.0 {
+            let galley =
+                widgets::single_line(&painter, &hint, fonts::regular(10.5), hint_color, hint_max);
+            let galley_rect = Rect::from_min_size(
+                egui::pos2(hint_left, rect.center().y - galley.size().y / 2.0),
+                galley.size(),
+            );
+            ui.painter()
+                .with_clip_rect(Rect::from_min_max(
+                    egui::pos2(hint_left, rect.top()),
+                    egui::pos2(hint_right, rect.bottom()),
+                ))
+                .galley(galley_rect.min, galley, hint_color);
+        }
     }
 
     fn draw_binding(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -1274,6 +1629,13 @@ impl eframe::App for PrototypeApp {
             self.advance_capture(&ctx);
         } else if self.pending_work() {
             ctx.request_repaint_after(Duration::from_millis(120));
+        } else if self
+            .status
+            .as_ref()
+            .map(|(_, at)| at.elapsed() < Duration::from_secs(5))
+            .unwrap_or(false)
+        {
+            ctx.request_repaint_after(Duration::from_millis(300));
         } else {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
@@ -1294,8 +1656,10 @@ impl eframe::App for PrototypeApp {
                 GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
                 GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
                 GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
+                GateScreen::Settings => self.draw_settings(&ctx, ui, content),
             }
         }
+        self.draw_modal(&ctx, ui);
         self.finish_capture_frame(&ctx);
         if self.diag && self.diag_frames < 900 {
             self.diag_frames += 1;

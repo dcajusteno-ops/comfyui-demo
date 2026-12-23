@@ -2,13 +2,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::paths::normalize_rel_path;
 use crate::store::{read_json, write_json_atomic};
 use crate::types::{
     CustomRoot, CustomRootsStore, FavoriteGroup, FavoriteGroupsStore, ImageNotesMap, ImageTagsMap,
-    PromptLibraryEntry, Tag, DEFAULT_FAVORITE_GROUP_ID, DEFAULT_FAVORITE_GROUP_NAME,
+    PromptLibraryEntry, Tag, CUSTOM_PROMPT_SOURCE, CUSTOM_ROOTS_VERSION, DEFAULT_FAVORITE_GROUP_ID,
+    DEFAULT_FAVORITE_GROUP_NAME,
 };
 
 pub const BUILTIN_DATE_ARCHIVE_ROOT_ID: &str = "builtin-date-archive";
@@ -40,7 +41,7 @@ fn unique_non_empty(values: impl IntoIterator<Item = String>) -> Vec<String> {
     out
 }
 
-fn generated_id(prefix: &str) -> String {
+pub fn generated_id(prefix: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
@@ -180,6 +181,137 @@ pub fn load_tags(data_dir: &Path) -> Vec<Tag> {
         .ok()
         .flatten()
         .unwrap_or_default()
+}
+
+pub fn save_tags(data_dir: &Path, tags: &[Tag]) -> Result<()> {
+    write_json_atomic(&tags_file(data_dir), tags)
+}
+
+pub fn create_tag(data_dir: &Path, name: &str, color: &str, category: &str) -> Result<Tag> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("标签名称不能为空");
+    }
+    let mut tags = load_tags(data_dir);
+    let tag = Tag {
+        id: generated_id("tag"),
+        name: trimmed.to_owned(),
+        color: color.trim().to_owned(),
+        category: if category.trim().is_empty() {
+            "default".to_owned()
+        } else {
+            category.trim().to_owned()
+        },
+    };
+    tags.push(tag.clone());
+    save_tags(data_dir, &tags)?;
+    Ok(tag)
+}
+
+pub fn update_tag(
+    data_dir: &Path,
+    id: &str,
+    name: Option<&str>,
+    color: Option<&str>,
+    category: Option<&str>,
+) -> Result<()> {
+    let mut tags = load_tags(data_dir);
+    let Some(tag) = tags.iter_mut().find(|tag| tag.id == id) else {
+        anyhow::bail!("标签不存在");
+    };
+    if let Some(name) = name {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            tag.name = trimmed.to_owned();
+        }
+    }
+    if let Some(color) = color {
+        tag.color = color.trim().to_owned();
+    }
+    if let Some(category) = category {
+        tag.category = category.trim().to_owned();
+    }
+    save_tags(data_dir, &tags)
+}
+
+pub fn delete_tag(data_dir: &Path, id: &str) -> Result<()> {
+    let mut tags = load_tags(data_dir);
+    tags.retain(|tag| tag.id != id);
+    save_tags(data_dir, &tags)?;
+    let mut image_tags = load_image_tags(data_dir);
+    let mut changed = false;
+    for tag_ids in image_tags.values_mut() {
+        let before = tag_ids.len();
+        tag_ids.retain(|tag_id| tag_id != id);
+        if tag_ids.len() != before {
+            changed = true;
+        }
+    }
+    if changed {
+        save_image_tags(data_dir, &image_tags)?;
+    }
+    Ok(())
+}
+
+pub fn save_image_tags(data_dir: &Path, image_tags: &ImageTagsMap) -> Result<()> {
+    write_json_atomic(&image_tags_file(data_dir), image_tags)
+}
+
+pub fn add_tag_to_image(data_dir: &Path, rel_path: &str, tag_id: &str) -> Result<Vec<String>> {
+    let rel = normalize_rel_path(rel_path.trim_start_matches('/'));
+    if rel.is_empty() {
+        anyhow::bail!("图片路径无效");
+    }
+    let mut image_tags = load_image_tags(data_dir);
+    let entry = image_tags.entry(rel).or_default();
+    if !entry.iter().any(|id| id == tag_id) {
+        entry.push(tag_id.to_owned());
+    }
+    let result = entry.clone();
+    save_image_tags(data_dir, &image_tags)?;
+    Ok(result)
+}
+
+pub fn remove_tag_from_image(data_dir: &Path, rel_path: &str, tag_id: &str) -> Result<Vec<String>> {
+    let rel = normalize_rel_path(rel_path);
+    let mut image_tags = load_image_tags(data_dir);
+    let mut result = Vec::new();
+    if let Some(entry) = image_tags.get_mut(&rel) {
+        entry.retain(|id| id != tag_id);
+        result = entry.clone();
+        if entry.is_empty() {
+            image_tags.remove(&rel);
+        }
+    }
+    save_image_tags(data_dir, &image_tags)?;
+    Ok(result)
+}
+
+pub fn save_image_notes(data_dir: &Path, notes: &ImageNotesMap) -> Result<()> {
+    write_json_atomic(&image_notes_file(data_dir), notes)
+}
+
+pub fn set_image_note(data_dir: &Path, rel_path: &str, note: &str) -> Result<()> {
+    let rel = normalize_rel_path(rel_path);
+    if rel.is_empty() {
+        anyhow::bail!("图片路径无效");
+    }
+    let mut notes = load_image_notes(data_dir);
+    if note.trim().is_empty() {
+        notes.remove(&rel);
+    } else {
+        notes.insert(rel, note.to_owned());
+    }
+    save_image_notes(data_dir, &notes)
+}
+
+pub fn delete_image_note(data_dir: &Path, rel_path: &str) -> Result<()> {
+    let rel = normalize_rel_path(rel_path);
+    let mut notes = load_image_notes(data_dir);
+    if notes.remove(&rel).is_some() {
+        save_image_notes(data_dir, &notes)?;
+    }
+    Ok(())
 }
 
 pub fn load_image_tags(data_dir: &Path) -> ImageTagsMap {
@@ -332,13 +464,99 @@ pub fn load_custom_roots(data_dir: &Path) -> Vec<CustomRoot> {
     }
 }
 
-#[allow(dead_code)]
 pub fn save_custom_roots(data_dir: &Path, roots: Vec<CustomRoot>) -> Result<()> {
     let store = CustomRootsStore {
-        version: 2,
+        version: CUSTOM_ROOTS_VERSION,
         roots: normalize_custom_roots(roots, true),
     };
     write_json_atomic(&custom_roots_file(data_dir), &store)
+}
+
+pub fn add_custom_root(
+    data_dir: &Path,
+    root_dir: &Path,
+    path_input: &str,
+    name: &str,
+) -> Result<CustomRoot> {
+    let cleaned = path_input.trim();
+    if cleaned.is_empty() {
+        anyhow::bail!("目录路径无效");
+    }
+    let candidate = PathBuf::from(cleaned);
+    let abs = if candidate.is_absolute() {
+        candidate
+    } else {
+        crate::paths::resolve_root_path(root_dir, cleaned)?
+    };
+    let meta =
+        std::fs::metadata(&abs).with_context(|| format!("目录不存在或不是文件夹: {cleaned}"))?;
+    if !meta.is_dir() {
+        anyhow::bail!("目录不存在或不是文件夹: {cleaned}");
+    }
+    let stored_path = if crate::paths::is_sub_path(root_dir, &abs) {
+        crate::paths::relative_to_root(root_dir, &abs)
+            .ok_or_else(|| anyhow::anyhow!("目录路径无效"))?
+    } else {
+        normalize_rel_path(&abs.to_string_lossy())
+    };
+    let mut roots = load_custom_roots(data_dir);
+    if roots
+        .iter()
+        .any(|root| normalize_rel_path(&root.path) == stored_path)
+    {
+        anyhow::bail!("该目录已经被添加为自定义根目录");
+    }
+    let display = if name.trim().is_empty() {
+        normalize_root_display_name(&stored_path, "")
+    } else {
+        name.trim().to_owned()
+    };
+    let temporary_id = generated_id("root");
+    roots.push(CustomRoot {
+        id: temporary_id.clone(),
+        name: display,
+        path: stored_path,
+        icon: "FolderSymlink".to_owned(),
+        order: roots.len() as i32,
+        pinned: false,
+        enabled: true,
+        locked: false,
+        is_builtin: false,
+    });
+    save_custom_roots(data_dir, roots)?;
+    Ok(load_custom_roots(data_dir)
+        .into_iter()
+        .find(|root| root.id == temporary_id)
+        .unwrap_or_default())
+}
+
+pub fn delete_custom_root(data_dir: &Path, id: &str) -> Result<()> {
+    let roots = load_custom_roots(data_dir);
+    let mut next: Vec<CustomRoot> = Vec::with_capacity(roots.len());
+    let mut deleted = false;
+    for root in roots {
+        if root.id != id {
+            next.push(root);
+            continue;
+        }
+        if root.locked || root.is_builtin {
+            anyhow::bail!("内置根目录不允许删除");
+        }
+        deleted = true;
+    }
+    if !deleted {
+        anyhow::bail!("未找到要删除的自定义根目录");
+    }
+    save_custom_roots(data_dir, next)
+}
+
+pub fn set_custom_root_enabled(data_dir: &Path, id: &str, enabled: bool) -> Result<()> {
+    let mut roots = load_custom_roots(data_dir);
+    let Some(root) = roots.iter_mut().find(|root| root.id == id) else {
+        anyhow::bail!("未找到要更新的自定义根目录");
+    };
+    root.enabled = enabled;
+    save_custom_roots(data_dir, roots)
 }
 
 // ---------------------------------------------------------------------------
@@ -370,8 +588,40 @@ pub fn load_custom_prompt_entries(data_dir: &Path) -> Vec<PromptLibraryEntry> {
         .flatten()
         .unwrap_or_default()
         .into_iter()
-        .map(PromptLibraryEntry::normalize)
+        .filter_map(|mut entry| {
+            entry = entry.normalize();
+            if entry.source.is_empty() {
+                entry.source = CUSTOM_PROMPT_SOURCE.to_owned();
+            }
+            if entry.id.is_empty() {
+                entry.id = generated_id("prompt");
+            }
+            if entry.text_en.is_empty() && entry.text_zh.is_empty() {
+                return None;
+            }
+            Some(entry)
+        })
         .collect()
+}
+
+pub fn save_custom_prompt_entries(data_dir: &Path, entries: &[PromptLibraryEntry]) -> Result<()> {
+    let normalized: Vec<PromptLibraryEntry> = entries
+        .iter()
+        .filter_map(|entry| {
+            let mut entry = entry.clone().normalize();
+            if entry.source.is_empty() {
+                entry.source = CUSTOM_PROMPT_SOURCE.to_owned();
+            }
+            if entry.id.is_empty() {
+                entry.id = generated_id("prompt");
+            }
+            if entry.text_en.is_empty() && entry.text_zh.is_empty() {
+                return None;
+            }
+            Some(entry)
+        })
+        .collect();
+    write_json_atomic(&custom_prompt_entries_file(data_dir), &normalized)
 }
 
 #[cfg(test)]

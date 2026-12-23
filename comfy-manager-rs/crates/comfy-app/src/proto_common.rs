@@ -21,7 +21,7 @@ pub fn cover_uv(tex_size: Vec2, target_size: Vec2) -> Rect {
     }
 }
 
-fn parse_tag_color(value: &str) -> Color32 {
+pub fn parse_tag_color(value: &str) -> Color32 {
     let hex = value.trim().trim_start_matches('#');
     let parse = |text: &str| u8::from_str_radix(text, 16).ok();
     if hex.len() == 6 {
@@ -84,7 +84,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "Cog",
         label: "个人中心",
-        target: GateScreen::Gallery,
+        target: GateScreen::Settings,
     },
 ];
 
@@ -276,7 +276,39 @@ impl PrototypeApp {
             let is_active = item.label == active_label;
             let hovered = response.hovered();
             if response.clicked() {
-                self.gate = item.target;
+                match item.label {
+                    "收藏夹" => {
+                        self.favorites_only = true;
+                        self.active_tag_id.clear();
+                        self.model_filter.clear();
+                        self.lora_filter.clear();
+                        self.date_preset.clear();
+                        self.page = 1;
+                        self.gallery_scroll = 0.0;
+                        self.gate = GateScreen::Gallery;
+                        self.refresh_page(ctx);
+                    }
+                    "默认目录" => {
+                        self.favorites_only = false;
+                        self.active_tag_id.clear();
+                        self.model_filter.clear();
+                        self.lora_filter.clear();
+                        self.date_preset.clear();
+                        self.search_query.clear();
+                        self.last_search_applied.clear();
+                        self.page = 1;
+                        self.gallery_scroll = 0.0;
+                        self.gate = GateScreen::Gallery;
+                        self.refresh_page(ctx);
+                    }
+                    _ => {
+                        self.gate = item.target;
+                        if self.gate == GateScreen::Settings {
+                            self.reload_trash();
+                            self.health = None;
+                        }
+                    }
+                }
             }
             if hovered {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -338,7 +370,7 @@ impl PrototypeApp {
             theme.muted_fg(),
         );
         y += 20.0;
-        let tag_rows: Vec<(String, Color32, usize)> = self
+        let tag_rows: Vec<(String, String, Color32, usize)> = self
             .tags
             .iter()
             .map(|tag| {
@@ -347,7 +379,12 @@ impl PrototypeApp {
                     .values()
                     .filter(|ids| ids.iter().any(|id| id == &tag.id))
                     .count();
-                (tag.name.clone(), parse_tag_color(&tag.color), count)
+                (
+                    tag.id.clone(),
+                    tag.name.clone(),
+                    parse_tag_color(&tag.color),
+                    count,
+                )
             })
             .collect();
         let tag_limit_y = rect.bottom() - 52.0;
@@ -360,7 +397,8 @@ impl PrototypeApp {
                 theme.muted_fg(),
             );
         }
-        for (name, dot, count) in tag_rows {
+        let mut tag_toggled = false;
+        for (tag_id, name, dot, count) in tag_rows {
             if y + 30.0 > tag_limit_y {
                 break;
             }
@@ -368,11 +406,25 @@ impl PrototypeApp {
                 egui::pos2(rect.min.x + 10.0, y),
                 Vec2::new(rect.width() - 20.0, 30.0),
             );
+            let response = ui.interact(row, Id::unique(("sidebar-tag", &tag_id)), Sense::click());
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let active = self.active_tag_id == tag_id;
+            if active {
+                widgets::fill_rounded(&painter, row, 8.0, theme.accent());
+            } else if response.hovered() {
+                widgets::fill_rounded(&painter, row, 8.0, theme.accent().gamma_multiply(0.55));
+            }
             painter.circle_filled(egui::pos2(row.left() + 14.0, row.center().y), 4.0, dot);
             let name_galley = widgets::single_line(
                 &painter,
                 &name,
-                fonts::regular(12.5),
+                if active {
+                    fonts::bold(12.5)
+                } else {
+                    fonts::regular(12.5)
+                },
                 theme.fg(),
                 row.width() - 62.0,
             );
@@ -391,7 +443,17 @@ impl PrototypeApp {
                 fonts::mono(11.0),
                 theme.muted_fg(),
             );
+            if response.clicked() {
+                self.active_tag_id = if active { String::new() } else { tag_id };
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.gate = GateScreen::Gallery;
+                tag_toggled = true;
+            }
             y += 30.0;
+        }
+        if tag_toggled {
+            self.refresh_page(ctx);
         }
 
         // footer

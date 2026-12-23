@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第一切片：真实本地数据接入已落地）
+最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第二切片：真实本地数据接入 + 管理功能已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚，Phase 1 第一切片）**：Phase 0 的 Gate 原型已接入真实本地数据——`comfy-core` 完成 settings/binding/paths/cache/library/metadata(PNG tEXt/zTXt/iTXt + A1111 + ComfyUI prompt)/gallery（排序/过滤/分页）；`comfy-media` 生成并复用 Go 同命名规则的 thumb(640)/preview(1600) 变体；`comfy-app` 增加绑定页、后台 worker、真实图库/灯箱/提示词库界面与收藏读写。31 个测试通过，已用合成 ComfyUI 输出目录（PNG 元数据 + A1111 + 自定义根目录 + 真实词库 + 标签/收藏/备注）截图验证。实测本地图库模式 WS 126–137 MB / PrivateWS 51–62 MB（WebView2 进程 0）。下一步是补齐设置页、回收站、自动规则、标签编辑等剩余功能面。
+> **最新状态（2026-12-23 晚，Phase 1 第二切片）**：在第一切片真实数据读取之上，补齐回收站（移入/列表/恢复/删除/清空/保留期清理）、标签与备注编辑（灯箱「标签与备注」卡片自动保存）、提示词模板/自定义词条/导入（`prompt-templates.json`、`custom-prompt-entries.json`、`.json/.csv/.txt`）、自定义根目录管理、收藏分组新建/删除、设置中心 6 个分区（外观/性能/回收站/收藏夹/文件夹/缓存与健康）、通用确认与输入弹窗。`comfy-core` 新增 `trash.rs` / `prompt_extra.rs` / `health.rs`，扩展 `library.rs` / `settings.rs` / `store.rs`；`comfy-platform` 新增 `pick_file`。41 个测试通过（core 32 + media 3 + ui 6）；已用合成夹具通过 `--shots-settings` / `--shots-modals` / `--shots-flow` / `--shots-submit` 截图与端到端验证（删除→回收站→恢复文件落盘、模板/词条/分组写入、状态提示省略）。实测真实数据模式 WS 125–136 MB / PrivateWS 56–57 MB（WebView2 进程 0），与第一切片基本持平。下一步是自动规则、数据视界、内置文档、快捷键/托盘等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型与 Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）与第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,18 +49,21 @@
 
 ## 4. 下一步
 
-Phase 1 第一切片已落地（见 §6 第三条会话记录）。当前待办：
+Phase 1 第二切片已落地（见 §6 第四条会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 设置页各分区（toolmenu / appearance / performance / favorites / shortcuts / health / cache / folders）读写 settings.json 其余字段
-   - 回收站（trash/、trash-metadata.json、保留天数清理）
-   - 自动规则（auto-rules.json）与标签/备注编辑 UI
-   - 自定义根目录管理 UI（新增/排序/启用/禁用）
-   - 提示词：新建/导入/存为模板落盘（prompt-templates.json）、自定义词条 custom-prompt-entries.json
-   - 快捷键（9 个）、窗口置顶、单实例、托盘、壁纸/个人资料
+   - 自动规则（`auto-rules.json` 读取、规则 CRUD、自动整理执行与进度）
+   - 数据视界 / 统计页、内置文档查看器、启动器工具、日期工作台
+   - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
+   - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
+   - 灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为
+   - 拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作
+   - 独立标签管理 UI（新建/改名/删除/配色；核心 CRUD 已有单测）
+   - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
 2. **真实数据验证**：用用户本机真实 ComfyUI `output` 与 `data/` 跑一遍，与 Go 版逐屏对比（尤其是真实 PNG 的 tEXt 体积、JPEG/WebP 元数据、大图内存峰值、中文路径）。
 3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
 4. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
+5. 注意：Rust 版回收站恢复放到 `root_dir + originalPath`；Go 版 `RestoreTrash` 是 `filepath.Join(a.imageDir, itemMeta.OriginalPath)`（上游行为待真实数据核对，如遇兼容问题再对齐）。
 
 > 注意：用户说 C 路线“之前一直都在做、效果不显著”，不要再建议回到“只优化 Go/前端”的路线；渲染后端不要改回 wgpu。
 
@@ -175,6 +178,44 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/gallery-real.jpg`、`lightbox-real.jpg`、`prompt-real.jpg`、`binding-dark.jpg`
 - **未验证**：用户本机真实 ComfyUI 数据（当前只用合成夹具验证）；中文 IME；超大数据集内存峰值；JPEG/WebP 元数据（目前仅 PNG 解析文本块，其他格式只读尺寸）
 
+### 2026-12-23（Phase 1 第二切片：管理功能）
+
+在第一切片基础上继续移植（仅改 `comfy-manager-rs/` 与文档，Go/Vue `desktop-source/` 未动）：
+
+**comfy-core**
+- `trash.rs`（新）：`TrashMetadata` / `TrashItem`，`app_dir/.trash` 目录与 `data/trash-metadata.json` 对账；`delete_image`（重名追加时间戳）、`list_trash`（按 deletedAt 倒序）、`restore_trash`（恢复到 `root_dir + originalPath`，目标已存在加时间后缀）、`batch_restore_trash`、`delete_trash_item`、`batch_delete_trash`、`empty_trash`、`clean_expired_trash`；4 个测试
+- `prompt_extra.rs`（新）：`PromptTemplate`（camelCase，字段 `type` 映射为 `kind`）读写 `data/prompt-templates.json`、`add_prompt_template` / `delete_prompt_template`；`add_custom_prompt_entry`（与系统词库和我的词库判重，来源“我的词库”，写 `custom-prompt-entries.json`）、`delete_custom_prompt_entry`；`.json` / `.csv` / `.txt` 词条导入（来源“外部导入”）；4 个测试
+- `health.rs`（新）：`DirectoryHealthSummary` / `DirectoryHealthIssue` / `CacheClearResult`，`build_directory_health` 统计图片数、空文件夹、失效标签/收藏引用、缩略图/预览缓存大小；`measure_directory_usage`、`clear_preview_cache`、`clean_empty_folders`、`cleanup_tag_references`、`cleanup_favorite_references`；1 个测试
+- `library.rs` 扩展：标签 CRUD（`save_tags/create_tag/update_tag/delete_tag`）、图片标签（`save_image_tags/add_tag_to_image/remove_tag_from_image`）、备注（`save_image_notes/set_image_note/delete_image_note`）、自定义词条（`save_custom_prompt_entries`）、收藏分组（`generate_id` 公开，`create_favorite_group` 在 app 层封装）、自定义根目录 version 3（`CUSTOM_ROOTS_VERSION=3`，`add_custom_root` 允许 rootDir 外绝对路径、`delete_custom_root`、`set_custom_root_enabled`）
+- `settings.rs` 扩展：`GalleryPerformanceSettings`（mode auto/standard/performance、initialBatchSize 60、pageSize 50、thumbPreferred、backgroundVariantWarmup、metadataLazy），通过 `Settings.extra` 读写 `galleryPerformance*` 字段并保留未知字段；`update_settings`；1 个测试
+- `store.rs`：泛型 `write_json_atomic<T: Serialize + ?Sized>`
+- `types.rs`：`CUSTOM_PROMPT_SOURCE = "我的词库"`、`IMPORTED_PROMPT_SOURCE = "外部导入"`、`CUSTOM_ROOTS_VERSION = 3`
+
+**comfy-platform**
+- 新增 `pick_file(title, extensions)`（rfd 原生文件选择框，用于词库导入）
+
+**comfy-app**
+- 新增 `proto_settings.rs`：`SettingsSection`（Appearance / Performance / Trash / Favorites / Folders / CacheHealth），`settings_button` / `settings_toggle` / `draw_settings` 与 6 个分区抽屉；`create_favorite_group`、`reload_trash`、`reload_health`、`save_performance`、`restore_trash_item`
+- 新增 `proto_modal.rs`：`Modal` 五种弹窗（ConfirmDelete / ConfirmEmptyTrash / SaveTemplate / NewPromptEntry / NewFavoriteGroup）、`draw_modal`、`submit_modal`、`perform_delete`、`reload_prompt_rows`
+- `main.rs`：新增 `GateScreen::Settings`、弹窗状态、性能/置顶/回收站保留天数/设置分区/回收站列表/健康摘要/模板/备注草稿字段；启动与绑定后清理过期回收站；应用 `ViewportCommand::WindowLevel`；图库按照 `pageSize` 分页、按可见卡片懒请求缩略图，`metadataLazy=false` 时扫描结束主动补齐元数据；顶部状态消息 5 秒后回落提示并做宽度省略
+- `proto_common.rs`：侧栏导航行为（收藏夹/默认目录/个人中心/标签行点击筛选），`parse_tag_color` 公开
+- `proto_gallery.rs`：动态过滤 chips（含当前标签可清除）、滑杆重置同时清除标签、缩略图懒加载、卡片悬停 4 个操作（收藏/复制/信息/Trash2 确认删除）、页大小读取性能设置
+- `proto_lightbox.rs`：Trash2 移入回收站确认；新增「标签与备注」卡片（现有标签 chips 点击给当前图打标签/取消，单行备注自动保存 `image-notes.json`）
+- `proto_prompt.rs`：模板列表读 `prompt-templates.json`，「存为模板」弹窗保存当前编辑器内容，点击模板回填；「新建词条」弹窗；「导入词库」文件选择框导入；演示模式含 `demo_templates()` 3 个模板
+- 截图模式：`--shots-settings` / `--shots-modals` / `--shots-flow` / `--shots-submit`，`CaptureAction` 支持设置分区、打开弹窗、删除首图→回收站、提交保存模板/新建词条/新建分组、恢复回收站首项；捕获动作在扫描完成后执行且每步只执行一次
+
+**验证**
+- `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（41 测试：core 32 / media 3 / ui 6）全部通过
+- 合成夹具（`F:\demo\comfy-test-fixture` + `target/real-data`，6 张图 + 2 个模板 + 旧回收站条目）：
+  - 目视检查设置中心 6 分区、3 个弹窗、真实提示词模板、灯箱标签与备注、演示/真实图库与提示词页，无重叠/遮挡；发现并修复：顶部长状态文本遮挡中间标签（已按可用宽度省略）、捕获动作在扫描完成前执行及重复执行（夹具副作用问题，非业务逻辑）
+  - `--shots-flow`：删除 `output/2026-12-23/ComfyUI_00001_.png` → 移入 `app/.trash/`、`trash-metadata.json` 记录 originalPath/deletedAt、设置中心回收站显示 2 项、顶部提示「已移至回收站：ComfyUI_00001_.png」
+  - `--shots-submit`（用 `target/flow-data` 副本）：保存模板 → `prompt-templates.json` 由 2 变 3；新建词条 → `custom-prompt-entries.json` 1 条且词库 31 条/新增“我的词条”分类；新建分组 → `favorites.json` 2 组；恢复回收站首项 → 文件回到 `output/2026-12-23/ComfyUI_00001_.png`，回收站剩 `old_draft.png`
+  - 验证后已把夹具恢复为 6 张图 + `app/.trash/old_draft.png` + 元数据一致，供后续使用
+- 内存（measure-memory.ps1，真实数据模式 6 张图）：WS 125–136 MB / PrivateWS 56.3–56.6 MB / Private 92–104 MB，WebView2 0 进程（与第一切片 51–62 MB 基本持平；曾因遗留同名进程导致 PrivateWS 汇总虚高至 92–103 MB，已清理后复测）
+- 截图新增：`screenshots/settings-appearance.jpg`、`settings-performance.jpg`、`settings-trash.jpg`、`flow-trash-after-delete.jpg`、`settings-favorites.jpg`、`settings-folders.jpg`、`settings-cache.jpg`、`modal-delete.jpg`、`modal-template.jpg`、`modal-new-entry.jpg`；并更新 `gallery-real.jpg` / `lightbox-real.jpg` / `prompt-real.jpg`
+- **未验证**：用户本机真实 ComfyUI 数据；鼠标实际点击各按钮/弹窗输入/原生文件选择框/恢复-删除-清空按钮交互（目前通过核心单测 + 捕获动作端到端验证）；中文 IME；超大数据集内存峰值；JPEG/WebP 元数据解析；主题跨重启持久化（当前仅会话内）
+- **已知限制 / 后续处理**：性能设置里 `thumbPreferred`、`backgroundVariantWarmup`、初始批量大小仅持久化未接入 worker 策略；`pageSize` 与 `metadataLazy` 已生效；设置中心暂缺 toolmenu / shortcuts；标签 CRUD 核心已有但无独立管理界面；主题持久化待做；恢复路径与 Go 版实现不同（见 §4 待办 5）
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -183,7 +224,12 @@ cargo run --release -p comfy-app                       # 运行（未绑定时�
 $env:COMFY_DATA_DIR = "F:\path\to\data"              # 可选：覆盖 data 目录（测试用）
 cargo run --release -p comfy-app -- --shots shots      # 未绑定时演示数据截图到 shots/ 后退出
 cargo run --release -p comfy-app -- --shots-binding shots-binding  # 绑定页截图
-cargo test --workspace                                 # 31 个测试
+# 第二切片：设置中心/弹窗/夹具流程（会改测试数据，勿指向真实数据）
+cargo run --release -p comfy-app -- --shots-settings shots-settings
+cargo run --release -p comfy-app -- --shots-modals shots-modals
+cargo run --release -p comfy-app -- --shots-flow shots-flow
+cargo run --release -p comfy-app -- --shots-submit shots-submit
+cargo test --workspace                                 # 41 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存
