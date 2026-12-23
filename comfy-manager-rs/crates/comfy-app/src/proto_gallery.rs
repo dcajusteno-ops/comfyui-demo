@@ -4,7 +4,8 @@ use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
-use crate::{GateScreen, PrototypeApp};
+use crate::proto_common::cover_uv;
+use crate::{cycle_filter, format_size, mod_time_display, PrototypeApp, PAGE_SIZE};
 
 impl PrototypeApp {
     pub fn draw_gallery(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -22,6 +23,32 @@ impl PrototypeApp {
         let right = main_rect.right() - pad;
         let header_top = main_rect.top() + 22.0;
 
+        let total = self.page_result.total;
+        let latest = self
+            .all_items
+            .iter()
+            .map(|item| item.mod_time.as_str())
+            .max()
+            .unwrap_or("");
+        let latest_text = mod_time_display(latest);
+        let subtitle = if self.scanning && self.all_items.is_empty() {
+            "正在扫描图库…".to_owned()
+        } else if self.scanning {
+            format!("共 {} 张作品 · 正在刷新…", self.all_items.len())
+        } else {
+            format!(
+                "共 {} 张作品 · 模型 {} 个 · LoRA {} 个 · 最近更新 {}",
+                total,
+                self.model_options.len(),
+                self.lora_options.len(),
+                if latest_text.is_empty() {
+                    "—".to_owned()
+                } else {
+                    latest_text
+                }
+            )
+        };
+
         painter.text(
             egui::pos2(left, header_top),
             Align2::LEFT_TOP,
@@ -32,7 +59,7 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(left, header_top + 32.0),
             Align2::LEFT_TOP,
-            "共 12 张作品 · 模型 6 个 · LoRA 6 个 · 最近更新 2026-12-23 20:41",
+            subtitle,
             fonts::regular(12.0),
             theme.muted_fg(),
         );
@@ -69,24 +96,82 @@ impl PrototypeApp {
             "搜索文件名、Prompt、模型…",
             "gallery-search",
         );
-        let _ = self.select_pill(ctx, ui, model_rect, "全部模型", "model");
-        let _ = self.select_pill(ctx, ui, lora_rect, "全部 LoRA", "lora");
-        let _ = self.select_pill(ctx, ui, sort_rect, "最新优先", "sort");
+        if self.search_query != self.last_search_applied {
+            self.last_search_applied = self.search_query.clone();
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+
+        let model_label = if self.model_filter.is_empty() {
+            "全部模型".to_owned()
+        } else {
+            self.model_filter.clone()
+        };
+        if self.select_pill(ctx, ui, model_rect, &model_label, "model")
+            && !self.model_options.is_empty()
+        {
+            self.model_filter = cycle_filter(&self.model_options, &self.model_filter);
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+        let lora_label = if self.lora_filter.is_empty() {
+            "全部 LoRA".to_owned()
+        } else {
+            self.lora_filter.clone()
+        };
+        if self.select_pill(ctx, ui, lora_rect, &lora_label, "lora")
+            && !self.lora_options.is_empty()
+        {
+            self.lora_filter = cycle_filter(&self.lora_options, &self.lora_filter);
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+        let sort_label = crate::SORT_MODES[self.sort_index.min(crate::SORT_MODES.len() - 1)].2;
+        if self.select_pill(ctx, ui, sort_rect, sort_label, "sort") {
+            self.sort_index = (self.sort_index + 1) % crate::SORT_MODES.len();
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
         if self.icon_button(ctx, ui, sliders_rect, "SlidersHorizontal", "filters") {
-            // prototype only
+            self.model_filter.clear();
+            self.lora_filter.clear();
+            self.date_preset.clear();
+            self.favorites_only = false;
+            self.search_query.clear();
+            self.last_search_applied.clear();
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
         }
         if self.icon_button(ctx, ui, refresh_rect, "RefreshCw", "refresh") {
-            // prototype only
+            self.start_scan();
+            ctx.request_repaint();
         }
 
         // active filter chips
         let chips_y = header_top + 68.0;
-        let chip_labels = [("最近 7 天", true), ("仅收藏", false), ("有备注", false)];
+        let chips: [(&str, bool, u8); 3] = [
+            ("最近 7 天", self.date_preset == "last7", 0),
+            ("今天", self.date_preset == "today", 1),
+            ("仅收藏", self.favorites_only, 2),
+        ];
         let mut chip_x = left;
-        for (label, active) in chip_labels {
+        for (label, active, kind) in chips {
             let width = 30.0 + label.chars().count() as f32 * 12.0;
             let chip_rect =
                 Rect::from_min_size(egui::pos2(chip_x, chips_y), Vec2::new(width, 26.0));
+            let response = ui.interact(
+                chip_rect,
+                Id::unique(("gallery-chip", kind)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
             if active {
                 widgets::fill_rounded(&painter, chip_rect, 13.0, theme.primary());
                 painter.text(
@@ -102,7 +187,11 @@ impl PrototypeApp {
                     &painter,
                     chip_rect,
                     13.0,
-                    theme.tokens.border.to_color32(),
+                    if response.hovered() {
+                        theme.control_border()
+                    } else {
+                        theme.tokens.border.to_color32()
+                    },
                     1.0,
                 );
                 painter.text(
@@ -113,12 +202,34 @@ impl PrototypeApp {
                     theme.muted_fg(),
                 );
             }
+            if response.clicked() {
+                match kind {
+                    0 => {
+                        self.date_preset = if self.date_preset == "last7" {
+                            String::new()
+                        } else {
+                            "last7".to_owned()
+                        };
+                    }
+                    1 => {
+                        self.date_preset = if self.date_preset == "today" {
+                            String::new()
+                        } else {
+                            "today".to_owned()
+                        };
+                    }
+                    _ => self.favorites_only = !self.favorites_only,
+                }
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
             chip_x += width + 8.0;
         }
         painter.text(
             egui::pos2(right, chips_y + 13.0),
             Align2::RIGHT_CENTER,
-            "共 12 张 · 已选 0 张",
+            format!("共 {total} 张"),
             fonts::regular(11.5),
             theme.muted_fg(),
         );
@@ -128,15 +239,6 @@ impl PrototypeApp {
             egui::pos2(main_rect.left(), chips_y + 42.0),
             egui::pos2(main_rect.right(), main_rect.bottom()),
         );
-        // mouse wheel scrolling
-        if let Some(pointer) = ctx.pointer_hover_pos() {
-            if grid_rect.contains(pointer) {
-                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
-                if delta.abs() > 0.0 {
-                    self.gallery_scroll = (self.gallery_scroll - delta).clamp(0.0, 1200.0);
-                }
-            }
-        }
 
         let gap = 24.0;
         let min_card_w = 300.0;
@@ -147,13 +249,62 @@ impl PrototypeApp {
         let footer_h = 56.0;
         let card_h = image_h + footer_h;
 
+        let items = self.page_result.items.clone();
+        let rows = items.len().div_ceil(columns);
+        let content_h = 4.0 + rows as f32 * (card_h + gap);
+        let max_scroll = (content_h - grid_rect.height()).max(0.0);
+
+        // mouse wheel scrolling
+        if let Some(pointer) = ctx.pointer_hover_pos() {
+            if grid_rect.contains(pointer) {
+                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                if delta.abs() > 0.0 {
+                    self.gallery_scroll = (self.gallery_scroll - delta).clamp(0.0, max_scroll);
+                }
+            }
+        }
+        self.gallery_scroll = self.gallery_scroll.clamp(0.0, max_scroll);
+
         let grid_painter = ui.painter().with_clip_rect(grid_rect);
         let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();
         let click = ctx.input(|input| input.pointer.primary_clicked());
 
-        for index in 0..self.samples.len() {
+        if items.is_empty() {
+            let center = grid_rect.center();
+            self.paint_icon(
+                ctx,
+                &grid_painter,
+                "ImageOff",
+                Rect::from_center_size(egui::pos2(center.x, center.y - 40.0), Vec2::splat(40.0)),
+                theme.muted_fg(),
+            );
+            grid_painter.text(
+                egui::pos2(center.x, center.y + 4.0),
+                Align2::CENTER_CENTER,
+                if self.scanning {
+                    "正在扫描图库…"
+                } else {
+                    "没有找到符合条件的图片"
+                },
+                fonts::bold(15.0),
+                theme.fg(),
+            );
+            let hint = match &self.output_dir {
+                Some(output) => format!("输出目录：{}", output.display()),
+                None => "请先绑定 ComfyUI 的 output 目录".to_owned(),
+            };
+            grid_painter.text(
+                egui::pos2(center.x, center.y + 28.0),
+                Align2::CENTER_CENTER,
+                hint,
+                fonts::regular(11.5),
+                theme.muted_fg(),
+            );
+        }
+
+        for (index, item) in items.iter().enumerate() {
             let row = index / columns;
             let col = index % columns;
             let x = left + col as f32 * (card_w + gap);
@@ -165,7 +316,7 @@ impl PrototypeApp {
                 continue;
             }
 
-            let id = Id::unique(("gallery-card", index));
+            let id = Id::unique(("gallery-card", &item.rel_path));
             let response = ui.interact(card_rect, id, Sense::click());
             let hovered = response.hovered();
             if hovered {
@@ -175,10 +326,8 @@ impl PrototypeApp {
             let scale = 1.0 + 0.025 * hover_t;
             let draw_rect = Rect::from_center_size(card_rect.center(), card_rect.size() * scale);
 
-            if response.clicked() || (hovered && click) {
-                self.gate = GateScreen::Lightbox;
-                self.lightbox_index = index;
-            }
+            let favorite = self.is_favorite(&item.rel_path);
+            let mut action_clicked = false;
 
             // shadow on hover
             if hover_t > 0.01 {
@@ -204,24 +353,38 @@ impl PrototypeApp {
                 draw_rect.min,
                 Vec2::new(draw_rect.width(), draw_rect.height() - footer_h),
             );
-            let sample = &self.samples[index];
             let image_clip = image_rect.intersect(grid_rect);
-            let thumb_id = sample.thumb.id();
-            let thumb_size = sample.thumb.resolution_vec2();
-            ui.scope_builder(egui::UiBuilder::new().max_rect(image_clip), |image_ui| {
-                image_ui.set_clip_rect(image_clip);
-                egui::Image::new((thumb_id, thumb_size))
-                    .corner_radius(CornerRadius {
-                        nw: tokens::RADIUS_XL as u8,
-                        ne: tokens::RADIUS_XL as u8,
-                        sw: 0,
-                        se: 0,
-                    })
-                    .fit_to_exact_size(image_rect.size())
-                    .paint_at(image_ui, image_rect);
-            });
+            let texture = self
+                .thumbs
+                .get(&item.rel_path)
+                .map(|handle| (handle.id(), handle.resolution_vec2()));
+            if let Some((thumb_id, thumb_size)) = texture {
+                let uv = cover_uv(thumb_size, image_rect.size());
+                ui.scope_builder(egui::UiBuilder::new().max_rect(image_clip), |image_ui| {
+                    image_ui.set_clip_rect(image_clip);
+                    egui::Image::new((thumb_id, thumb_size))
+                        .uv(uv)
+                        .corner_radius(CornerRadius {
+                            nw: tokens::RADIUS_XL as u8,
+                            ne: tokens::RADIUS_XL as u8,
+                            sw: 0,
+                            se: 0,
+                        })
+                        .fit_to_exact_size(image_rect.size())
+                        .paint_at(image_ui, image_rect);
+                });
+            } else {
+                widgets::fill_rounded(&grid_painter, image_rect, tokens::RADIUS_XL, theme.muted());
+                self.paint_icon(
+                    ctx,
+                    &grid_painter,
+                    "Image",
+                    Rect::from_center_size(image_rect.center(), Vec2::splat(34.0)),
+                    theme.muted_fg(),
+                );
+            }
 
-            // bottom gradient for footer readability
+            // footer background
             let footer_rect = Rect::from_min_max(
                 egui::pos2(draw_rect.left(), draw_rect.bottom() - footer_h),
                 draw_rect.max,
@@ -231,7 +394,7 @@ impl PrototypeApp {
             // filename + meta
             let name_galley = widgets::single_line(
                 &grid_painter,
-                sample.file_name,
+                &item.name,
                 fonts::bold(13.5),
                 theme.fg().gamma_multiply(0.92),
                 footer_rect.width() - 92.0,
@@ -241,11 +404,26 @@ impl PrototypeApp {
                 name_galley,
                 theme.fg().gamma_multiply(0.92),
             );
-            grid_painter.text(
-                egui::pos2(footer_rect.left() + 16.0, footer_rect.top() + 32.0),
-                Align2::LEFT_TOP,
-                format!("{} · {}", sample.model, sample.sampler),
+            let model_text = if item.model.trim().is_empty() {
+                "未知模型".to_owned()
+            } else {
+                item.model.clone()
+            };
+            let sampler_text = if item.sampler.trim().is_empty() {
+                "—".to_owned()
+            } else {
+                item.sampler.clone()
+            };
+            let meta_text = widgets::single_line(
+                &grid_painter,
+                &format!("{model_text} · {sampler_text}"),
                 fonts::regular(11.0),
+                theme.muted_fg(),
+                footer_rect.width() - 90.0,
+            );
+            grid_painter.galley(
+                egui::pos2(footer_rect.left() + 16.0, footer_rect.top() + 32.0),
+                meta_text,
                 theme.muted_fg(),
             );
             let badge_rect = Rect::from_min_size(
@@ -256,26 +434,32 @@ impl PrototypeApp {
             grid_painter.text(
                 badge_rect.center(),
                 Align2::CENTER_CENTER,
-                "2.41MB",
-                fonts::mono(10.5),
+                format_size(item.size),
+                fonts::mono(9.5),
                 theme.fg().gamma_multiply(0.7),
             );
 
-            // favorite heart indicator on the card corner
-            if index % 4 == 0 || hover_t > 0.3 {
+            // favorite heart indicator on the card corner (clickable)
+            if favorite || hover_t > 0.3 {
                 let heart_rect = Rect::from_min_size(
                     egui::pos2(image_rect.left() + 12.0, image_rect.top() + 12.0),
                     Vec2::splat(26.0),
                 );
+                let heart_response = ui.interact(
+                    heart_rect,
+                    Id::unique(("gallery-fav", &item.rel_path)),
+                    Sense::click(),
+                );
+                if heart_response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
                 widgets::fill_rounded(
                     &grid_painter,
                     heart_rect,
                     13.0,
-                    Color32::from_black_alpha(
-                        (110.0 * (if index % 4 == 0 { 1.0 } else { hover_t })) as u8,
-                    ),
+                    Color32::from_black_alpha((110.0 * if favorite { 1.0 } else { hover_t }) as u8),
                 );
-                let heart_color = if index % 4 == 0 {
+                let heart_color = if favorite {
                     Color32::from_rgb(248, 113, 113)
                 } else {
                     Color32::from_white_alpha((255.0 * hover_t) as u8)
@@ -287,54 +471,39 @@ impl PrototypeApp {
                     Rect::from_center_size(heart_rect.center(), Vec2::splat(14.0)),
                     heart_color,
                 );
-            }
-
-            // stack indicator
-            if index % 5 == 1 {
-                let badge = Rect::from_min_size(
-                    egui::pos2(image_rect.right() - 58.0, image_rect.bottom() - 36.0),
-                    Vec2::new(46.0, 24.0),
-                );
-                widgets::fill_rounded(&grid_painter, badge, 12.0, Color32::from_black_alpha(160));
-                self.paint_icon(
-                    ctx,
-                    &grid_painter,
-                    "Layers",
-                    Rect::from_center_size(
-                        egui::pos2(badge.left() + 14.0, badge.center().y),
-                        Vec2::splat(12.0),
-                    ),
-                    Color32::WHITE,
-                );
-                grid_painter.text(
-                    egui::pos2(badge.left() + 24.0, badge.center().y),
-                    Align2::LEFT_CENTER,
-                    format!("{}", 2 + index % 3),
-                    fonts::bold(11.0),
-                    Color32::WHITE,
-                );
+                if heart_response.clicked() {
+                    self.toggle_favorite(&item.rel_path);
+                    action_clicked = true;
+                    ctx.request_repaint();
+                }
             }
 
             // hover actions (right column of round buttons)
             if hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
-                let actions = ["Heart", "Tags", "FileImage", "Trash2"];
+                let actions = ["Heart", "Copy", "Info"];
                 for (action_index, icon) in actions.iter().enumerate() {
                     let button_center = egui::pos2(
                         image_rect.right() - 30.0,
                         image_rect.top() + 30.0 + action_index as f32 * 44.0,
                     );
                     let button_rect = Rect::from_center_size(button_center, Vec2::splat(36.0));
+                    let button_response = ui.interact(
+                        button_rect,
+                        Id::unique(("gallery-action", &item.rel_path, action_index)),
+                        Sense::click(),
+                    );
+                    if button_response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
                     widgets::fill_rounded(
                         &grid_painter,
                         button_rect,
                         18.0,
                         Color32::from_rgba_unmultiplied(0, 0, 0, (160.0 * hover_t) as u8),
                     );
-                    let color = if *icon == "Heart" {
-                        Color32::from_rgba_unmultiplied(255, 255, 255, alpha)
-                    } else if *icon == "Trash2" {
-                        Color32::from_rgba_unmultiplied(255, 220, 220, alpha)
+                    let color = if *icon == "Heart" && favorite {
+                        Color32::from_rgba_unmultiplied(248, 113, 113, alpha)
                     } else {
                         Color32::from_rgba_unmultiplied(255, 255, 255, alpha)
                     };
@@ -345,6 +514,24 @@ impl PrototypeApp {
                         Rect::from_center_size(button_center, Vec2::splat(16.0)),
                         color,
                     );
+                    if button_response.clicked() {
+                        action_clicked = true;
+                        match *icon {
+                            "Heart" => {
+                                self.toggle_favorite(&item.rel_path);
+                                ctx.request_repaint();
+                            }
+                            "Copy" => {
+                                if !item.prompt.trim().is_empty() {
+                                    ctx.copy_text(item.prompt.clone());
+                                }
+                            }
+                            _ => {
+                                self.open_lightbox(ctx, &item.rel_path);
+                                return;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -365,9 +552,15 @@ impl PrototypeApp {
                     );
                 }
             }
+
+            if (response.clicked() || (hovered && click)) && !action_clicked {
+                self.open_lightbox(ctx, &item.rel_path);
+                return;
+            }
         }
 
         // floating pagination (bottom-right)
+        let total_pages = self.page_result.total_pages.max(1);
         let pagination_rect = Rect::from_min_size(
             egui::pos2(
                 grid_rect.right() - pad - 188.0,
@@ -378,20 +571,36 @@ impl PrototypeApp {
         widgets::soft_shadow(&grid_painter, pagination_rect, 19.0, 0.35);
         widgets::fill_rounded(&grid_painter, pagination_rect, 19.0, theme.popover());
         widgets::stroke_rounded(&grid_painter, pagination_rect, 19.0, theme.border(), 1.0);
+        let prev_rect = Rect::from_center_size(
+            egui::pos2(pagination_rect.left() + 20.0, pagination_rect.center().y),
+            Vec2::splat(28.0),
+        );
+        let next_rect = Rect::from_center_size(
+            egui::pos2(pagination_rect.left() + 108.0, pagination_rect.center().y),
+            Vec2::splat(28.0),
+        );
+        let prev_response = ui.interact(prev_rect, Id::unique("gallery-page-prev"), Sense::click());
+        let next_response = ui.interact(next_rect, Id::unique("gallery-page-next"), Sense::click());
+        if prev_response.hovered() || next_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let can_prev = self.page > 1;
+        let can_next = self.page < self.page_result.total_pages;
         self.paint_icon(
             ctx,
             &grid_painter,
             "ChevronLeft",
-            Rect::from_center_size(
-                egui::pos2(pagination_rect.left() + 20.0, pagination_rect.center().y),
-                Vec2::splat(14.0),
-            ),
-            theme.muted_fg(),
+            Rect::from_center_size(prev_rect.center(), Vec2::splat(14.0)),
+            if can_prev {
+                theme.fg()
+            } else {
+                theme.muted_fg().gamma_multiply(0.5)
+            },
         );
         grid_painter.text(
             egui::pos2(pagination_rect.left() + 36.0, pagination_rect.center().y),
             Align2::LEFT_CENTER,
-            "第 1 / 4 页",
+            format!("第 {} / {} 页", self.page, total_pages),
             fonts::regular(12.0),
             theme.fg(),
         );
@@ -399,11 +608,12 @@ impl PrototypeApp {
             ctx,
             &grid_painter,
             "ChevronRight",
-            Rect::from_center_size(
-                egui::pos2(pagination_rect.left() + 108.0, pagination_rect.center().y),
-                Vec2::splat(14.0),
-            ),
-            theme.fg(),
+            Rect::from_center_size(next_rect.center(), Vec2::splat(14.0)),
+            if can_next {
+                theme.fg()
+            } else {
+                theme.muted_fg().gamma_multiply(0.5)
+            },
         );
         grid_painter.line_segment(
             [
@@ -418,9 +628,19 @@ impl PrototypeApp {
         grid_painter.text(
             egui::pos2(pagination_rect.left() + 132.0, pagination_rect.center().y),
             Align2::LEFT_CENTER,
-            "50 张/页",
+            format!("{PAGE_SIZE} 张/页"),
             fonts::regular(11.5),
             theme.muted_fg(),
         );
+        if prev_response.clicked() && can_prev {
+            self.page -= 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+        if next_response.clicked() && can_next {
+            self.page += 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
     }
 }

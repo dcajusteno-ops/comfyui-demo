@@ -1,62 +1,133 @@
 use egui::{Align2, Color32, Context, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2};
 
+use comfy_core::gallery::GalleryImage;
 use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
-use crate::samples::make_image;
-use crate::{GateScreen, PreviewTexture, PrototypeApp};
+use crate::proto_common::cover_uv;
+use crate::samples::{accent_for, make_image, seed_from_key, DEMO_PREFIX};
+use crate::worker::WorkerRequest;
+use crate::{format_size, GateScreen, PreviewTexture, PromptEditorTab, PrototypeApp};
 
 impl PrototypeApp {
     fn ensure_preview(&mut self, ctx: &Context) {
-        let index = self.lightbox_index % self.samples.len();
+        let Some(item) = self.lightbox_items.get(self.lightbox_index).cloned() else {
+            return;
+        };
+        let rel_path = item.rel_path;
         if let Some(preview) = &self.preview {
-            if preview.sample == index {
+            if preview.rel_path == rel_path {
                 return;
             }
         }
-        let image = make_image(720, 960, (index + 1) as u32);
-        let handle = ctx.load_texture(
-            format!("lightbox-preview-{index}"),
-            image,
-            egui::TextureOptions::LINEAR,
-        );
-        // Dropping the previous handle releases its GPU texture immediately.
-        self.preview = Some(PreviewTexture {
-            sample: index,
-            handle,
+        if self.preview_failed.contains(&rel_path) {
+            self.preview = None;
+            return;
+        }
+        if rel_path.starts_with(DEMO_PREFIX) {
+            let seed = seed_from_key(&rel_path);
+            let image = make_image(720, 960, seed);
+            let handle = ctx.load_texture(
+                format!("preview:{rel_path}"),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.preview = Some(PreviewTexture { rel_path, handle });
+            return;
+        }
+        // Release the previous preview texture before requesting the next one.
+        self.preview = None;
+        if self.preview_request.as_deref() == Some(rel_path.as_str()) {
+            return;
+        }
+        let (Some(root), Some(tx)) = (&self.root_dir, &self.worker_tx) else {
+            return;
+        };
+        let _ = tx.send(WorkerRequest::LoadPreview {
+            root_dir: root.clone(),
+            rel_path: rel_path.clone(),
         });
+        self.preview_request = Some(rel_path);
+    }
+
+    fn lightbox_step(&mut self, delta: isize) {
+        let len = self.lightbox_items.len();
+        if len == 0 {
+            return;
+        }
+        let current = self.lightbox_index as isize;
+        self.lightbox_index = (current + delta).rem_euclid(len as isize) as usize;
+        self.preview = None;
+        self.preview_request = None;
     }
 
     pub fn draw_lightbox(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
-        // keyboard navigation
-        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        if self.lightbox_items.is_empty() {
             self.gate = GateScreen::Gallery;
             return;
         }
+        // keyboard navigation
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.gate = GateScreen::Gallery;
+            self.preview = None;
+            return;
+        }
         if ctx.input(|input| input.key_pressed(egui::Key::ArrowRight)) {
-            self.lightbox_index = (self.lightbox_index + 1) % self.samples.len();
+            self.lightbox_step(1);
         }
         if ctx.input(|input| input.key_pressed(egui::Key::ArrowLeft)) {
-            self.lightbox_index =
-                (self.lightbox_index + self.samples.len() - 1) % self.samples.len();
+            self.lightbox_step(-1);
         }
-        self.lightbox_index %= self.samples.len();
+        self.lightbox_index %= self.lightbox_items.len();
         self.ensure_preview(ctx);
 
-        let sample_index = self.lightbox_index;
-        let file_name = self.samples[sample_index].file_name;
-        let model = self.samples[sample_index].model;
-        let lora = self.samples[sample_index].lora;
-        let sampler = self.samples[sample_index].sampler;
-        let scheduler = self.samples[sample_index].scheduler;
-        let seed = self.samples[sample_index].seed.clone();
-        let steps = self.samples[sample_index].steps;
-        let cfg = self.samples[sample_index].cfg;
-        let prompt = self.samples[sample_index].prompt;
-        let negative = self.samples[sample_index].negative;
-        let accent = self.samples[sample_index].accent;
-        let preview_id = self.preview.as_ref().map(|preview| preview.handle.id());
+        let item: GalleryImage = self.lightbox_items[self.lightbox_index].clone();
+        let detail = self.metadata_details.get(&item.rel_path).cloned();
+        self.ensure_details(&item.rel_path);
+
+        // filmstrip window: make sure thumbnails for the visible strip are requested
+        let strip_start = self
+            .lightbox_index
+            .saturating_sub(4)
+            .min(self.lightbox_items.len().saturating_sub(9));
+        let strip_items: Vec<GalleryImage> = self
+            .lightbox_items
+            .iter()
+            .enumerate()
+            .skip(strip_start)
+            .take(9)
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        for strip_item in &strip_items {
+            self.request_thumb(ctx, &strip_item.rel_path);
+        }
+
+        let accent = accent_for(seed_from_key(&item.rel_path));
+        let positive = if !item.prompt.trim().is_empty() {
+            item.prompt.clone()
+        } else if let Some(detail) = &detail {
+            if !detail.positive.trim().is_empty() {
+                detail.positive.clone()
+            } else if !detail.prompt.trim().is_empty() {
+                detail.prompt.clone()
+            } else {
+                "（此图片没有内嵌提示词元数据）".to_owned()
+            }
+        } else {
+            "（正在读取元数据…）".to_owned()
+        };
+        let negative = if !item.negative.trim().is_empty() {
+            item.negative.clone()
+        } else if let Some(detail) = &detail {
+            if !detail.negative.trim().is_empty() {
+                detail.negative.clone()
+            } else {
+                "（无反向提示词）".to_owned()
+            }
+        } else {
+            "（无反向提示词）".to_owned()
+        };
 
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, 0.0, Color32::from_rgb(7, 7, 9));
@@ -81,24 +152,38 @@ impl PrototypeApp {
         let close_rect = Rect::from_min_size(area.min + Vec2::new(20.0, 16.0), Vec2::splat(36.0));
         if self.icon_button(ctx, ui, close_rect, "X", "lightbox-close") {
             self.gate = GateScreen::Gallery;
+            self.preview = None;
             return;
         }
         painter.text(
             egui::pos2(close_rect.right() + 12.0, close_rect.center().y - 8.0),
             Align2::LEFT_CENTER,
-            file_name,
+            &item.name,
             fonts::bold(14.0),
             Color32::from_rgb(244, 244, 245),
         );
+        let resolution_text = if item.width > 0 && item.height > 0 {
+            format!("{}×{}", item.width, item.height)
+        } else {
+            "读取中".to_owned()
+        };
         painter.text(
             egui::pos2(close_rect.right() + 12.0, close_rect.center().y + 9.0),
             Align2::LEFT_CENTER,
-            format!("{} / {} · 4K 预览", sample_index + 1, self.samples.len()),
+            format!(
+                "{} / {} · {} · {}",
+                self.lightbox_index + 1,
+                self.lightbox_items.len(),
+                resolution_text,
+                format_size(item.size)
+            ),
             fonts::regular(11.0),
             Color32::from_gray(150),
         );
 
-        let toolbar_icons = ["Info", "Heart", "Copy", "Download", "Trash2"];
+        let favorite = self.is_favorite(&item.rel_path);
+        let toolbar_icons = ["Heart", "Copy", "Info"];
+        let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
             let center = egui::pos2(
                 area.right() - 26.0 - icon_index as f32 * 44.0,
@@ -114,7 +199,7 @@ impl PrototypeApp {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                 widgets::fill_rounded(&painter, button_rect, 10.0, Color32::from_white_alpha(18));
             }
-            let color = if *icon == "Heart" {
+            let color = if *icon == "Heart" && favorite {
                 Color32::from_rgb(248, 113, 113)
             } else {
                 Color32::from_gray(220)
@@ -126,7 +211,54 @@ impl PrototypeApp {
                 Rect::from_center_size(center, Vec2::splat(17.0)),
                 color,
             );
+            if response.clicked() {
+                toolbar_action = Some(icon);
+            }
         }
+        match toolbar_action {
+            Some("Heart") => {
+                self.toggle_favorite(&item.rel_path);
+                self.refresh_page(ctx);
+            }
+            Some("Copy") => {
+                if !positive.starts_with('（') {
+                    ctx.copy_text(positive.clone());
+                }
+            }
+            Some("Info") => {
+                let summary = format!(
+                    "{} · {}×{} · {} · {} · seed {} · steps {} · cfg {}",
+                    item.name,
+                    item.width,
+                    item.height,
+                    if item.model.trim().is_empty() {
+                        "未知模型"
+                    } else {
+                        item.model.as_str()
+                    },
+                    if item.sampler.trim().is_empty() {
+                        "未知采样器"
+                    } else {
+                        item.sampler.as_str()
+                    },
+                    detail
+                        .as_ref()
+                        .map(|value| value.seed.as_str())
+                        .unwrap_or("—"),
+                    detail
+                        .as_ref()
+                        .map(|value| value.steps.as_str())
+                        .unwrap_or("—"),
+                    detail
+                        .as_ref()
+                        .map(|value| value.cfg.as_str())
+                        .unwrap_or("—"),
+                );
+                ctx.copy_text(summary);
+            }
+            _ => {}
+        }
+
         painter.line_segment(
             [
                 egui::pos2(area.left(), area.top() + 60.0),
@@ -139,23 +271,87 @@ impl PrototypeApp {
         let filmstrip_h = 108.0;
         let usable_top = area.top() + 84.0;
         let usable_bottom = area.bottom() - filmstrip_h - 8.0;
-        let image_h = ((usable_bottom - usable_top) * 0.74).clamp(320.0, 520.0);
-        let image_w = image_h * 0.75;
+        let target_h = ((usable_bottom - usable_top) * 0.74).clamp(320.0, 520.0);
+        let aspect = if item.width > 0 && item.height > 0 {
+            item.width as f32 / item.height as f32
+        } else if let Some(preview) = &self.preview {
+            let size = preview.handle.resolution_vec2();
+            (size.x / size.y.max(1.0)).max(0.05)
+        } else {
+            0.75
+        };
+        let max_w = (area.width() * 0.42).max(240.0);
+        let mut image_w = target_h * aspect;
+        let mut image_h = target_h;
+        if image_w > max_w {
+            image_w = max_w;
+            image_h = max_w / aspect.max(0.05);
+        }
         let image_center = egui::pos2(area.center().x - 40.0, usable_top + image_h / 2.0);
         let image_rect = Rect::from_center_size(image_center, Vec2::new(image_w, image_h));
 
-        if let Some(texture_id) = preview_id {
+        let preview_texture = self
+            .preview
+            .as_ref()
+            .filter(|preview| preview.rel_path == item.rel_path)
+            .map(|preview| (preview.handle.id(), preview.handle.resolution_vec2()));
+        let thumb_texture = self
+            .thumbs
+            .get(&item.rel_path)
+            .map(|handle| (handle.id(), handle.resolution_vec2()));
+
+        if let Some((texture_id, texture_size)) = preview_texture {
             widgets::soft_shadow(&painter, image_rect, tokens::RADIUS_XL + 2.0, 0.9);
             ui.scope_builder(egui::UiBuilder::new().max_rect(image_rect), |image_ui| {
                 image_ui.set_clip_rect(image_rect);
-                egui::Image::new((texture_id, Vec2::new(720.0, 960.0)))
+                egui::Image::new((texture_id, texture_size))
                     .corner_radius(CornerRadius::same(tokens::RADIUS_XL as u8 + 2))
                     .fit_to_exact_size(image_rect.size())
                     .paint_at(image_ui, image_rect);
             });
-
-            // ground reflection
             widgets::reflection_quad(&painter, texture_id, image_rect, 88.0, 0.30);
+        } else {
+            widgets::soft_shadow(&painter, image_rect, tokens::RADIUS_XL + 2.0, 0.9);
+            widgets::fill_rounded(
+                &painter,
+                image_rect,
+                tokens::RADIUS_XL,
+                Color32::from_rgb(22, 22, 26),
+            );
+            if let Some((texture_id, texture_size)) = thumb_texture {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(image_rect), |image_ui| {
+                    image_ui.set_clip_rect(image_rect);
+                    egui::Image::new((texture_id, texture_size))
+                        .corner_radius(CornerRadius::same(tokens::RADIUS_XL as u8 + 2))
+                        .fit_to_exact_size(image_rect.size())
+                        .paint_at(image_ui, image_rect);
+                });
+            } else {
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    "Image",
+                    Rect::from_center_size(image_rect.center(), Vec2::splat(44.0)),
+                    Color32::from_gray(90),
+                );
+            }
+            let loading_text = if self.preview_failed.contains(&item.rel_path) {
+                "预览生成失败"
+            } else {
+                "正在生成预览…"
+            };
+            let badge = Rect::from_center_size(
+                egui::pos2(image_rect.center().x, image_rect.bottom() - 26.0),
+                Vec2::new(132.0, 26.0),
+            );
+            widgets::fill_rounded(&painter, badge, 13.0, Color32::from_black_alpha(150));
+            painter.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                loading_text,
+                fonts::regular(11.0),
+                Color32::from_gray(220),
+            );
         }
 
         // right HUD panel
@@ -163,13 +359,54 @@ impl PrototypeApp {
             egui::pos2(image_rect.right() + 44.0, image_rect.top() + 4.0),
             Vec2::new(248.0, 0.0),
         );
-        let hud_rows: [(&str, &str); 6] = [
-            ("模型", model),
-            ("LoRA", lora),
-            ("采样器", sampler),
-            ("调度器", scheduler),
-            ("种子", seed.as_str()),
-            ("步数 / CFG", ""),
+        let model_text = if !item.model.trim().is_empty() {
+            item.model.clone()
+        } else {
+            "—".to_owned()
+        };
+        let lora_text = if !item.loras.is_empty() {
+            item.loras.join(", ")
+        } else {
+            "—".to_owned()
+        };
+        let sampler_text = if !item.sampler.trim().is_empty() {
+            item.sampler.clone()
+        } else {
+            "—".to_owned()
+        };
+        let scheduler_text = detail
+            .as_ref()
+            .map(|value| value.scheduler.clone())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "—".to_owned());
+        let seed_text = detail
+            .as_ref()
+            .map(|value| value.seed.clone())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "—".to_owned());
+        let steps_cfg_text = match &detail {
+            Some(value) if !value.steps.is_empty() || !value.cfg.is_empty() => format!(
+                "{} / {}",
+                if value.steps.is_empty() {
+                    "—"
+                } else {
+                    &value.steps
+                },
+                if value.cfg.is_empty() {
+                    "—"
+                } else {
+                    &value.cfg
+                }
+            ),
+            _ => "— / —".to_owned(),
+        };
+        let hud_rows: [(&str, String); 6] = [
+            ("模型", model_text),
+            ("LoRA", lora_text),
+            ("采样器", sampler_text),
+            ("调度器", scheduler_text),
+            ("种子", seed_text),
+            ("步数 / CFG", steps_cfg_text),
         ];
         let hud_height = 56.0 + hud_rows.len() as f32 * 26.0 + 54.0;
         let hud_rect = Rect::from_min_size(hud_rect.min, Vec2::new(hud_rect.width(), hud_height));
@@ -194,22 +431,17 @@ impl PrototypeApp {
             Color32::from_gray(190),
         );
         let mut row_y = hud_rect.top() + 44.0;
-        for (label, value) in hud_rows {
-            let display = if label == "步数 / CFG" {
-                format!("{steps} / {cfg}")
-            } else {
-                value.to_owned()
-            };
+        for (label, display) in &hud_rows {
             painter.text(
                 egui::pos2(hud_rect.left() + 16.0, row_y),
                 Align2::LEFT_CENTER,
-                label,
+                *label,
                 fonts::regular(11.5),
                 Color32::from_gray(140),
             );
             let galley = widgets::single_line(
                 &painter,
-                &display,
+                display,
                 fonts::regular(11.5),
                 Color32::from_gray(235),
                 140.0,
@@ -230,6 +462,14 @@ impl PrototypeApp {
             egui::pos2(hud_rect.left() + 16.0, hud_rect.bottom() - 44.0),
             Vec2::new(hud_rect.width() - 32.0, 30.0),
         );
+        let action_response = ui.interact(
+            action_rect,
+            Id::unique("lightbox-use-prompt"),
+            Sense::click(),
+        );
+        if action_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         widgets::fill_rounded(&painter, action_rect, 10.0, Color32::from_gray(245));
         painter.text(
             action_rect.center(),
@@ -238,6 +478,13 @@ impl PrototypeApp {
             fonts::bold(12.0),
             Color32::from_rgb(24, 24, 27),
         );
+        if action_response.clicked() && !positive.starts_with('（') {
+            self.prompt_positive = positive.clone();
+            self.prompt_editor = PromptEditorTab::Positive;
+            self.gate = GateScreen::Prompt;
+            self.preview = None;
+            return;
+        }
 
         // prompt card under HUD
         let prompt_card = Rect::from_min_size(
@@ -267,7 +514,7 @@ impl PrototypeApp {
             );
             let galley = widgets::wrapped(
                 &painter,
-                prompt,
+                &positive,
                 fonts::regular(11.5),
                 Color32::from_gray(200),
                 prompt_card.width() - 32.0,
@@ -306,7 +553,7 @@ impl PrototypeApp {
                 );
                 let galley = widgets::wrapped(
                     &painter,
-                    negative,
+                    &negative,
                     fonts::regular(11.0),
                     Color32::from_gray(150),
                     negative_card.width() - 28.0,
@@ -327,7 +574,6 @@ impl PrototypeApp {
             egui::pos2(area.center().x - thumb_wrap_w / 2.0, strip_y),
             Vec2::new(thumb_wrap_w, 76.0),
         );
-        // left/right arrows
         let left_arrow = Rect::from_center_size(
             egui::pos2(strip_rect.left() - 30.0, strip_rect.center().y),
             Vec2::splat(32.0),
@@ -337,17 +583,12 @@ impl PrototypeApp {
             Vec2::splat(32.0),
         );
         for (arrow_rect, icon, id, delta) in [
-            (
-                left_arrow,
-                "ChevronLeft",
-                "strip-left",
-                self.samples.len() - 1,
-            ),
-            (right_arrow, "ChevronRight", "strip-right", 1),
+            (left_arrow, "ChevronLeft", "strip-left", -1isize),
+            (right_arrow, "ChevronRight", "strip-right", 1isize),
         ] {
             let response = ui.interact(arrow_rect, Id::unique(id), Sense::click());
             if response.clicked() {
-                self.lightbox_index = (self.lightbox_index + delta) % self.samples.len();
+                self.lightbox_step(delta);
             }
             if response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -362,16 +603,8 @@ impl PrototypeApp {
             );
         }
 
-        // visible window of 9 thumbnails centered on the current image
-        let start = self
-            .lightbox_index
-            .saturating_sub(4)
-            .min(self.samples.len().saturating_sub(9));
-        for offset in 0..9 {
-            let thumb_index = start + offset;
-            if thumb_index >= self.samples.len() {
-                break;
-            }
+        for (offset, strip_item) in strip_items.iter().enumerate() {
+            let thumb_index = strip_start + offset;
             let thumb_rect = Rect::from_min_size(
                 egui::pos2(
                     strip_rect.left() + offset as f32 * 60.0,
@@ -386,31 +619,41 @@ impl PrototypeApp {
             );
             if response.clicked() {
                 self.lightbox_index = thumb_index;
+                self.preview = None;
+                self.preview_request = None;
             }
             if response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             let is_current = thumb_index == self.lightbox_index;
-            let thumb_id = self.samples[thumb_index].thumb.id();
-            let thumb_size = self.samples[thumb_index].thumb.resolution_vec2();
             let paint_rect = if is_current {
                 Rect::from_center_size(thumb_rect.center(), thumb_rect.size() * 1.06)
             } else {
                 thumb_rect
             };
-            ui.scope_builder(egui::UiBuilder::new().max_rect(paint_rect), |thumb_ui| {
-                thumb_ui.set_clip_rect(paint_rect);
-                egui::Image::new((thumb_id, thumb_size))
-                    .corner_radius(CornerRadius::same(8))
-                    .fit_to_exact_size(paint_rect.size())
-                    .paint_at(thumb_ui, paint_rect);
-            });
+            let strip_texture = self
+                .thumbs
+                .get(&strip_item.rel_path)
+                .map(|handle| (handle.id(), handle.resolution_vec2()));
+            if let Some((thumb_id, thumb_size)) = strip_texture {
+                let uv = cover_uv(thumb_size, paint_rect.size());
+                ui.scope_builder(egui::UiBuilder::new().max_rect(paint_rect), |thumb_ui| {
+                    thumb_ui.set_clip_rect(paint_rect);
+                    egui::Image::new((thumb_id, thumb_size))
+                        .uv(uv)
+                        .corner_radius(CornerRadius::same(8))
+                        .fit_to_exact_size(paint_rect.size())
+                        .paint_at(thumb_ui, paint_rect);
+                });
+            } else {
+                widgets::fill_rounded(&painter, paint_rect, 8.0, Color32::from_rgb(30, 30, 36));
+            }
             if is_current {
                 widgets::stroke_rounded(&painter, paint_rect, 8.0, Color32::from_gray(245), 2.0);
             } else {
                 widgets::stroke_rounded(
                     &painter,
-                    thumb_rect,
+                    paint_rect,
                     8.0,
                     Color32::from_white_alpha(26),
                     1.0,
@@ -419,10 +662,15 @@ impl PrototypeApp {
         }
 
         // HUD toggle hint
+        let hint = if item.rel_path.starts_with(DEMO_PREFIX) {
+            "← / → 切换  ·  Esc 返回图库  ·  当前为演示数据".to_owned()
+        } else {
+            format!("← / → 切换  ·  Esc 返回图库  ·  {}", item.rel_path)
+        };
         painter.text(
             egui::pos2(area.center().x, area.bottom() - 10.0),
             Align2::CENTER_BOTTOM,
-            "← / → 切换  ·  Esc 返回图库  ·  当前样张为程序生成的占位图",
+            hint,
             fonts::regular(10.5),
             Color32::from_gray(110),
         );

@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-23`（Phase 0 已完成首轮落地）
+最后更新：`2026-12-23`（Phase 0 完成；Phase 1 第一切片：真实本地数据接入已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-23 晚）**：Phase 0 已落地——`F:\demo\comfy-manager-rs` workspace、tokens/icons 生成脚本、eframe+glow 原型（三个 Gate 样张 + 自动截图模式）全部可运行；渲染后端已由 wgpu 改为 **glow/OpenGL**（实测 wgpu DX12 初始化就吃 500+ MB）。实测空载 PrivateWS：Go/Wails ≈456 MB → Rust 原型 ≈70 MB。详见 §6 会话记录与 §7 实测数据。
+> **最新状态（2026-12-23 晚，Phase 1 第一切片）**：Phase 0 的 Gate 原型已接入真实本地数据——`comfy-core` 完成 settings/binding/paths/cache/library/metadata(PNG tEXt/zTXt/iTXt + A1111 + ComfyUI prompt)/gallery（排序/过滤/分页）；`comfy-media` 生成并复用 Go 同命名规则的 thumb(640)/preview(1600) 变体；`comfy-app` 增加绑定页、后台 worker、真实图库/灯箱/提示词库界面与收藏读写。31 个测试通过，已用合成 ComfyUI 输出目录（PNG 元数据 + A1111 + 自定义根目录 + 真实词库 + 标签/收藏/备注）截图验证。实测本地图库模式 WS 126–137 MB / PrivateWS 51–62 MB（WebView2 进程 0）。下一步是补齐设置页、回收站、自动规则、标签编辑等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + wgpu）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。方案文档已写完，代码尚未开始改。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型与 Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,12 +49,18 @@
 
 ## 4. 下一步
 
-Phase 0 首轮已落地（见 §6 第二条会话记录）。当前待办：
+Phase 1 第一切片已落地（见 §6 第三条会话记录）。当前待办：
 
-1. **用户手动验证 IME**：运行 `cargo run --release -p comfy-app`，切到「提示词助手」，在右侧输入框用中文输入法打字，确认组合输入与候选框正常。
-2. **Gate 评审**：查看 `comfy-manager-rs/screenshots/*.jpg`（或直接跑原型），确认布局/视觉可接受。
-3. Gate 通过后进入 **Phase 1 核心领域层移植**（`comfy-core` / `comfy-media` / `comfy-platform`，117 个 Go 方法见方案附录 A），并补 JSON 兼容快照测试。
-4. 如果用户要求继续，不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
+1. **继续 Phase 1 功能移植**（按优先级）：
+   - 设置页各分区（toolmenu / appearance / performance / favorites / shortcuts / health / cache / folders）读写 settings.json 其余字段
+   - 回收站（trash/、trash-metadata.json、保留天数清理）
+   - 自动规则（auto-rules.json）与标签/备注编辑 UI
+   - 自定义根目录管理 UI（新增/排序/启用/禁用）
+   - 提示词：新建/导入/存为模板落盘（prompt-templates.json）、自定义词条 custom-prompt-entries.json
+   - 快捷键（9 个）、窗口置顶、单实例、托盘、壁纸/个人资料
+2. **真实数据验证**：用用户本机真实 ComfyUI `output` 与 `data/` 跑一遍，与 Go 版逐屏对比（尤其是真实 PNG 的 tEXt 体积、JPEG/WebP 元数据、大图内存峰值、中文路径）。
+3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
+4. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
 
 > 注意：用户说 C 路线“之前一直都在做、效果不显著”，不要再建议回到“只优化 Go/前端”的路线；渲染后端不要改回 wgpu。
 
@@ -140,19 +146,53 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 2. 确认 Gate 通过后，进入 Phase 1：按方案移植 `comfy-core`（settings/binding/扫描/PNG 元数据解析/收藏/标签/回收站/规则/提示词等，117 个 Go 方法见方案附录 A），并补 JSON 兼容测试。
 3. 若 Gate 不通过（视觉或 IME 不达标），按方案备选评估 Slint，或对输入区做原生控件兜底。
 
+### 2026-12-23（Phase 1 第一切片：真实数据接入）
+
+在 Phase 0 原型基础上完成第一轮真实功能移植（仅改 `comfy-manager-rs/` 与文档）：
+
+**comfy-core**
+- `types.rs` / `store.rs` / `paths.rs` / `settings.rs` / `binding.rs` / `cache.rs` / `library.rs` / `metadata.rs` / `gallery.rs`
+- PNG tEXt/zTXt/iTXt 解析 + A1111 parameters + ComfyUI prompt（KSampler/CLIPTextEncode/Checkpoint/LoRA/`<lora:...>`）解析；JSON 字段名与 Go `data/` 对齐，favorites 兼容旧数组格式，unknown settings 字段通过 `extra` 保留
+- 22 个单元测试（store/binding/favorites/custom roots/prompt library/PNG 块/A1111/ComfyUI summary/gallery 过滤排序分页）
+
+**comfy-media**
+- `variants.rs`：`variant_filename` 与 Go 相同 md5 规则，thumb 640 / preview 1600，已存在且不旧于源文件则复用；`decode_rgba`；3 个测试
+
+**comfy-platform**
+- `pick_folder()`（rfd 原生对话框）、`current_memory_snapshot()`
+
+**comfy-app**
+- `app_paths.rs`（exe 目录/工程根目录/data，支持 `COMFY_DATA_DIR`/`COMFY_APP_DIR`）
+- `worker.rs`（扫描、thumb/preview 变体生成、PNG 元数据提取、缓存 600ms 防抖写回、提示词库读取）
+- 绑定页、真实图库卡片（cover 裁切、模型/LoRA 排序筛选、收藏心形读写、标签侧栏、真实分页）、真实灯箱（按比例预览、HUD 参数、提示词、胶片条、用此提示词回填）、提示词助手读取真实词库（分类/搜索/分页/插入）
+- `--shots` 在未绑定时使用演示数据（12 条），已绑定时用真实数据并等待 worker 完成；新增 `--shots-binding`
+- 演示数据也走统一 `GalleryImage` 视图模型（`samples.rs` 重写）
+
+**验证**
+- `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（31 测试）全部通过
+- 合成夹具（`F:\demo\comfy-test-fixture`，6 张可扫描图片：ComfyUI prompt PNG、A1111 PNG、无元数据 PNG、根目录散图、自定义根目录图；node_modules 与 comfy-manager* 被跳过）：扫描 6 张、缓存写入 `image-meta-cache.json`、生成 6 个缩略图、灯箱显示 dreamShaper_8 / dpmpp_2m / karras / seed 123456 / 28 / 6.5 与正反向提示词、真实词库 30 条分 3 页、标签「精选 1 / 夜景 1」、收藏心形读取正确
+- 内存（measure-memory.ps1，真实数据模式）：WS 126–137 MB / PrivateWS 51–62 MB / Private 92–103 MB，WebView2 0 进程
+- 截图：`screenshots/gallery-real.jpg`、`lightbox-real.jpg`、`prompt-real.jpg`、`binding-dark.jpg`
+- **未验证**：用户本机真实 ComfyUI 数据（当前只用合成夹具验证）；中文 IME；超大数据集内存峰值；JPEG/WebP 元数据（目前仅 PNG 解析文本块，其他格式只读尺寸）
+
 ## 7. 快速上手（新会话）
 
 ```powershell
 cd F:\demo\comfy-manager-rs
-cargo run --release -p comfy-app                  # 运行 Gate 原型
-cargo run --release -p comfy-app -- --shots shots # 自动截图到 shots/ 后退出
-cargo test --workspace
-node scripts/gen-tokens.mjs                       # style.css -> tokens.rs
-node scripts/gen-icons.mjs                        # 图标 -> icons_data.rs（需先 npm install）
-powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe ..\desktop-app.exe  # 测 Go 版内存
+cargo run --release -p comfy-app                       # 运行（未绑定时显示绑定页）
+$env:COMFY_DATA_DIR = "F:\path\to\data"              # 可选：覆盖 data 目录（测试用）
+cargo run --release -p comfy-app -- --shots shots      # 未绑定时演示数据截图到 shots/ 后退出
+cargo run --release -p comfy-app -- --shots-binding shots-binding  # 绑定页截图
+cargo test --workspace                                 # 31 个测试
+node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
+node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
+powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存
 ```
 
 - 渲染后端：`eframe` 仅启用 `["accesskit", "clipboard", "default_fonts", "glow"]`，`NativeOptions { renderer: Renderer::Glow, system_font_fallback: false }`；不要改回 wgpu（见实测）。
-- 诊断：`COMFY_DIAG=1` 输出分阶段 RSS/适配器/帧信息；`COMFY_SIZE=720x450` 可改窗口尺寸测内存。
+- 数据目录：默认可执行文件所在目录（开发构建为工程根目录）下 `data/`；`COMFY_DATA_DIR` / `COMFY_APP_DIR` 可覆盖。JSON 字段与 Go 版 `data/` 兼容，未知 settings 字段保存在 `Settings.extra` 原样写回。
+- 诊断：`COMFY_DIAG=1` 输出分阶段 RSS/扫描结果/失败原因；`COMFY_SIZE=720x450` 可改窗口尺寸测内存。
+- 截图模式会等待 worker 的扫描/缩略图/元数据/预览请求清空后才截图；真实数据模式下打开灯箱会按需重读 PNG 元数据补齐 HUD。
 - `scripts/node_modules/` 只在重新生成图标时需要（`npm install` 可重装）；`target/` 为构建产物；生成文件 `tokens.rs`/`icons_data.rs` 随源码保存。
 - 主项目仓库 `F:\demo\comfyui-demo-main` 的 `docs/` 下也保留了一份方案与交接记录副本，方便在旧仓库里被检索到。
+- 临时测试夹具（非仓库内）：`F:\demo\comfy-test-fixture` 为合成 ComfyUI 输出（PNG tEXt/iTXt 元数据、A1111、自定义根目录、忽略目录），数据目录在 `F:\demo\comfy-manager-rs\target\real-data`，可随时重建。

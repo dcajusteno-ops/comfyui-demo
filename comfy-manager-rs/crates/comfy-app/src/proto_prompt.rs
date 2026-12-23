@@ -1,76 +1,78 @@
+use std::collections::BTreeMap;
+
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, Ui, Vec2};
 
 use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
-use crate::{GateScreen, PromptEditorTab, PrototypeApp};
+use crate::{PromptEditorTab, PrototypeApp};
 
-struct PromptEntry {
-    en: &'static str,
-    zh: &'static str,
-    category: &'static str,
+#[derive(Debug, Clone)]
+pub struct PromptRow {
+    pub en: String,
+    pub zh: String,
+    pub category: String,
 }
 
-const ENTRIES: &[PromptEntry] = &[
-    PromptEntry {
-        en: "masterpiece, best quality, very aesthetic, absurdres",
-        zh: "杰作，最佳画质，高美学，超高分辨率",
-        category: "画风技法",
-    },
-    PromptEntry {
-        en: "1girl, solo, long hair, silver hair, blue eyes, looking at viewer",
-        zh: "1 女孩，单人，长发，银发，蓝瞳，看向观众",
-        category: "人物角色",
-    },
-    PromptEntry {
-        en: "night sky, city lights, cinematic lighting, detailed background",
-        zh: "夜空，城市灯光，电影感打光，精细背景",
-        category: "场景氛围",
-    },
-    PromptEntry {
-        en: "school uniform, pleated skirt, ribbon, white shirt",
-        zh: "校服，百褶裙，丝带，白衬衫",
-        category: "服装",
-    },
-    PromptEntry {
-        en: "cherry blossoms, petals falling, wind, spring",
-        zh: "樱花，花瓣飘落，风，春天",
-        category: "自然与生物",
-    },
-    PromptEntry {
-        en: "dynamic pose, arm up, floating hair, motion blur",
-        zh: "动态姿势，抬手，飘动的头发，动态模糊",
-        category: "动作姿态",
-    },
-    PromptEntry {
-        en: "depth of field, bokeh, soft focus, film grain",
-        zh: "景深，散景，柔焦，胶片颗粒",
-        category: "画风技法",
-    },
-    PromptEntry {
-        en: "watercolor, painterly, traditional media, pastel tones",
-        zh: "水彩，绘画感，传统媒介，柔和色调",
-        category: "画风技法",
-    },
-    PromptEntry {
-        en: "detailed eyes, delicate features, blush, gentle smile",
-        zh: "精细的眼睛，精致五官，脸红，温柔微笑",
-        category: "人物角色",
-    },
+const DEMO_ENTRIES: &[(&str, &str, &str)] = &[
+    (
+        "masterpiece, best quality, very aesthetic, absurdres",
+        "杰作，最佳画质，高美学，超高分辨率",
+        "画风技法",
+    ),
+    (
+        "1girl, solo, long hair, silver hair, blue eyes, looking at viewer",
+        "1 女孩，单人，长发，银发，蓝瞳，看向观众",
+        "人物角色",
+    ),
+    (
+        "night sky, city lights, cinematic lighting, detailed background",
+        "夜空，城市灯光，电影感打光，精细背景",
+        "场景氛围",
+    ),
+    (
+        "school uniform, pleated skirt, ribbon, white shirt",
+        "校服，百褶裙，丝带，白衬衫",
+        "服装",
+    ),
+    (
+        "cherry blossoms, petals falling, wind, spring",
+        "樱花，花瓣飘落，风，春天",
+        "自然与生物",
+    ),
+    (
+        "dynamic pose, arm up, floating hair, motion blur",
+        "动态姿势，抬手，飘动的头发，动态模糊",
+        "动作姿态",
+    ),
+    (
+        "depth of field, bokeh, soft focus, film grain",
+        "景深，散景，柔焦，胶片颗粒",
+        "画风技法",
+    ),
+    (
+        "watercolor, painterly, traditional media, pastel tones",
+        "水彩，绘画感，传统媒介，柔和色调",
+        "画风技法",
+    ),
+    (
+        "detailed eyes, delicate features, blush, gentle smile",
+        "精细的眼睛，精致五官，脸红，温柔微笑",
+        "人物角色",
+    ),
 ];
 
-const CATEGORIES: &[(&str, &str)] = &[
-    ("全部词条", "6,995"),
-    ("人物角色", "2,103"),
-    ("作品 IP", "1,420"),
-    ("服装", "986"),
-    ("场景氛围", "874"),
-    ("动作姿态", "652"),
-    ("物品道具", "438"),
-    ("画风技法", "322"),
-    ("未分类", "200"),
-];
+pub fn demo_prompt_rows() -> Vec<PromptRow> {
+    DEMO_ENTRIES
+        .iter()
+        .map(|(en, zh, category)| PromptRow {
+            en: (*en).to_owned(),
+            zh: (*zh).to_owned(),
+            category: (*category).to_owned(),
+        })
+        .collect()
+}
 
 const TEMPLATES: &[(&str, &str)] = &[
     (
@@ -87,10 +89,25 @@ const TEMPLATES: &[(&str, &str)] = &[
     ),
 ];
 
+const PAGE_SIZE: usize = 12;
+
 struct ButtonStyle {
     bg: Color32,
     fg: Color32,
     stroke: Option<Color32>,
+}
+
+fn format_count(value: usize) -> String {
+    let text = value.to_string();
+    let mut out = String::with_capacity(text.len() + 3);
+    let length = text.len();
+    for (index, ch) in text.chars().enumerate() {
+        if index > 0 && (length - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 impl PrototypeApp {
@@ -122,6 +139,39 @@ impl PrototypeApp {
         response.clicked()
     }
 
+    fn refresh_prompt_filter(&mut self) {
+        let key = format!(
+            "{}|{}|{}",
+            self.search_query,
+            self.prompt_category.as_deref().unwrap_or(""),
+            self.prompt_rows.len()
+        );
+        if key == self.prompt_filter_key {
+            return;
+        }
+        self.prompt_filter_key = key;
+        let query = self.search_query.trim().to_lowercase();
+        let tokens: Vec<&str> = query.split_whitespace().collect();
+        let mut filtered = Vec::new();
+        for (index, row) in self.prompt_rows.iter().enumerate() {
+            if let Some(category) = &self.prompt_category {
+                if &row.category != category {
+                    continue;
+                }
+            }
+            if !tokens.is_empty() {
+                let haystack = format!("{} {} {}", row.en, row.zh, row.category).to_lowercase();
+                if !tokens.iter().all(|token| haystack.contains(token)) {
+                    continue;
+                }
+            }
+            filtered.push(index);
+        }
+        self.prompt_filtered = filtered;
+        self.prompt_page = 0;
+        self.prompt_selected = 0;
+    }
+
     pub fn draw_prompt(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
         let theme = self.theme.clone();
         let bg_painter = ui.painter().with_clip_rect(area);
@@ -130,6 +180,8 @@ impl PrototypeApp {
         let sidebar_rect = Rect::from_min_size(area.min, Vec2::new(240.0, area.height()));
         let main_rect = Rect::from_min_max(egui::pos2(sidebar_rect.right(), area.top()), area.max);
         self.draw_sidebar(ctx, ui, sidebar_rect, "提示词助手");
+
+        self.refresh_prompt_filter();
 
         let painter = ui.painter().with_clip_rect(main_rect);
         let pad = 24.0;
@@ -147,7 +199,16 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(left, main_rect.top() + 54.0),
             Align2::LEFT_TOP,
-            "NAI4 词库 6,995 条 · 我的词库 42 条 · 模板 3 个",
+            format!(
+                "词库 {} 条 · {} · 模板 {} 个",
+                format_count(self.prompt_rows.len()),
+                if self.prompt_real {
+                    "本地提示词库"
+                } else {
+                    "内置演示词条"
+                },
+                TEMPLATES.len()
+            ),
             fonts::regular(12.0),
             theme.muted_fg(),
         );
@@ -219,8 +280,26 @@ impl PrototypeApp {
             fonts::bold(12.5),
             theme.muted_fg(),
         );
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for row in &self.prompt_rows {
+            *counts.entry(row.category.clone()).or_insert(0) += 1;
+        }
+        let mut categories: Vec<(String, usize)> = counts.into_iter().collect();
+        categories.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+        let mut category_rows: Vec<(Option<String>, String, String)> = vec![(
+            None,
+            "全部词条".to_owned(),
+            format_count(self.prompt_rows.len()),
+        )];
+        for (name, count) in categories {
+            category_rows.push((Some(name.clone()), name, format_count(count)));
+        }
+        let max_rows = ((left_pane.bottom() - 12.0 - (left_pane.top() + 44.0)) / 34.0)
+            .floor()
+            .max(1.0) as usize;
         let mut row_y = left_pane.top() + 44.0;
-        for (index, (name, count)) in CATEGORIES.iter().enumerate() {
+        for (index, (category, name, count)) in category_rows.into_iter().take(max_rows).enumerate()
+        {
             let row = Rect::from_min_size(
                 egui::pos2(left_pane.left() + 8.0, row_y),
                 Vec2::new(left_pane.width() - 16.0, 32.0),
@@ -229,47 +308,65 @@ impl PrototypeApp {
             if response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let active = index == 0;
+            let active = self.prompt_category == category;
             if active {
                 widgets::fill_rounded(&painter, row, 8.0, theme.accent());
             } else if response.hovered() {
                 widgets::fill_rounded(&painter, row, 8.0, theme.accent().gamma_multiply(0.55));
             }
-            painter.text(
-                egui::pos2(row.left() + 10.0, row.center().y),
-                Align2::LEFT_CENTER,
-                *name,
+            let name_galley = widgets::single_line(
+                &painter,
+                &name,
                 if active {
                     fonts::bold(12.5)
                 } else {
                     fonts::regular(12.5)
                 },
                 if active { theme.fg() } else { theme.muted_fg() },
+                row.width() - 66.0,
+            );
+            painter.galley(
+                egui::pos2(
+                    row.left() + 10.0,
+                    row.center().y - name_galley.size().y / 2.0,
+                ),
+                name_galley,
+                if active { theme.fg() } else { theme.muted_fg() },
             );
             painter.text(
                 egui::pos2(row.right() - 8.0, row.center().y),
                 Align2::RIGHT_CENTER,
-                *count,
+                &count,
                 fonts::mono(10.5),
                 theme.muted_fg(),
             );
+            if response.clicked() {
+                self.prompt_category = category;
+                self.prompt_filter_key.clear();
+                self.prompt_page = 0;
+                self.prompt_selected = 0;
+            }
             row_y += 34.0;
         }
 
         // ---- middle pane: entries ----
         let m_left = middle_pane.left() + 16.0;
         let m_right = middle_pane.right() - 16.0;
+        let title = self
+            .prompt_category
+            .clone()
+            .unwrap_or_else(|| "全部词条".to_owned());
         painter.text(
             egui::pos2(m_left, middle_pane.top() + 22.0),
             Align2::LEFT_CENTER,
-            "全部词条",
+            &title,
             fonts::bold(14.0),
             theme.fg(),
         );
         painter.text(
-            egui::pos2(m_left + 64.0, middle_pane.top() + 23.0),
+            egui::pos2(m_left + 76.0, middle_pane.top() + 23.0),
             Align2::LEFT_CENTER,
-            "6,995",
+            format_count(self.prompt_filtered.len()),
             fonts::mono(11.0),
             theme.muted_fg(),
         );
@@ -314,22 +411,49 @@ impl PrototypeApp {
             "搜索词条（英文 / 中文 / 分类）",
             "prompt-search",
         );
+        // apply search edits made this frame before computing rows
+        self.refresh_prompt_filter();
 
         let rows_top = middle_pane.top() + 88.0;
         let footer_h = 42.0;
         let rows_bottom = middle_pane.bottom() - footer_h;
         let visible_rows = ((rows_bottom - rows_top) / 66.0).floor().max(1.0) as usize;
-        for (index, entry) in ENTRIES.iter().enumerate().take(visible_rows) {
+        let total_filtered = self.prompt_filtered.len();
+        let page_count = total_filtered.div_ceil(PAGE_SIZE).max(1);
+        if self.prompt_page >= page_count {
+            self.prompt_page = page_count - 1;
+        }
+        let page_indices: Vec<usize> = self
+            .prompt_filtered
+            .iter()
+            .skip(self.prompt_page * PAGE_SIZE)
+            .take(PAGE_SIZE)
+            .cloned()
+            .collect();
+
+        if page_indices.is_empty() {
+            painter.text(
+                egui::pos2(middle_pane.center().x, middle_pane.top() + 180.0),
+                Align2::CENTER_CENTER,
+                "没有匹配的词条",
+                fonts::regular(12.5),
+                theme.muted_fg(),
+            );
+        }
+
+        for (row_position, entry_index) in page_indices.iter().enumerate().take(visible_rows) {
+            let entry = self.prompt_rows[*entry_index].clone();
             let row = Rect::from_min_size(
-                egui::pos2(m_left - 6.0, rows_top + index as f32 * 66.0),
+                egui::pos2(m_left - 6.0, rows_top + row_position as f32 * 66.0),
                 Vec2::new(m_right - m_left + 12.0, 62.0),
             );
-            let response = ui.interact(row, Id::unique(("prompt-entry", index)), Sense::click());
+            let row_id = Id::unique(("prompt-entry", *entry_index));
+            let response = ui.interact(row, row_id, Sense::click());
             let hovered = response.hovered();
             if hovered {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let selected = index == self.prompt_selected;
+            let selected = *entry_index == self.prompt_selected;
             if selected {
                 widgets::fill_rounded(&painter, row, 10.0, theme.accent());
                 widgets::fill_rounded(
@@ -344,7 +468,7 @@ impl PrototypeApp {
             let text_w = row.width() - 92.0;
             let galley = widgets::wrapped(
                 &painter,
-                entry.en,
+                &entry.en,
                 if selected {
                     fonts::bold(12.5)
                 } else {
@@ -359,48 +483,53 @@ impl PrototypeApp {
                 galley,
                 theme.fg(),
             );
-            let zh = widgets::single_line(
-                &painter,
-                entry.zh,
-                fonts::regular(11.0),
-                theme.muted_fg(),
-                text_w,
-            );
-            painter.galley(
-                egui::pos2(row.left() + 10.0, row.bottom() - 22.0),
-                zh,
-                theme.muted_fg(),
-            );
+            if !entry.zh.is_empty() {
+                let zh = widgets::single_line(
+                    &painter,
+                    &entry.zh,
+                    fonts::regular(11.0),
+                    theme.muted_fg(),
+                    text_w,
+                );
+                painter.galley(
+                    egui::pos2(row.left() + 10.0, row.bottom() - 22.0),
+                    zh,
+                    theme.muted_fg(),
+                );
+            }
 
             // right meta: star + category badge
             let star_center = egui::pos2(row.right() - 20.0, row.top() + 20.0);
-            let star_color = if index % 3 == 0 {
-                Color32::from_rgb(251, 191, 36)
-            } else {
-                theme.muted_fg()
-            };
             self.paint_icon(
                 ctx,
                 &painter,
                 "Star",
                 Rect::from_center_size(star_center, Vec2::splat(14.0)),
-                star_color,
+                theme.muted_fg(),
             );
             let badge_rect = Rect::from_min_size(
                 egui::pos2(row.right() - 78.0, row.bottom() - 30.0),
                 Vec2::new(64.0, 18.0),
             );
             widgets::fill_rounded(&painter, badge_rect, 6.0, theme.muted());
-            painter.text(
-                badge_rect.center(),
-                Align2::CENTER_CENTER,
-                entry.category,
+            let badge_galley = widgets::single_line(
+                &painter,
+                &entry.category,
                 fonts::regular(10.0),
+                theme.fg().gamma_multiply(0.72),
+                badge_rect.width() - 8.0,
+            );
+            painter.galley(
+                egui::pos2(
+                    badge_rect.center().x - badge_galley.size().x / 2.0,
+                    badge_rect.center().y - badge_galley.size().y / 2.0,
+                ),
+                badge_galley,
                 theme.fg().gamma_multiply(0.72),
             );
 
             if response.clicked() {
-                self.prompt_selected = index;
+                self.prompt_selected = *entry_index;
                 let target = match self.prompt_editor {
                     PromptEditorTab::Positive => &mut self.prompt_positive,
                     PromptEditorTab::Negative => &mut self.prompt_negative,
@@ -411,7 +540,7 @@ impl PrototypeApp {
                 if !target.is_empty() && !target.ends_with(' ') {
                     target.push(' ');
                 }
-                target.push_str(entry.en);
+                target.push_str(&entry.en);
             }
         }
 
@@ -427,7 +556,11 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(m_left, footer_center_y),
             Align2::LEFT_CENTER,
-            format!("第 1 / {} 页 · 每页 12 条", ENTRIES.len().div_ceil(12)),
+            format!(
+                "第 {} / {} 页 · 每页 {PAGE_SIZE} 条",
+                self.prompt_page + 1,
+                page_count
+            ),
             fonts::regular(11.5),
             theme.muted_fg(),
         );
@@ -439,6 +572,7 @@ impl PrototypeApp {
             egui::pos2(m_right - 14.0, footer_center_y),
             Vec2::splat(28.0),
         );
+        let mut page_delta: isize = 0;
         for (rect, icon, id) in [
             (prev_rect, "ChevronLeft", "page-prev"),
             (next_rect, "ChevronRight", "page-next"),
@@ -456,6 +590,19 @@ impl PrototypeApp {
                 Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
                 theme.fg(),
             );
+            if response.clicked() {
+                if icon == "ChevronLeft" {
+                    page_delta = -1;
+                } else {
+                    page_delta = 1;
+                }
+            }
+        }
+        if page_delta < 0 && self.prompt_page > 0 {
+            self.prompt_page -= 1;
+        }
+        if page_delta > 0 && self.prompt_page + 1 < page_count {
+            self.prompt_page += 1;
         }
 
         // ---- right pane: editor ----
@@ -684,8 +831,5 @@ impl PrototypeApp {
             }
             template_y += 62.0;
         }
-
-        // keep the gate from being re-triggered accidentally in the same frame
-        let _ = GateScreen::Gallery;
     }
 }

@@ -1,22 +1,43 @@
+mod app_paths;
 mod proto_common;
 mod proto_gallery;
 mod proto_lightbox;
 mod proto_prompt;
 mod samples;
+mod worker;
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
+use comfy_core::binding::{binding_from_settings, save_output_directory};
+use comfy_core::gallery::{
+    collect_filter_options, matches_query, paginate, sort_images, GalleryImage, PageFilterContext,
+    PageQuery, PageResult,
+};
+use comfy_core::library::{
+    load_favorite_groups, load_image_notes, load_image_tags, load_tags, save_favorite_groups,
+};
+use comfy_core::settings::load_settings;
+use comfy_core::types::{
+    CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetadata, ImageNotesMap, ImageTagsMap,
+    PromptLibraryEntry, Tag,
+};
 use comfy_platform::current_rss_bytes;
 use comfy_ui::fonts;
 use comfy_ui::icons::IconCache;
 use comfy_ui::theme::Theme;
 use comfy_ui::widgets;
 
-use samples::{build_samples, Sample};
+use app_paths::{discover as discover_paths, AppPaths};
+use proto_prompt::{demo_prompt_rows, PromptRow};
+use samples::{build_demo, make_image, seed_from_key, DEMO_PREFIX};
+use worker::{spawn as spawn_worker, WorkerEvent, WorkerRequest};
+
+pub const PAGE_SIZE: u32 = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateScreen {
@@ -32,7 +53,7 @@ pub enum PromptEditorTab {
 }
 
 pub struct PreviewTexture {
-    pub sample: usize,
+    pub rel_path: String,
     pub handle: egui::TextureHandle,
 }
 
@@ -60,6 +81,22 @@ impl CaptureConfig {
     fn parse_args() -> Option<(PathBuf, Vec<CaptureStep>)> {
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
+            if arg == "--shots-binding" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "binding-dark.png",
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "binding-light.png",
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -100,12 +137,19 @@ impl CaptureConfig {
     }
 }
 
+const SORT_MODES: [(&str, &str, &str); 4] = [
+    ("time", "desc", "最新优先"),
+    ("time", "asc", "最早优先"),
+    ("name", "asc", "名称 A-Z"),
+    ("size", "desc", "最大体积"),
+];
+
 pub struct PrototypeApp {
     pub theme: Theme,
     pub icons: IconCache,
     pub gate: GateScreen,
-    pub samples: Vec<Sample>,
     pub preview: Option<PreviewTexture>,
+    pub lightbox_items: Vec<GalleryImage>,
     pub lightbox_index: usize,
     pub gallery_scroll: f32,
     pub search_query: String,
@@ -116,11 +160,85 @@ pub struct PrototypeApp {
     pub rss_bytes: u64,
     pub last_rss_poll: f64,
     pub fonts_loaded: Vec<String>,
+    // Phase 1 state
+    pub app_paths: AppPaths,
+    pub data_dir: PathBuf,
+    pub binding: DirectoryBinding,
+    pub root_dir: Option<PathBuf>,
+    pub output_dir: Option<PathBuf>,
+    pub needs_binding: bool,
+    pub binding_error: Option<String>,
+    pub demo_mode: bool,
+    pub scanning: bool,
+    pub worker_tx: Option<Sender<WorkerRequest>>,
+    pub worker_rx: Option<Receiver<WorkerEvent>>,
+    pub all_items: Vec<GalleryImage>,
+    pub page_result: PageResult,
+    pub page: u32,
+    pub sort_index: usize,
+    pub favorites_only: bool,
+    pub date_preset: String,
+    pub model_filter: String,
+    pub lora_filter: String,
+    pub favorites: Vec<FavoriteGroup>,
+    pub image_tags: ImageTagsMap,
+    pub tags: Vec<Tag>,
+    pub notes: ImageNotesMap,
+    pub custom_roots: Vec<CustomRoot>,
+    pub model_options: Vec<String>,
+    pub lora_options: Vec<String>,
+    pub thumbs: HashMap<String, egui::TextureHandle>,
+    pub thumb_requests: HashSet<String>,
+    pub thumb_failed: HashSet<String>,
+    pub metadata_details: HashMap<String, ImageMetadata>,
+    pub metadata_requests: HashSet<String>,
+    pub preview_request: Option<String>,
+    pub preview_failed: HashSet<String>,
+    pub prompt_rows: Vec<PromptRow>,
+    pub prompt_real: bool,
+    pub prompt_category: Option<String>,
+    pub prompt_page: usize,
+    pub prompt_filter_key: String,
+    pub prompt_filtered: Vec<usize>,
+    pub last_error: Option<String>,
+    pub last_search_applied: String,
     capture: Option<CaptureConfig>,
     capture_tx: Option<Sender<std::sync::Arc<egui::ColorImage>>>,
     capture_rx: Option<Receiver<std::sync::Arc<egui::ColorImage>>>,
     diag: bool,
     diag_frames: u32,
+}
+
+pub fn cycle_filter(options: &[String], current: &str) -> String {
+    if options.is_empty() {
+        return current.to_owned();
+    }
+    if current.is_empty() {
+        return options[0].clone();
+    }
+    match options.iter().position(|option| option == current) {
+        Some(position) if position + 1 < options.len() => options[position + 1].clone(),
+        _ => String::new(),
+    }
+}
+
+pub fn format_size(size: i64) -> String {
+    if size <= 0 {
+        return "-".to_owned();
+    }
+    if size >= 1024 * 1024 {
+        format!("{:.2}MB", size as f64 / 1_048_576.0)
+    } else if size >= 1024 {
+        format!("{:.1}KB", size as f64 / 1024.0)
+    } else {
+        format!("{size}B")
+    }
+}
+
+pub fn mod_time_display(mod_time: &str) -> String {
+    let trimmed = mod_time.trim_end_matches('Z');
+    let replaced = trimmed.replacen('T', " ", 1);
+    replaced.chars().take(16).collect()
 }
 
 fn rss_mb() -> f64 {
@@ -144,11 +262,16 @@ impl PrototypeApp {
         }
         let theme = Theme::dark();
         theme.apply(ctx);
-        let samples = build_samples(ctx);
-        if diag {
-            eprintln!("[diag] after samples rss={:.1} MB", rss_mb());
+        let app_paths = discover_paths();
+        let data_dir = app_paths.data_dir.clone();
+        let settings = load_settings(&data_dir);
+        let mut binding = binding_from_settings(&settings);
+        if binding.configured
+            && (!PathBuf::from(&binding.root_dir).is_dir()
+                || !PathBuf::from(&binding.output_dir).is_dir())
+        {
+            binding = DirectoryBinding::default();
         }
-
         let (capture, capture_tx, capture_rx) = match CaptureConfig::parse_args() {
             Some((dir, steps)) => {
                 let (tx, rx) = channel();
@@ -164,12 +287,34 @@ impl PrototypeApp {
             None => (None, None, None),
         };
 
+        let configured = binding.configured;
+        let root_dir = if configured {
+            Some(PathBuf::from(&binding.root_dir))
+        } else {
+            None
+        };
+        let output_dir = if configured {
+            Some(PathBuf::from(&binding.output_dir))
+        } else {
+            None
+        };
+        let binding_capture = std::env::args().any(|arg| arg == "--shots-binding");
+        let demo_mode = !configured && capture.is_some() && !binding_capture;
+        let needs_binding = !configured && !demo_mode;
+
+        let (worker_tx, worker_rx) = if configured {
+            let handle = spawn_worker(data_dir.clone());
+            (Some(handle.tx), Some(handle.rx))
+        } else {
+            (None, None)
+        };
+
         let mut app = Self {
             theme,
             icons: IconCache::new(),
             gate: GateScreen::Gallery,
-            samples,
             preview: None,
+            lightbox_items: Vec::new(),
             lightbox_index: 0,
             gallery_scroll: 0.0,
             search_query: String::new(),
@@ -184,27 +329,577 @@ impl PrototypeApp {
             rss_bytes: 0,
             last_rss_poll: -10.0,
             fonts_loaded,
+            app_paths,
+            data_dir,
+            binding,
+            root_dir,
+            output_dir,
+            needs_binding,
+            binding_error: None,
+            demo_mode,
+            scanning: false,
+            worker_tx,
+            worker_rx,
+            all_items: Vec::new(),
+            page_result: PageResult {
+                page: 1,
+                page_size: PAGE_SIZE,
+                ..PageResult::default()
+            },
+            page: 1,
+            sort_index: 0,
+            favorites_only: false,
+            date_preset: String::new(),
+            model_filter: String::new(),
+            lora_filter: String::new(),
+            favorites: Vec::new(),
+            image_tags: Default::default(),
+            tags: Vec::new(),
+            notes: Default::default(),
+            custom_roots: Vec::new(),
+            model_options: Vec::new(),
+            lora_options: Vec::new(),
+            thumbs: HashMap::new(),
+            thumb_requests: HashSet::new(),
+            thumb_failed: HashSet::new(),
+            metadata_details: HashMap::new(),
+            metadata_requests: HashSet::new(),
+            preview_request: None,
+            preview_failed: HashSet::new(),
+            prompt_rows: demo_prompt_rows(),
+            prompt_real: false,
+            prompt_category: None,
+            prompt_page: 0,
+            prompt_filter_key: String::new(),
+            prompt_filtered: Vec::new(),
+            last_error: None,
+            last_search_applied: String::new(),
             capture,
             capture_tx,
             capture_rx,
             diag,
             diag_frames: 0,
         };
+
+        if demo_mode {
+            app.prepare_demo(ctx);
+        } else if configured {
+            app.load_prompt_library();
+            app.start_scan();
+        }
+        if diag {
+            eprintln!(
+                "[diag] data_dir={} app_dir={} configured={} demo={} rss={:.1} MB",
+                app.data_dir.display(),
+                app.app_paths.app_dir.display(),
+                configured,
+                demo_mode,
+                rss_mb()
+            );
+        }
         app.poll_memory(ctx);
         app
     }
 
-    /// `--shots <dir>` mode: renders each gate screen once, saves PNG screenshots and exits.
-    /// Used as the Phase 0 visual regression harness.
-    fn advance_capture(&mut self, ctx: &Context) {
-        let Some(receiver) = &self.capture_rx else {
+    fn prepare_demo(&mut self, ctx: &Context) {
+        let demo = build_demo();
+        for (rel_path, image) in demo.thumbs {
+            let handle = ctx.load_texture(
+                format!("thumb:{rel_path}"),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.thumbs.insert(rel_path, handle);
+        }
+        self.all_items = demo.items;
+        self.metadata_details = demo.details;
+        let (models, loras) = collect_filter_options(&self.all_items);
+        self.model_options = models;
+        self.lora_options = loras;
+        self.prompt_rows = demo_prompt_rows();
+        self.prompt_real = false;
+        self.refresh_page(ctx);
+    }
+
+    fn load_prompt_library(&self) {
+        if let Some(tx) = &self.worker_tx {
+            let _ = tx.send(WorkerRequest::LoadPromptLibrary);
+        }
+    }
+
+    fn start_scan(&mut self) {
+        let (Some(root), Some(output)) = (self.root_dir.clone(), self.output_dir.clone()) else {
             return;
         };
-        let received = receiver.try_recv().ok();
+        let Some(tx) = &self.worker_tx else {
+            return;
+        };
+        self.scanning = true;
+        self.thumb_requests.clear();
+        self.thumb_failed.clear();
+        self.metadata_requests.clear();
+        self.preview_request = None;
+        let app_dir = Some(self.app_paths.app_dir.clone());
+        let _ = tx.send(WorkerRequest::Scan {
+            root_dir: root,
+            output_dir: output,
+            app_dir,
+        });
+    }
+
+    pub fn build_query(&self, page: u32, page_size: u32) -> PageQuery {
+        let (sort_by, sort_order, _) = SORT_MODES[self.sort_index.min(SORT_MODES.len() - 1)];
+        PageQuery {
+            sort_by: sort_by.to_owned(),
+            sort_order: sort_order.to_owned(),
+            page,
+            page_size,
+            scope_rel_path: String::new(),
+            favorites_only: self.favorites_only,
+            favorite_group_id: String::new(),
+            search_query: self.search_query.clone(),
+            active_tag_id: String::new(),
+            active_model_filter: self.model_filter.clone(),
+            active_lora_filter: self.lora_filter.clone(),
+            active_date_preset: self.date_preset.clone(),
+            active_date_start: String::new(),
+            active_date_end: String::new(),
+        }
+    }
+
+    pub fn filtered_images(&self) -> Vec<GalleryImage> {
+        let query = self.build_query(1, 500);
+        let context = PageFilterContext {
+            favorites: &self.favorites,
+            image_tags: &self.image_tags,
+            tags: &self.tags,
+            notes: &self.notes,
+        };
+        let mut list: Vec<GalleryImage> = self
+            .all_items
+            .iter()
+            .filter(|image| matches_query(image, &query, &context))
+            .cloned()
+            .collect();
+        sort_images(&mut list, &query.sort_by, &query.sort_order);
+        list
+    }
+
+    pub fn refresh_page(&mut self, ctx: &Context) {
+        let query = self.build_query(self.page, PAGE_SIZE);
+        let result = {
+            let context = PageFilterContext {
+                favorites: &self.favorites,
+                image_tags: &self.image_tags,
+                tags: &self.tags,
+                notes: &self.notes,
+            };
+            paginate(&self.all_items, &query, &context)
+        };
+        let page_changed = result.page != self.page;
+        self.page = result.page;
+        self.page_result = result;
+        if page_changed {
+            self.gallery_scroll = 0.0;
+        }
+
+        let needed = self.needed_rels();
+        self.thumbs.retain(|rel, _| needed.contains(rel));
+        self.thumb_requests.retain(|rel| needed.contains(rel));
+        self.metadata_details
+            .retain(|rel, _| rel.starts_with(DEMO_PREFIX) || needed.contains(rel));
+
+        let page_items = self.page_result.items.clone();
+        for item in &page_items {
+            self.request_thumb(ctx, &item.rel_path);
+            if !item.metadata_scanned {
+                self.request_metadata(item);
+            }
+        }
+    }
+
+    pub fn needed_rels(&self) -> HashSet<String> {
+        let mut needed: HashSet<String> = self
+            .page_result
+            .items
+            .iter()
+            .map(|item| item.rel_path.clone())
+            .collect();
+        if self.gate == GateScreen::Lightbox && !self.lightbox_items.is_empty() {
+            let start = self.lightbox_index.saturating_sub(4);
+            let end = (start + 9).min(self.lightbox_items.len());
+            for item in &self.lightbox_items[start..end] {
+                needed.insert(item.rel_path.clone());
+            }
+            if let Some(current) = self.lightbox_items.get(self.lightbox_index) {
+                needed.insert(current.rel_path.clone());
+            }
+        }
+        needed
+    }
+
+    pub fn needed_rel(&self, rel_path: &str) -> bool {
+        if self
+            .page_result
+            .items
+            .iter()
+            .any(|item| item.rel_path == rel_path)
+        {
+            return true;
+        }
+        if self.gate == GateScreen::Lightbox && !self.lightbox_items.is_empty() {
+            let start = self.lightbox_index.saturating_sub(4);
+            let end = (start + 9).min(self.lightbox_items.len());
+            if self.lightbox_items[start..end]
+                .iter()
+                .any(|item| item.rel_path == rel_path)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn request_thumb(&mut self, ctx: &Context, rel_path: &str) {
+        if self.thumbs.contains_key(rel_path)
+            || self.thumb_requests.contains(rel_path)
+            || self.thumb_failed.contains(rel_path)
+        {
+            return;
+        }
+        if rel_path.starts_with(DEMO_PREFIX) {
+            let seed = seed_from_key(rel_path);
+            let handle = ctx.load_texture(
+                format!("thumb:{rel_path}"),
+                make_image(300, 400, seed),
+                egui::TextureOptions::LINEAR,
+            );
+            self.thumbs.insert(rel_path.to_owned(), handle);
+            return;
+        }
+        let (Some(root), Some(tx)) = (&self.root_dir, &self.worker_tx) else {
+            return;
+        };
+        let _ = tx.send(WorkerRequest::LoadThumb {
+            root_dir: root.clone(),
+            rel_path: rel_path.to_owned(),
+        });
+        self.thumb_requests.insert(rel_path.to_owned());
+    }
+
+    pub fn request_metadata(&mut self, item: &GalleryImage) {
+        if self.metadata_requests.contains(&item.rel_path) || item.rel_path.starts_with(DEMO_PREFIX)
+        {
+            return;
+        }
+        let (Some(root), Some(tx)) = (&self.root_dir, &self.worker_tx) else {
+            return;
+        };
+        let _ = tx.send(WorkerRequest::ExtractMetadata {
+            root_dir: root.clone(),
+            rel_path: item.rel_path.clone(),
+            name: item.name.clone(),
+            mod_time: item.mod_time.clone(),
+            size: item.size,
+        });
+        self.metadata_requests.insert(item.rel_path.clone());
+    }
+
+    pub fn ensure_details(&mut self, rel_path: &str) {
+        if self.metadata_details.contains_key(rel_path)
+            || self.metadata_requests.contains(rel_path)
+            || rel_path.starts_with(DEMO_PREFIX)
+        {
+            return;
+        }
+        let Some(item) = self
+            .all_items
+            .iter()
+            .find(|item| item.rel_path == rel_path)
+            .cloned()
+        else {
+            return;
+        };
+        self.request_metadata(&item);
+    }
+
+    pub fn is_favorite(&self, rel_path: &str) -> bool {
+        comfy_core::gallery::has_favorite_path(&self.favorites, rel_path, "")
+    }
+
+    pub fn toggle_favorite(&mut self, rel_path: &str) {
+        let mut groups = if self.favorites.is_empty() {
+            vec![comfy_core::library::default_favorite_group()]
+        } else {
+            self.favorites.clone()
+        };
+        let index = groups
+            .iter()
+            .position(|group| group.id == comfy_core::types::DEFAULT_FAVORITE_GROUP_ID)
+            .unwrap_or(0);
+        if groups.is_empty() {
+            groups.push(comfy_core::library::default_favorite_group());
+        }
+        let group = &mut groups[index];
+        if let Some(pos) = group.paths.iter().position(|path| path == rel_path) {
+            group.paths.remove(pos);
+        } else {
+            group.paths.push(rel_path.to_owned());
+        }
+        let _ = save_favorite_groups(&self.data_dir, groups);
+        self.favorites = load_favorite_groups(&self.data_dir);
+        self.last_error = None;
+    }
+
+    fn handle_pick_output(&mut self, ctx: &Context) {
+        let Some(path) = comfy_platform::pick_folder("选择 ComfyUI output 目录") else {
+            return;
+        };
+        match save_output_directory(&self.data_dir, &path.to_string_lossy()) {
+            Ok(binding) => {
+                self.binding = binding;
+                self.root_dir = Some(PathBuf::from(&self.binding.root_dir));
+                self.output_dir = Some(PathBuf::from(&self.binding.output_dir));
+                self.needs_binding = false;
+                self.binding_error = None;
+                if self.worker_tx.is_none() {
+                    let handle = spawn_worker(self.data_dir.clone());
+                    self.worker_tx = Some(handle.tx);
+                    self.worker_rx = Some(handle.rx);
+                    self.load_prompt_library();
+                }
+                self.start_scan();
+                if self.diag {
+                    eprintln!("[diag] bound output={}", self.binding.output_dir);
+                }
+                ctx.request_repaint();
+            }
+            Err(error) => {
+                self.binding_error = Some(format!("无法绑定该目录：{error}"));
+            }
+        }
+    }
+
+    fn handle_worker_event(&mut self, ctx: &Context, event: WorkerEvent) {
+        match event {
+            WorkerEvent::Scanned {
+                images,
+                custom_roots,
+            } => {
+                self.scanning = false;
+                self.custom_roots = custom_roots;
+                self.all_items = images;
+                self.favorites = load_favorite_groups(&self.data_dir);
+                self.tags = load_tags(&self.data_dir);
+                self.image_tags = load_image_tags(&self.data_dir);
+                self.notes = load_image_notes(&self.data_dir);
+                let (models, loras) = collect_filter_options(&self.all_items);
+                self.model_options = models;
+                self.lora_options = loras;
+                if !self.model_filter.is_empty() && !self.model_options.contains(&self.model_filter)
+                {
+                    self.model_filter.clear();
+                }
+                if !self.lora_filter.is_empty() && !self.lora_options.contains(&self.lora_filter) {
+                    self.lora_filter.clear();
+                }
+                if self.diag {
+                    eprintln!(
+                        "[diag] scanned {} images (models={} loras={}) rss={:.1} MB",
+                        self.all_items.len(),
+                        self.model_options.len(),
+                        self.lora_options.len(),
+                        rss_mb()
+                    );
+                }
+                self.refresh_page(ctx);
+                ctx.request_repaint();
+            }
+            WorkerEvent::ThumbReady {
+                rel_path,
+                width,
+                height,
+                rgba,
+            } => {
+                self.thumb_requests.remove(&rel_path);
+                if !self.needed_rel(&rel_path) {
+                    return;
+                }
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [width as usize, height as usize],
+                    &rgba,
+                );
+                let handle = ctx.load_texture(
+                    format!("thumb:{rel_path}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.thumbs.insert(rel_path, handle);
+                ctx.request_repaint();
+            }
+            WorkerEvent::ThumbFailed { rel_path, error } => {
+                self.thumb_requests.remove(&rel_path);
+                self.thumb_failed.insert(rel_path.clone());
+                if self.diag {
+                    eprintln!("[diag] thumb failed {rel_path}: {error}");
+                }
+            }
+            WorkerEvent::PreviewReady {
+                rel_path,
+                width,
+                height,
+                rgba,
+            } => {
+                if self.preview_request.as_deref() == Some(rel_path.as_str()) {
+                    self.preview_request = None;
+                }
+                let is_current = self.current_lightbox_rel().as_deref() == Some(rel_path.as_str());
+                if !is_current {
+                    return;
+                }
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [width as usize, height as usize],
+                    &rgba,
+                );
+                let handle = ctx.load_texture(
+                    format!("preview:{rel_path}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.preview = Some(PreviewTexture { rel_path, handle });
+                ctx.request_repaint();
+            }
+            WorkerEvent::PreviewFailed { rel_path, error } => {
+                if self.preview_request.as_deref() == Some(rel_path.as_str()) {
+                    self.preview_request = None;
+                }
+                self.preview_failed.insert(rel_path.clone());
+                if self.diag {
+                    eprintln!("[diag] preview failed {rel_path}: {error}");
+                }
+            }
+            WorkerEvent::MetadataReady { entry, metadata } => {
+                let rel_path = entry.rel_path.clone();
+                self.metadata_requests.remove(&rel_path);
+                if let Some(item) = self
+                    .all_items
+                    .iter_mut()
+                    .find(|item| item.rel_path == rel_path)
+                {
+                    item.width = entry.width;
+                    item.height = entry.height;
+                    item.prompt = entry.positive.clone();
+                    item.negative = entry.negative.clone();
+                    item.model = entry.model.clone();
+                    item.sampler = entry.sampler.clone();
+                    item.loras = entry.loras.clone();
+                    item.search_text = entry.search_text.clone();
+                    item.has_metadata = entry.has_metadata;
+                    item.has_workflow = entry.has_workflow;
+                    item.metadata_scanned = entry.metadata_scanned;
+                }
+                if !entry.model.trim().is_empty() && !self.model_options.contains(&entry.model) {
+                    self.model_options.push(entry.model.clone());
+                    self.model_options.sort();
+                }
+                for lora in &entry.loras {
+                    if !self.lora_options.contains(lora) {
+                        self.lora_options.push(lora.clone());
+                    }
+                }
+                if !entry.loras.is_empty() {
+                    self.lora_options.sort();
+                }
+                self.metadata_details.insert(rel_path, *metadata);
+                self.refresh_page(ctx);
+                ctx.request_repaint();
+            }
+            WorkerEvent::PromptLibraryReady { entries } => {
+                self.apply_prompt_library(entries);
+                ctx.request_repaint();
+            }
+            WorkerEvent::Error(message) => {
+                if self.diag {
+                    eprintln!("[diag] worker error: {message}");
+                }
+                self.last_error = Some(message);
+            }
+        }
+    }
+
+    fn apply_prompt_library(&mut self, entries: Vec<PromptLibraryEntry>) {
+        if entries.is_empty() {
+            return;
+        }
+        self.prompt_rows = entries
+            .into_iter()
+            .map(|entry| {
+                let en = if !entry.text_en.is_empty() {
+                    entry.text_en.clone()
+                } else {
+                    entry.text_zh.clone()
+                };
+                let zh = if entry.text_zh != en {
+                    entry.text_zh.clone()
+                } else {
+                    String::new()
+                };
+                let category = if entry.category.trim().is_empty() {
+                    "未分类".to_owned()
+                } else {
+                    entry.category.trim().to_owned()
+                };
+                PromptRow { en, zh, category }
+            })
+            .collect();
+        self.prompt_real = true;
+        self.prompt_category = None;
+        self.prompt_page = 0;
+        self.prompt_selected = 0;
+        self.prompt_filter_key.clear();
+    }
+
+    fn poll_worker(&mut self, ctx: &Context) {
+        let mut events: Vec<WorkerEvent> = Vec::new();
+        if let Some(rx) = &self.worker_rx {
+            while let Ok(event) = rx.try_recv() {
+                events.push(event);
+            }
+        }
+        for event in events {
+            self.handle_worker_event(ctx, event);
+        }
+    }
+
+    pub fn current_lightbox_rel(&self) -> Option<String> {
+        self.lightbox_items
+            .get(self.lightbox_index)
+            .map(|item| item.rel_path.clone())
+    }
+
+    pub fn open_lightbox(&mut self, ctx: &Context, rel_path: &str) {
+        let list = self.filtered_images();
+        if list.is_empty() {
+            return;
+        }
+        let index = list
+            .iter()
+            .position(|item| item.rel_path == rel_path)
+            .unwrap_or(0);
+        self.lightbox_items = list;
+        self.lightbox_index = index;
+        self.preview = None;
+        self.preview_request = None;
+        self.gate = GateScreen::Lightbox;
+        ctx.request_repaint();
+    }
+
+    /// `--shots <dir>` mode: renders each gate screen once, saves PNG screenshots and exits.
+    fn advance_capture(&mut self, ctx: &Context) {
+        let received = self.capture_rx.as_ref().and_then(|rx| rx.try_recv().ok());
         let Some(config) = &mut self.capture else {
             return;
         };
-
         if let Some(image) = received {
             if let Some(step) = config.current() {
                 let path = config.dir.join(step.file);
@@ -236,23 +931,41 @@ impl PrototypeApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         };
-
-        if config.frames == 0 {
-            self.gate = step.screen;
-            let next_theme = match step.theme {
-                CaptureTheme::Dark => Theme::dark(),
-                CaptureTheme::Light => Theme::light(),
-            };
-            self.theme = next_theme;
-            self.theme.apply(ctx);
+        let screen = step.screen;
+        let theme_kind = step.theme;
+        let start_phase = config.frames == 0;
+        if !start_phase {
+            return;
         }
+        self.gate = screen;
+        if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {
+            let first = self.first_rel_path();
+            self.open_lightbox(ctx, &first);
+        }
+        self.theme = match theme_kind {
+            CaptureTheme::Dark => Theme::dark(),
+            CaptureTheme::Light => Theme::light(),
+        };
+        self.theme.apply(ctx);
+    }
+
+    fn first_rel_path(&self) -> String {
+        self.filtered_images()
+            .first()
+            .map(|item| item.rel_path.clone())
+            .unwrap_or_default()
     }
 
     fn finish_capture_frame(&mut self, ctx: &Context) {
+        let pending = self.pending_work();
         let Some(config) = &mut self.capture else {
             return;
         };
         if config.current().is_none() {
+            return;
+        }
+        if pending {
+            ctx.request_repaint_after(Duration::from_millis(60));
             return;
         }
         config.frames += 1;
@@ -282,10 +995,10 @@ impl PrototypeApp {
 
     fn texture_bytes(&self) -> usize {
         let thumb_bytes: usize = self
-            .samples
-            .iter()
-            .map(|sample| {
-                let [w, h] = sample.thumb.resolution();
+            .thumbs
+            .values()
+            .map(|handle| {
+                let [w, h] = handle.resolution();
                 w * h * 4
             })
             .sum();
@@ -300,6 +1013,13 @@ impl PrototypeApp {
         thumb_bytes + preview_bytes
     }
 
+    fn pending_work(&self) -> bool {
+        self.scanning
+            || !self.thumb_requests.is_empty()
+            || !self.metadata_requests.is_empty()
+            || self.preview_request.is_some()
+    }
+
     fn draw_gate_bar(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect) {
         let painter = ui.painter().with_clip_rect(rect);
         let bar_bg = Color32::from_rgb(15, 15, 18);
@@ -310,9 +1030,14 @@ impl PrototypeApp {
         );
 
         // left badge
+        let badge_text = if self.demo_mode {
+            "Phase 1 · 演示数据"
+        } else {
+            "Phase 1 · 本地图库"
+        };
         let badge_rect = Rect::from_min_size(
             egui::pos2(rect.left() + 16.0, rect.center().y - 12.0),
-            Vec2::new(206.0, 24.0),
+            Vec2::new(176.0, 24.0),
         );
         widgets::fill_rounded(&painter, badge_rect, 12.0, Color32::from_rgb(32, 32, 38));
         widgets::stroke_rounded(
@@ -325,7 +1050,7 @@ impl PrototypeApp {
         painter.text(
             badge_rect.center(),
             Align2::CENTER_CENTER,
-            "Phase 0 · 视觉 Gate 原型",
+            badge_text,
             fonts::bold(11.0),
             Color32::from_rgb(226, 226, 232),
         );
@@ -435,12 +1160,107 @@ impl PrototypeApp {
         }
 
         // subtle hint between badge and tabs
+        let hint = if self.demo_mode {
+            "演示数据（未绑定目录）".to_owned()
+        } else if self.binding.configured {
+            format!("数据目录：{}", self.data_dir.display())
+        } else {
+            "未绑定目录 · 选择 ComfyUI output 文件夹开始".to_owned()
+        };
         painter.text(
             egui::pos2(badge_rect.right() + 14.0, rect.center().y),
             Align2::LEFT_CENTER,
-            "占位图为程序生成 · 切换「浅色 / 深色」检查令牌",
+            hint,
             fonts::regular(10.5),
             Color32::from_rgb(110, 110, 120),
+        );
+    }
+
+    fn draw_binding(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
+        let theme = self.theme.clone();
+        let painter = ui.painter().with_clip_rect(area);
+        painter.rect_filled(area, 0.0, theme.background());
+
+        let card_w = 560.0;
+        let card_h = 320.0;
+        let card = Rect::from_center_size(area.center(), Vec2::new(card_w, card_h));
+        widgets::soft_shadow(&painter, card, 16.0, 0.45);
+        widgets::fill_rounded(&painter, card, 20.0, theme.card());
+        widgets::stroke_rounded(&painter, card, 20.0, theme.border(), 1.0);
+
+        let logo = Rect::from_min_size(
+            egui::pos2(card.center().x - 24.0, card.top() + 34.0),
+            Vec2::splat(48.0),
+        );
+        widgets::fill_rounded(&painter, logo, 14.0, theme.primary());
+        self.paint_icon(
+            ctx,
+            &painter,
+            "FolderOpen",
+            Rect::from_center_size(logo.center(), Vec2::splat(24.0)),
+            theme.primary_fg(),
+        );
+
+        painter.text(
+            egui::pos2(card.center().x, card.top() + 108.0),
+            Align2::CENTER_CENTER,
+            "选择 ComfyUI 的 output 文件夹",
+            fonts::bold(20.0),
+            theme.fg(),
+        );
+        painter.text(
+            egui::pos2(card.center().x, card.top() + 140.0),
+            Align2::CENTER_CENTER,
+            "管理器会把它的上一级目录作为根目录，并读取 settings / favorites / 提示词库等本地数据。",
+            fonts::regular(12.0),
+            theme.muted_fg(),
+        );
+
+        let button_rect = Rect::from_center_size(
+            egui::pos2(card.center().x, card.top() + 196.0),
+            Vec2::new(220.0, 40.0),
+        );
+        let response = ui.interact(button_rect, Id::unique("binding-pick"), Sense::click());
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        widgets::fill_rounded(
+            &painter,
+            button_rect,
+            12.0,
+            if response.hovered() {
+                theme.primary().gamma_multiply(0.9)
+            } else {
+                theme.primary()
+            },
+        );
+        painter.text(
+            button_rect.center(),
+            Align2::CENTER_CENTER,
+            "选择 output 文件夹",
+            fonts::bold(13.0),
+            theme.primary_fg(),
+        );
+        if response.clicked() {
+            self.handle_pick_output(ctx);
+        }
+
+        if let Some(error) = &self.binding_error {
+            painter.text(
+                egui::pos2(card.center().x, card.top() + 236.0),
+                Align2::CENTER_CENTER,
+                error,
+                fonts::regular(11.5),
+                Color32::from_rgb(248, 113, 113),
+            );
+        }
+
+        painter.text(
+            egui::pos2(card.center().x, card.bottom() - 28.0),
+            Align2::CENTER_CENTER,
+            format!("数据目录：{}", self.data_dir.display()),
+            fonts::mono(10.5),
+            theme.muted_fg(),
         );
     }
 }
@@ -449,8 +1269,11 @@ impl eframe::App for PrototypeApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_memory(&ctx);
+        self.poll_worker(&ctx);
         if self.capture.is_some() {
             self.advance_capture(&ctx);
+        } else if self.pending_work() {
+            ctx.request_repaint_after(Duration::from_millis(120));
         } else {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
@@ -464,10 +1287,14 @@ impl eframe::App for PrototypeApp {
         self.draw_gate_bar(&ctx, ui, bar_rect);
 
         let content = Rect::from_min_max(egui::pos2(full.left(), bar_rect.bottom()), full.max);
-        match self.gate {
-            GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
-            GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
-            GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
+        if self.needs_binding {
+            self.draw_binding(&ctx, ui, content);
+        } else {
+            match self.gate {
+                GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
+                GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
+                GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
+            }
         }
         self.finish_capture_frame(&ctx);
         if self.diag && self.diag_frames < 900 {
@@ -475,13 +1302,14 @@ impl eframe::App for PrototypeApp {
             if self.diag_frames.is_multiple_of(30) {
                 let time = ctx.input(|input| input.time);
                 eprintln!(
-                    "[diag] frame {} t={:.1}s rss={:.1} MB icons={} icon_bytes={:.1} MB tex={:.1} MB",
+                    "[diag] frame {} t={:.1}s rss={:.1} MB icons={} icon_bytes={:.1} MB tex={:.1} MB items={}",
                     self.diag_frames,
                     time,
                     rss_mb(),
                     self.icons.len(),
                     self.icons.bytes() as f64 / 1_048_576.0,
-                    self.texture_bytes() as f64 / 1_048_576.0
+                    self.texture_bytes() as f64 / 1_048_576.0,
+                    self.all_items.len()
                 );
             }
         }
@@ -498,7 +1326,7 @@ fn main() -> eframe::Result {
         .unwrap_or([1440.0, 900.0]);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("ComfyUI Manager — Rust 原型 (Phase 0 Gate)")
+            .with_title("ComfyUI Manager — Rust 原生版 (Phase 1)")
             .with_inner_size(window_size)
             .with_min_inner_size([900.0, 600.0]),
         // We load Microsoft YaHei explicitly in comfy-ui::fonts; enumerating every system font

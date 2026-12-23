@@ -6,6 +6,34 @@ use comfy_ui::widgets;
 
 use crate::{GateScreen, PrototypeApp};
 
+/// Center-crop UV rect so a texture fills `target_size` without stretching (object-fit: cover).
+pub fn cover_uv(tex_size: Vec2, target_size: Vec2) -> Rect {
+    let tex_aspect = (tex_size.x / tex_size.y.max(1.0)).max(0.01);
+    let target_aspect = (target_size.x / target_size.y.max(1.0)).max(0.01);
+    if tex_aspect > target_aspect {
+        let width = (target_aspect / tex_aspect).clamp(0.01, 1.0);
+        let x0 = (1.0 - width) / 2.0;
+        Rect::from_min_max(egui::pos2(x0, 0.0), egui::pos2(x0 + width, 1.0))
+    } else {
+        let height = (tex_aspect / target_aspect).clamp(0.01, 1.0);
+        let y0 = (1.0 - height) / 2.0;
+        Rect::from_min_max(egui::pos2(0.0, y0), egui::pos2(1.0, y0 + height))
+    }
+}
+
+fn parse_tag_color(value: &str) -> Color32 {
+    let hex = value.trim().trim_start_matches('#');
+    let parse = |text: &str| u8::from_str_radix(text, 16).ok();
+    if hex.len() == 6 {
+        if let (Some(r), Some(g), Some(b)) =
+            (parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]))
+        {
+            return Color32::from_rgb(r, g, b);
+        }
+    }
+    Color32::from_rgb(113, 113, 122)
+}
+
 struct SidebarItem {
     icon: &'static str,
     label: &'static str,
@@ -310,29 +338,56 @@ impl PrototypeApp {
             theme.muted_fg(),
         );
         y += 20.0;
-        let tags: [(&str, Color32, &str); 4] = [
-            ("精选", Color32::from_rgb(245, 158, 11), "24"),
-            ("场景", Color32::from_rgb(59, 130, 246), "18"),
-            ("人物", Color32::from_rgb(236, 72, 153), "31"),
-            ("未分类", Color32::from_rgb(113, 113, 122), "6"),
-        ];
-        for (name, dot, count) in tags {
+        let tag_rows: Vec<(String, Color32, usize)> = self
+            .tags
+            .iter()
+            .map(|tag| {
+                let count = self
+                    .image_tags
+                    .values()
+                    .filter(|ids| ids.iter().any(|id| id == &tag.id))
+                    .count();
+                (tag.name.clone(), parse_tag_color(&tag.color), count)
+            })
+            .collect();
+        let tag_limit_y = rect.bottom() - 52.0;
+        if tag_rows.is_empty() {
+            painter.text(
+                egui::pos2(rect.left() + 18.0, y + 4.0),
+                Align2::LEFT_CENTER,
+                "暂无标签",
+                fonts::regular(11.5),
+                theme.muted_fg(),
+            );
+        }
+        for (name, dot, count) in tag_rows {
+            if y + 30.0 > tag_limit_y {
+                break;
+            }
             let row = Rect::from_min_size(
                 egui::pos2(rect.min.x + 10.0, y),
                 Vec2::new(rect.width() - 20.0, 30.0),
             );
             painter.circle_filled(egui::pos2(row.left() + 14.0, row.center().y), 4.0, dot);
-            painter.text(
-                egui::pos2(row.left() + 26.0, row.center().y),
-                Align2::LEFT_CENTER,
-                name,
+            let name_galley = widgets::single_line(
+                &painter,
+                &name,
                 fonts::regular(12.5),
+                theme.fg(),
+                row.width() - 62.0,
+            );
+            painter.galley(
+                egui::pos2(
+                    row.left() + 26.0,
+                    row.center().y - name_galley.size().y / 2.0,
+                ),
+                name_galley,
                 theme.fg(),
             );
             painter.text(
                 egui::pos2(row.right() - 10.0, row.center().y),
                 Align2::RIGHT_CENTER,
-                count,
+                count.to_string(),
                 fonts::mono(11.0),
                 theme.muted_fg(),
             );

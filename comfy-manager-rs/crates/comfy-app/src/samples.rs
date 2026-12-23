@@ -1,22 +1,12 @@
-use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
+use std::collections::HashMap;
+use std::path::PathBuf;
 
-pub const SAMPLE_COUNT: usize = 12;
+use egui::{Color32, ColorImage};
 
-pub struct Sample {
-    pub file_name: &'static str,
-    pub rel_path: &'static str,
-    pub model: &'static str,
-    pub lora: &'static str,
-    pub sampler: &'static str,
-    pub scheduler: &'static str,
-    pub seed: String,
-    pub steps: &'static str,
-    pub cfg: &'static str,
-    pub prompt: &'static str,
-    pub negative: &'static str,
-    pub accent: Color32,
-    pub thumb: TextureHandle,
-}
+use comfy_core::gallery::GalleryImage;
+use comfy_core::types::ImageMetadata;
+
+pub const DEMO_PREFIX: &str = "demo/";
 
 const MODELS: [&str; 6] = [
     "illustriousXL_v30",
@@ -62,10 +52,22 @@ const FILES: [&str; 12] = [
     "ComfyUI_00032_2026-12-18.png",
     "ComfyUI_00031_2026-12-18.png",
 ];
+const DAYS: [&str; 12] = [
+    "23", "23", "22", "22", "21", "21", "20", "20", "19", "19", "18", "18",
+];
 
 pub fn accent_for(seed: u32) -> Color32 {
     let hue = ((seed as f32 * 67.0) % 360.0) / 360.0;
     egui::ecolor::Hsva::new(hue, 0.72, 0.92, 1.0).into()
+}
+
+pub fn seed_from_key(key: &str) -> u32 {
+    let mut hash: u32 = 2_166_136_261;
+    for byte in key.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    hash
 }
 
 fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -74,7 +76,7 @@ fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
 }
 
-/// Procedurally generated abstract "AI output" preview so the prototype does not depend on
+/// Procedurally generated abstract "AI output" preview so the demo mode does not depend on
 /// the user's real output directory.
 pub fn make_image(width: usize, height: usize, seed: u32) -> ColorImage {
     let hue = ((seed as f32 * 67.0) % 360.0) / 360.0;
@@ -108,7 +110,6 @@ pub fn make_image(width: usize, height: usize, seed: u32) -> ColorImage {
             let u = x as f32 / width as f32;
             let mut color = lerp(bg_top, bg_bottom, v);
 
-            // soft horizontal band like a horizon glow
             let band = (1.0 - (v - horizon).abs() * 9.0).max(0.0);
             color = lerp(color, warm, band * 0.28);
 
@@ -120,7 +121,6 @@ pub fn make_image(width: usize, height: usize, seed: u32) -> ColorImage {
                 color = lerp(color, *blob_color, falloff * 0.72);
             }
 
-            // vignette
             let cx = (u - 0.5) * 1.35;
             let cy = (v - 0.5) * 1.35;
             let vignette = (1.0 - (cx * cx + cy * cy) * 0.55).clamp(0.35, 1.0);
@@ -135,31 +135,77 @@ pub fn make_image(width: usize, height: usize, seed: u32) -> ColorImage {
     ColorImage::new([width, height], pixels)
 }
 
-pub fn build_samples(ctx: &Context) -> Vec<Sample> {
-    (0..SAMPLE_COUNT)
-        .map(|index| {
-            let seed = index as u32 + 1;
-            let thumb_image = make_image(300, 400, seed);
-            let thumb = ctx.load_texture(
-                format!("sample-thumb-{seed}"),
-                thumb_image,
-                TextureOptions::LINEAR,
-            );
-            Sample {
-                file_name: FILES[index],
-                rel_path: FILES[index],
-                model: MODELS[index % MODELS.len()],
-                lora: LORAS[(index * 5 + 1) % LORAS.len()],
-                sampler: SAMPLERS[index % SAMPLERS.len()],
-                scheduler: SCHEDULERS[index % SCHEDULERS.len()],
-                seed: format!("{}", 100_000_000 + index * 137_911 % 899_999_999),
-                steps: ["28", "30", "24", "32"][index % 4],
-                cfg: ["5.5", "7.0", "4.5", "6.0"][index % 4],
-                prompt: PROMPTS[index % PROMPTS.len()],
-                negative: NEGATIVES[index % NEGATIVES.len()],
-                accent: accent_for(seed),
-                thumb,
-            }
-        })
-        .collect()
+pub struct DemoData {
+    pub items: Vec<GalleryImage>,
+    pub thumbs: Vec<(String, ColorImage)>,
+    pub details: HashMap<String, ImageMetadata>,
+}
+
+/// Builds 12 demo entries that use the exact same view-model as real scanned images.
+pub fn build_demo() -> DemoData {
+    let mut items = Vec::with_capacity(FILES.len());
+    let mut thumbs = Vec::with_capacity(FILES.len());
+    let mut details = HashMap::new();
+    for (index, file_name) in FILES.iter().enumerate() {
+        let seed = index as u32 + 1;
+        let rel_path = format!("{DEMO_PREFIX}{file_name}");
+        let model = MODELS[index % MODELS.len()].to_owned();
+        let lora = LORAS[(index * 5 + 1) % LORAS.len()].to_owned();
+        let sampler = SAMPLERS[index % SAMPLERS.len()].to_owned();
+        let scheduler = SCHEDULERS[index % SCHEDULERS.len()].to_owned();
+        let positive = PROMPTS[index % PROMPTS.len()].to_owned();
+        let negative = NEGATIVES[index % NEGATIVES.len()].to_owned();
+        let seed_text = format!("{}", 100_000_000 + index * 137_911 % 899_999_999);
+        let steps = ["28", "30", "24", "32"][index % 4].to_owned();
+        let cfg = ["5.5", "7.0", "4.5", "6.0"][index % 4].to_owned();
+        let size = 2_410_000 + index as i64 * 73_219;
+        let mod_time = format!("2026-12-{}T12:{:02}:00Z", DAYS[index], 41 + index % 20);
+
+        let metadata = ImageMetadata {
+            rel_path: rel_path.clone(),
+            format: "png".to_owned(),
+            width: 960,
+            height: 1280,
+            has_metadata: true,
+            positive: positive.clone(),
+            negative: negative.clone(),
+            model: model.clone(),
+            sampler: sampler.clone(),
+            scheduler: scheduler.clone(),
+            seed: seed_text.clone(),
+            steps: steps.clone(),
+            cfg: cfg.clone(),
+            loras: vec![lora.clone()],
+            node_count: 0,
+            workflow: String::new(),
+            prompt: String::new(),
+            extra_fields: Default::default(),
+        };
+        let item = GalleryImage {
+            name: (*file_name).to_owned(),
+            rel_path: rel_path.clone(),
+            abs_path: PathBuf::new(),
+            mod_time,
+            size,
+            width: 960,
+            height: 1280,
+            prompt: positive,
+            negative,
+            model,
+            sampler,
+            loras: vec![lora],
+            search_text: format!("{file_name} {seed_text}"),
+            has_metadata: true,
+            has_workflow: false,
+            metadata_scanned: true,
+        };
+        items.push(item);
+        details.insert(rel_path.clone(), metadata);
+        thumbs.push((rel_path, make_image(300, 400, seed)));
+    }
+    DemoData {
+        items,
+        thumbs,
+        details,
+    }
 }

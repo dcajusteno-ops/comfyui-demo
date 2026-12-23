@@ -23,6 +23,13 @@ resvg = "0.51"
 memmap2 = "0.9"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 tracing = "0.1"
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2 = "1"
+regex = "1"
+walkdir = "2"
+md-5 = "0.10"
+rfd = "0.15"
 
 [profile.release]
 lto = "thin"

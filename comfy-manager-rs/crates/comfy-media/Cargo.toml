@@ -5,3 +5,6 @@ edition.workspace = true
 
 [dependencies]
 image.workspace = true
+md-5.workspace = true
+anyhow.workspace = true
+comfy-core = { path = "../comfy-core" }

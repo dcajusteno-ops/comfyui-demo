@@ -3,5 +3,8 @@ name = "comfy-platform"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+rfd.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

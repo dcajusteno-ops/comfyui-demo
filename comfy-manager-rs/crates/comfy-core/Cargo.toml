@@ -6,3 +6,9 @@ edition.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+regex.workspace = true
+walkdir.workspace = true
+image.workspace = true
