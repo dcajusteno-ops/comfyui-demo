@@ -29,6 +29,7 @@ flate2 = "1"
 regex = "1"
 walkdir = "2"
 md-5 = "0.10"
+base64 = "0.23"
 rfd = "0.15"
 
 [profile.release]

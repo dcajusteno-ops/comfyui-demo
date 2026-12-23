@@ -266,6 +266,7 @@ impl PrototypeApp {
                 }
             }
             Modal::TagManager { .. } => {}
+            Modal::Launcher { .. } => {}
         }
     }
 
@@ -275,6 +276,10 @@ impl PrototypeApp {
         };
         if matches!(modal, Modal::TagManager { .. }) {
             self.draw_tag_manager_modal(ctx, ui, ui.max_rect(), modal);
+            return;
+        }
+        if matches!(modal, Modal::Launcher { .. }) {
+            self.draw_launcher_modal(ctx, ui, ui.max_rect(), modal);
             return;
         }
         let theme = self.theme.clone();
@@ -291,6 +296,7 @@ impl PrototypeApp {
             Modal::ConfirmDeleteRule { .. } => 206.0,
             Modal::AutoRuleEditor { .. } => 430.0,
             Modal::TagManager { .. } => 620.0,
+            Modal::Launcher { .. } => 620.0,
         };
         let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h));
         let painter = ui.painter().with_clip_rect(full);
@@ -315,6 +321,7 @@ impl PrototypeApp {
                 }
             }
             Modal::TagManager { .. } => "标签管理",
+            Modal::Launcher { .. } => "外部工具启动器",
         };
         painter.text(
             egui::pos2(x, card.top() + 30.0),
@@ -598,6 +605,7 @@ impl PrototypeApp {
                 }
             }
             Modal::TagManager { .. } => {}
+            Modal::Launcher { .. } => {}
         }
 
         let (confirm_label, primary, danger) = match &modal {
@@ -609,6 +617,7 @@ impl PrototypeApp {
             Modal::ConfirmDeleteRule { .. } => ("删除", false, true),
             Modal::AutoRuleEditor { .. } => ("保存", true, false),
             Modal::TagManager { .. } => ("关闭", false, false),
+            Modal::Launcher { .. } => ("关闭", false, false),
         };
         let button_y = card.bottom() - 52.0;
         let cancel_rect =

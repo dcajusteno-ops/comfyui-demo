@@ -4,6 +4,7 @@ mod proto_date;
 mod proto_docs;
 mod proto_gallery;
 mod proto_home;
+mod proto_launcher;
 mod proto_lightbox;
 mod proto_modal;
 mod proto_prompt;
@@ -119,6 +120,19 @@ pub enum Modal {
         tag_scroll: f32,
         error: Option<String>,
     },
+    Launcher {
+        tools: Vec<comfy_core::launcher::LauncherTool>,
+        editing_id: Option<String>,
+        name: String,
+        path: String,
+        args: String,
+        icon: String,
+        show_form: bool,
+        list_scroll: f32,
+        icon_scroll: f32,
+        error: Option<String>,
+        pending_delete: Option<(String, String)>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +186,15 @@ pub enum CaptureAction {
     TagDeleteFlow,
     TagCleanupFlow,
     TagEditOpen,
+    UtilityMenuOpen,
+    LauncherOpen,
+    LauncherAddForm,
+    LauncherEditForm,
+    LauncherDeleteConfirm,
+    LauncherFlowAdd,
+    LauncherFlowEdit,
+    LauncherFlowDelete,
+    LauncherRunError,
 }
 
 pub struct CaptureStep {
@@ -624,6 +647,90 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-utility" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "utility-dark.png",
+                        action: CaptureAction::UtilityMenuOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "utility-light.png",
+                        action: CaptureAction::UtilityMenuOpen,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-launcher" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-dark.png",
+                        action: CaptureAction::LauncherOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "launcher-light.png",
+                        action: CaptureAction::LauncherOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-add-dark.png",
+                        action: CaptureAction::LauncherAddForm,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-edit-dark.png",
+                        action: CaptureAction::LauncherEditForm,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-delete-dark.png",
+                        action: CaptureAction::LauncherDeleteConfirm,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-launcher-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-flow-add.png",
+                        action: CaptureAction::LauncherFlowAdd,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-flow-edit.png",
+                        action: CaptureAction::LauncherFlowEdit,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-flow-delete.png",
+                        action: CaptureAction::LauncherFlowDelete,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "launcher-flow-error.png",
+                        action: CaptureAction::LauncherRunError,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -751,6 +858,8 @@ pub struct PrototypeApp {
     pub active_tag_id: String,
     pub perf: GalleryPerformanceSettings,
     pub always_on_top: bool,
+    pub utility_menu_open: bool,
+    pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
     pub settings_section: SettingsSection,
     pub modal: Option<Modal>,
@@ -961,6 +1070,8 @@ impl PrototypeApp {
             active_tag_id: String::new(),
             perf,
             always_on_top,
+            utility_menu_open: false,
+            launcher_icon_textures: HashMap::new(),
             trash_retention_days,
             settings_section: SettingsSection::Appearance,
             modal: None,
@@ -995,7 +1106,8 @@ impl PrototypeApp {
             );
         }
         if let Ok(screen) = std::env::var("COMFY_START_SCREEN") {
-            app.gate = match screen.trim().to_ascii_lowercase().as_str() {
+            let key = screen.trim().to_ascii_lowercase();
+            app.gate = match key.as_str() {
                 "prompt" => GateScreen::Prompt,
                 "lightbox" => GateScreen::Lightbox,
                 "settings" => GateScreen::Settings,
@@ -1006,6 +1118,9 @@ impl PrototypeApp {
                 "date" | "date-workbench" => GateScreen::DateWorkbench,
                 _ => GateScreen::Gallery,
             };
+            if key == "launcher" {
+                app.open_launcher_modal();
+            }
         }
         if app.always_on_top {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
@@ -1623,6 +1738,7 @@ impl PrototypeApp {
         }
         config.started = true;
         self.modal = None;
+        self.utility_menu_open = false;
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -1900,6 +2016,134 @@ impl PrototypeApp {
                 self.page = 1;
                 self.gallery_scroll = 0.0;
                 self.refresh_page(ctx);
+            }
+            CaptureAction::UtilityMenuOpen => {
+                self.gate = GateScreen::Gallery;
+                self.utility_menu_open = true;
+            }
+            CaptureAction::LauncherOpen => {
+                self.gate = GateScreen::Gallery;
+                self.open_launcher_modal();
+            }
+            CaptureAction::LauncherAddForm => {
+                self.gate = GateScreen::Gallery;
+                self.open_launcher_modal();
+                if let Some(Modal::Launcher { show_form, .. }) = self.modal.as_mut() {
+                    *show_form = true;
+                }
+            }
+            CaptureAction::LauncherEditForm => {
+                self.gate = GateScreen::Gallery;
+                self.open_launcher_modal();
+                let first = comfy_core::launcher::load_launcher_tools(&self.data_dir)
+                    .into_iter()
+                    .next();
+                if let Some(tool) = first {
+                    if let Some(Modal::Launcher {
+                        editing_id,
+                        name,
+                        path,
+                        args,
+                        icon,
+                        show_form,
+                        ..
+                    }) = self.modal.as_mut()
+                    {
+                        *editing_id = Some(tool.id.clone());
+                        *name = tool.name.clone();
+                        *path = tool.path.clone();
+                        *args = tool.args.clone();
+                        *icon = tool.icon.clone();
+                        *show_form = true;
+                    }
+                }
+            }
+            CaptureAction::LauncherDeleteConfirm => {
+                self.gate = GateScreen::Gallery;
+                self.open_launcher_modal();
+                let first = comfy_core::launcher::load_launcher_tools(&self.data_dir)
+                    .into_iter()
+                    .next();
+                if let Some(tool) = first {
+                    if let Some(Modal::Launcher { pending_delete, .. }) = self.modal.as_mut() {
+                        *pending_delete = Some((tool.id.clone(), tool.name.clone()));
+                    }
+                }
+            }
+            CaptureAction::LauncherFlowAdd => {
+                self.gate = GateScreen::Gallery;
+                let _ = comfy_core::launcher::add_launcher_tool(
+                    &self.data_dir,
+                    comfy_core::launcher::LauncherTool {
+                        name: "Flow Tool".to_owned(),
+                        path: "C:\\Windows\\System32\\notepad.exe".to_owned(),
+                        icon: "Terminal".to_owned(),
+                        args: String::new(),
+                        ..Default::default()
+                    },
+                );
+                self.open_launcher_modal();
+            }
+            CaptureAction::LauncherFlowEdit => {
+                self.gate = GateScreen::Gallery;
+                if let Some(tool) = comfy_core::launcher::load_launcher_tools(&self.data_dir)
+                    .last()
+                    .cloned()
+                {
+                    let _ = comfy_core::launcher::update_launcher_tool(
+                        &self.data_dir,
+                        &tool.id,
+                        &comfy_core::launcher::LauncherTool {
+                            id: tool.id.clone(),
+                            name: "Flow Tool Edited".to_owned(),
+                            path: tool.path.clone(),
+                            icon: "Wrench".to_owned(),
+                            args: "--new".to_owned(),
+                        },
+                    );
+                }
+                self.open_launcher_modal();
+            }
+            CaptureAction::LauncherFlowDelete => {
+                self.gate = GateScreen::Gallery;
+                if let Some(tool) = comfy_core::launcher::load_launcher_tools(&self.data_dir)
+                    .last()
+                    .cloned()
+                {
+                    let _ = comfy_core::launcher::delete_launcher_tool(&self.data_dir, &tool.id);
+                }
+                self.open_launcher_modal();
+            }
+            CaptureAction::LauncherRunError => {
+                self.gate = GateScreen::Gallery;
+                let missing = comfy_core::launcher::add_launcher_tool(
+                    &self.data_dir,
+                    comfy_core::launcher::LauncherTool {
+                        name: "Missing Tool".to_owned(),
+                        path: "Z:/definitely/missing/comfy-tool.exe".to_owned(),
+                        ..Default::default()
+                    },
+                );
+                let mut message = None;
+                if let Ok(tool) = missing {
+                    if let Err(error) =
+                        comfy_core::launcher::run_launcher_tool(&self.data_dir, &tool.id)
+                    {
+                        message = Some(format!(
+                            "启动失败：{}",
+                            if error.to_string().contains("tool file not found") {
+                                "目标文件不存在"
+                            } else {
+                                "未知错误"
+                            }
+                        ));
+                    }
+                    let _ = comfy_core::launcher::delete_launcher_tool(&self.data_dir, &tool.id);
+                }
+                self.open_launcher_modal();
+                if let Some(Modal::Launcher { error, .. }) = self.modal.as_mut() {
+                    *error = message;
+                }
             }
             CaptureAction::DocsScroll(value) => {
                 self.gate = GateScreen::Documentation;

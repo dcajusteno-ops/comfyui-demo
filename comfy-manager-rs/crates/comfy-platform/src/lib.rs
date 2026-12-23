@@ -1,7 +1,8 @@
 //! Windows platform integration (hotkeys, single instance, shell, icons, dialogs, window).
 //! Currently exposes the process memory readout used by the HUD and the native folder picker.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 pub struct MemorySnapshot {
     /// Working set in bytes.
@@ -73,4 +74,15 @@ pub fn pick_file(title: &str, extensions: &[&str]) -> Option<PathBuf> {
         dialog = dialog.add_filter("所有文件", &["*"]);
     }
     dialog.pick_file()
+}
+
+/// Opens a file or folder in the system file manager / default application.
+pub fn open_path(path: &Path) -> bool {
+    #[cfg(windows)]
+    let result = Command::new("explorer").arg(path).spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(path).spawn();
+    result.is_ok()
 }

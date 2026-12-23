@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第八切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第九切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24 凌晨，Phase 1 第八切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI（`proto_tags.rs`：侧栏「管理」入口、彩色标签 chips、创建/编辑表单与 8 色调色板、批量分组/批量删除、清理无效关联；`library.rs` 新增 `batch_delete_tags` / `batch_update_tag_category` 与标签 CRUD 单测）。51 个测试通过（core 42 + media 3 + ui 6）；真实库日期工作台 PrivateWS 64.4–67.9 MB。下一步是启动器工具、快捷键/托盘等剩余功能面。
+> **最新状态（2026-12-24 凌晨，Phase 1 第九切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单（`comfy-core/src/launcher.rs`：`launcher-tools.json` CRUD、启动、PowerShell 图标提取与 data URL 解码；`proto_launcher.rs`：920×620 启动器弹窗、工具列表/表单/239 内置图标选择/删除确认、13 项工具菜单与置顶/打开 output 等动作）。56 个测试通过（core 47 + media 3 + ui 6）；真实库启动器 PrivateWS 81.2–88.1 MB（稳态 81.5 MB）。下一步是快捷键设置、灵动小窗、托盘/单实例等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）与第八切片（标签管理）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）与第九切片（外部工具启动器、工具菜单）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,13 +49,12 @@
 
 ## 4. 下一步
 
-Phase 1 第八切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第九切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 启动器工具
    - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
-   - 灵动小窗（CompactWindow）、托盘 / 单实例 / 关闭窗口行为
+   - 灵动小窗（CompactWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为
    - 拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作
    - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
 2. **真实数据后续**：真实图库验证与后台元数据预热已完成（见 §6 第五、六条）；仍需与 Go 版逐屏对比、验证 JPEG/WebP 元数据与大图峰值。
@@ -351,6 +350,29 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/tags.jpg`（标签管理弹窗）。
 - 测试 51 个（core 42 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第九切片：外部工具启动器 + 工具菜单）
+
+**核心（comfy-core/src/launcher.rs）**
+- 新增 `LauncherTool`（camelCase：id/name/path/icon/args，与 Go `LauncherTool` 字段一致）与 `launcher-tools.json` 读写；缺失/损坏文件返回空列表。
+- `add_launcher_tool`（生成 id 追加）、`update_launcher_tool`（按 id 更新名称/路径/图标/参数，缺失返回 `tool not found`）、`delete_launcher_tool`、`run_launcher_tool`（校验工具存在、路径非空、文件存在；参数按空白拆分；`.bat/.cmd/.html/.htm/.url` 走 `cmd.exe /c start "" target args...`，其余直接 `Command::new(target).args(args)`，工作目录为目标父目录，仅 spawn）。
+- `extract_icon`：PowerShell `System.Drawing.Icon::ExtractAssociatedIcon` 提取 `.exe` 图标到 `data/icons/<md5(path)>.png`，返回 `data:image/png;base64,...`；`decode_icon_data_url` 解码 PNG data URL。
+- 新增 5 个单测：CRUD 往返、更新缺失工具报错、损坏 JSON 返回空、启动错误（工具不存在/路径为空/文件不存在）、data URL 解码；`comfy-core` 依赖新增 `md-5` 与 `base64`。
+- `comfy-platform` 新增 `open_path`（Windows 用 explorer，macOS 用 open，Linux 用 xdg-open）。
+
+**界面（comfy-app/src/proto_launcher.rs + proto_modal.rs + proto_common.rs + main.rs）**
+- 侧栏底部新增「工具菜单」按钮（Settings2 图标 + ChevronRight），点击弹出 13 项菜单（设置、回收站管理、使用文档、数据视界、外部工具、提示词模板、提示词提示器、自动规则引擎、右下角小窗、置顶窗口/取消窗口置顶、打开当前 output、切换 output 位置、管理自定义目录）；`egui::Area` Foreground + `fade_in(false)`，点击外部关闭。
+- 工具菜单动作：设置/回收站/文件夹/文档/统计/提示词/自动规则跳转对应页面并刷新；外部工具打开启动器；置顶读写 `settings.json` 的 `alwaysOnTop` 并下发 `ViewportCommand::WindowLevel`；打开当前 output 调用 `open_path`；切换 output 复用 `handle_pick_output`；右下角小窗暂以状态提示「灵动小窗将在后续版本提供」占位。
+- 启动器弹窗 `Modal::Launcher`（920×620，居中卡片 + 遮罩 + 阴影，Esc/X 关闭）：左侧「已配置工具」列表（图标/名称/路径、启动/编辑/删除按钮、双击启动、空状态、滚轮滚动与滚动条）；右侧添加/编辑表单（名称、目标路径、启动参数、图标预览、`.exe` 路径显示「提取程序图标」、使用默认、239 个内置图标 7 列网格可滚动选择，仅栅格化可见图标）；保存校验名称/路径非空，新增/更新/删除写回 `launcher-tools.json`；删除前 Foreground 确认卡片（仅移除配置不删原文件）；启动失败在列表底部显示中文错误；支持 Go 版 data URL 图标解码为纹理显示（按图标内容哈希缓存）。
+- 截图模式：`--shots-utility`（明暗菜单）、`--shots-launcher`（明暗弹窗、添加表单、编辑表单、删除确认）、`--shots-launcher-flow`（新增→编辑→删除→启动失败）；`COMFY_START_SCREEN=launcher` 可直接打开启动器。
+
+**验证**
+- 合成夹具（`target/launcher-data` 副本，3 个示例工具）：`--shots-launcher` 5 张截图目视检查通过（修复了表单标签与输入框重叠、确认卡片因 Area 默认 fade-in 半透明的问题）；`--shots-utility` 明暗菜单 13 项目视检查通过。
+- 流程（`target/launcher-flow-data` 副本）：新增 `Flow Tool`（4 个工具）→ 编辑为 `Flow Tool Edited` / 图标 Wrench / 参数 `--new` → 删除（回到 3 个）→ 启动缺失路径报错「启动失败：目标文件不存在」；流程结束后 `launcher-tools.json` 与初始 3 个工具一致。
+- data URL 图标：用 notepad.exe 提取的 PNG data URL 写入工具图标，列表正确显示程序图标（`target/shots-launcher-icon`）。
+- 真实库副本（`target/launcher-user-data`，14,020 张 + 3 个示例工具）：`target/probe-launcher-mem.ps1` 实测 WS 157.1–163.8 MB / PrivateWS 81.2–88.1 MB / Commit 126.7–139.1 MB（稳态 81.5 MB）。
+- 截图：`screenshots/utility-menu.jpg`、`launcher.jpg`、`launcher-light.jpg`、`launcher-add.jpg`、`launcher-edit.jpg`、`launcher-delete.jpg`、`launcher-flow-add.jpg`、`launcher-flow-edit.jpg`、`launcher-flow-delete.jpg`、`launcher-flow-error.jpg`。
+- 测试 56 个（core 47 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -371,13 +393,16 @@ cargo run --release -p comfy-app -- --shots-date shots-date
 cargo run --release -p comfy-app -- --shots-date-flow shots-date-flow
 cargo run --release -p comfy-app -- --shots-tags shots-tags
 cargo run --release -p comfy-app -- --shots-tags-flow shots-tags-flow
+cargo run --release -p comfy-app -- --shots-utility shots-utility
+cargo run --release -p comfy-app -- --shots-launcher shots-launcher
+cargo run --release -p comfy-app -- --shots-launcher-flow shots-launcher-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 51 个测试
+cargo test --workspace                                 # 56 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

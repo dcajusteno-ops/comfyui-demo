@@ -5,6 +5,7 @@ pub mod binding;
 pub mod cache;
 pub mod gallery;
 pub mod health;
+pub mod launcher;
 pub mod library;
 pub mod metadata;
 pub mod paths;

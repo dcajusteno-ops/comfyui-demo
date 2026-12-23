@@ -434,7 +434,7 @@ impl PrototypeApp {
                 )
             })
             .collect();
-        let tag_limit_y = rect.bottom() - 52.0;
+        let tag_limit_y = rect.bottom() - 96.0;
         if tag_rows.is_empty() {
             painter.text(
                 egui::pos2(rect.left() + 18.0, y + 4.0),
@@ -504,12 +504,74 @@ impl PrototypeApp {
         }
 
         // footer
+        let utility_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, rect.bottom() - 58.0),
+            Vec2::new(rect.width() - 20.0, 34.0),
+        );
+        let utility_response = ui.interact(
+            utility_rect,
+            Id::unique("sidebar-utility-menu"),
+            Sense::click(),
+        );
+        if utility_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        widgets::fill_rounded(
+            &painter,
+            utility_rect,
+            10.0,
+            if utility_response.hovered() || self.utility_menu_open {
+                theme.accent()
+            } else {
+                theme.background()
+            },
+        );
+        widgets::stroke_rounded(
+            &painter,
+            utility_rect,
+            10.0,
+            theme.tokens.input.to_color32(),
+            1.0,
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            "Settings2",
+            Rect::from_center_size(
+                egui::pos2(utility_rect.left() + 18.0, utility_rect.center().y),
+                Vec2::splat(15.0),
+            ),
+            theme.muted_fg(),
+        );
         painter.text(
-            egui::pos2(rect.center().x, rect.bottom() - 18.0),
+            egui::pos2(utility_rect.left() + 34.0, utility_rect.center().y),
+            Align2::LEFT_CENTER,
+            "工具菜单",
+            fonts::bold(12.5),
+            theme.fg(),
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            "ChevronRight",
+            Rect::from_center_size(
+                egui::pos2(utility_rect.right() - 16.0, utility_rect.center().y),
+                Vec2::splat(14.0),
+            ),
+            theme.muted_fg(),
+        );
+        if utility_response.clicked() {
+            self.utility_menu_open = !self.utility_menu_open;
+        }
+        painter.text(
+            egui::pos2(rect.center().x, rect.bottom() - 14.0),
             Align2::CENTER_CENTER,
             "内存目标：空载 ≤ 60 MB",
             fonts::regular(10.5),
             theme.muted_fg(),
         );
+        if self.utility_menu_open {
+            self.draw_utility_menu(ctx, ui, rect, utility_rect);
+        }
     }
 }
