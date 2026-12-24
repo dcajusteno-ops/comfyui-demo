@@ -256,6 +256,7 @@ impl PrototypeApp {
             "Info",
             "Trash2",
             "Sparkles",
+            "FileJson",
         ];
         let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
@@ -335,6 +336,25 @@ impl PrototypeApp {
                         .unwrap_or("—"),
                 );
                 ctx.copy_text(summary);
+            }
+            Some("FileJson") => {
+                let workflow = detail
+                    .as_ref()
+                    .map(|value| value.workflow.trim().to_owned())
+                    .unwrap_or_default();
+                if !workflow.is_empty() {
+                    ctx.copy_text(workflow);
+                    self.set_status("已复制 Workflow JSON");
+                } else if let Some(value) = detail
+                    .as_ref()
+                    .map(|value| value.prompt.trim().to_owned())
+                    .filter(|value| !value.is_empty())
+                {
+                    ctx.copy_text(value);
+                    self.set_status("已复制 Prompt JSON");
+                } else {
+                    self.set_status("当前图片没有 Workflow / Prompt JSON");
+                }
             }
             Some("Sparkles") => {
                 if !positive.starts_with('（') {

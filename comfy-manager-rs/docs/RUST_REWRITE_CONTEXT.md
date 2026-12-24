@@ -59,7 +59,7 @@ Phase 1 第十九切片已落地（见 §6 最近会话记录）。Go v3.3.1 的
    - JPEG/WebP 元数据：Go v3.3.1 `GetImageMetadata` 只解析 PNG 文本块，非 PNG 仅返回宽高；Rust 行为一致，不额外解析。
    - 托盘 / 单实例 / 关闭窗口行为：Go v3.3.1 源码不存在这些逻辑；`GetWindowBehaviorSettings` / `ToggleAlwaysOnTop` 与退出清理已实现。
    - 灵动小窗用单窗口模式切换实现（不新建第二个 viewport）；毛玻璃用单次模糊纹理 / 近不透明遮罩近似。
-   - 已知视觉布局近似：灯箱为顶部标题栏 + 右侧合并 HUD 面板（Go 为左上角 Sparkles 参数 chips + 右下角缩略导航图 + 右侧 360px PNG 元数据面板 + 左下角信息卡）；图库头部为单行标题 + 搜索 + 工具栏（Go 为两行）；侧边栏保留固定 9 项导航并在其下展示文件夹树 / 收藏分组（Go 为文件树主导航）；灯箱右侧面板未展示 Workflow JSON / 额外字段 / 提示词解析调试。
+   - 已知视觉布局近似：灯箱为顶部标题栏 + 右侧合并 HUD 面板（Go 为左上角 Sparkles 参数 chips + 右下角缩略导航图 + 右侧 360px PNG 元数据面板 + 左下角信息卡）；图库头部为单行标题 + 搜索 + 工具栏（Go 为两行）；侧边栏保留固定 9 项导航并在其下展示文件夹树 / 收藏分组（Go 为文件树主导航）；灯箱右侧面板未展示额外字段 / 提示词解析调试（Workflow/Prompt JSON 可通过工具栏 FileJson 按钮复制）。
 3. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
 4. 注意：Rust 版回收站恢复放到 `root_dir + originalPath`；Go 版 `RestoreTrash` 是 `filepath.Join(a.imageDir, itemMeta.OriginalPath)`（上游行为待真实数据核对，如遇兼容问题再对齐）。
 
@@ -565,7 +565,7 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 图库工具栏新增提示词工具下拉（Link 图标，复用 `draw_prompt_tools_popup`：5 个内置站点 + 自定义链接 + 管理入口）与提示词助手入口（Sparkles 图标，跳转提示词页）；为容纳按钮将搜索框宽度 232→200、模型 124→112、LoRA 108→100、排序 108→104，标题/副标题继续按可用宽度省略。
 - 侧栏标签按 `category` 分组（空分类归「未分组」并置底），分类标题 + 标签行支持滚轮滚动、裁剪与滚动条；新增 `sidebar_tags_scroll`。
 - 折叠侧栏悬停「默认目录 / 收藏夹」图标弹出 200px 抽屉（`draw_sidebar_hover_drawer`）：默认目录显示文件夹树（output → 日期，含计数），收藏夹显示「全部收藏」+ 各分组计数；点击直接切换目录/收藏分组；手动裁剪滚动，新增 `sidebar_hover_root / sidebar_hover_y / sidebar_hover_pinned / sidebar_hover_scroll`。
-- 灯箱工具栏新增 Sparkles 提示词助手入口（回填当前图片正反向提示词）；正向/反向提示词卡片新增复制与存为模板图标按钮（`Modal::SaveTemplate`）。
+- 灯箱工具栏新增 Sparkles 提示词助手入口（回填当前图片正反向提示词）与 FileJson 按钮（优先复制 Workflow JSON，否则复制 Prompt JSON）；正向/反向提示词卡片新增复制与存为模板图标按钮（`Modal::SaveTemplate`）。
 - 截图模式新增 `--shots-gallery-extras`（4 张：gallery-prompt-tools、gallery-prompt-tools-light、sidebar-hover-default、sidebar-hover-favorites）。
 
 **验证**
