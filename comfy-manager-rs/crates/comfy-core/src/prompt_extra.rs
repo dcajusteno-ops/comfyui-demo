@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,148 @@ pub struct PromptTemplate {
     pub category: String,
     pub source_path: String,
     pub created_at: String,
+}
+
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PromptAssistantState {
+    pub favorite_ids: Vec<String>,
+    pub recent_ids: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub active_source: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub active_category: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub active_subcategory: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub active_scope: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub view_mode: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub active_editor: String,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub items_per_page: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub current_page: i32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PromptToolLink {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub icon: String,
+}
+
+fn limit_unique_non_empty(values: Vec<String>, limit: usize) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut result: Vec<String> = Vec::new();
+    for value in values {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_owned()) {
+            result.push(trimmed.to_owned());
+            if limit > 0 && result.len() >= limit {
+                break;
+            }
+        }
+    }
+    result
+}
+
+pub fn normalize_prompt_assistant_state(mut state: PromptAssistantState) -> PromptAssistantState {
+    state.favorite_ids = limit_unique_non_empty(state.favorite_ids, 512);
+    state.recent_ids = limit_unique_non_empty(state.recent_ids, 120);
+    state.active_source = state.active_source.trim().to_owned();
+    state.active_category = state.active_category.trim().to_owned();
+    state.active_subcategory = state.active_subcategory.trim().to_owned();
+    state.active_scope = state.active_scope.trim().to_owned();
+    state.view_mode = match state.view_mode.trim() {
+        "all" => "all".to_owned(),
+        "favorites" => "favorites".to_owned(),
+        "recent" => "recent".to_owned(),
+        _ => "all".to_owned(),
+    };
+    state.active_editor = match state.active_editor.trim() {
+        "negative" => "negative".to_owned(),
+        _ => "positive".to_owned(),
+    };
+    state.items_per_page = match state.items_per_page {
+        8 | 12 | 24 | 48 => state.items_per_page,
+        _ => 12,
+    };
+    if state.current_page < 1 {
+        state.current_page = 1;
+    }
+    state
+}
+
+pub fn prompt_assistant_state_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("prompt-assistant-state.json")
+}
+
+pub fn load_prompt_assistant_state(data_dir: &Path) -> PromptAssistantState {
+    read_json::<PromptAssistantState>(&prompt_assistant_state_file(data_dir))
+        .ok()
+        .flatten()
+        .map(normalize_prompt_assistant_state)
+        .unwrap_or_else(|| normalize_prompt_assistant_state(PromptAssistantState::default()))
+}
+
+pub fn save_prompt_assistant_state(
+    data_dir: &Path,
+    state: PromptAssistantState,
+) -> Result<PromptAssistantState> {
+    let normalized = normalize_prompt_assistant_state(state);
+    write_json_atomic(&prompt_assistant_state_file(data_dir), &normalized)?;
+    Ok(normalized)
+}
+
+pub fn prompt_tool_links_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("prompt-tool-links.json")
+}
+
+pub fn load_prompt_tool_links(data_dir: &Path) -> Vec<PromptToolLink> {
+    read_json::<Vec<PromptToolLink>>(&prompt_tool_links_file(data_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+pub fn save_prompt_tool_links(data_dir: &Path, links: &[PromptToolLink]) -> Result<()> {
+    write_json_atomic(&prompt_tool_links_file(data_dir), links)
+}
+
+pub fn add_prompt_tool_link(data_dir: &Path, mut link: PromptToolLink) -> Result<PromptToolLink> {
+    let mut links = load_prompt_tool_links(data_dir);
+    link.id = generated_id("link");
+    links.push(link.clone());
+    save_prompt_tool_links(data_dir, &links)?;
+    Ok(link)
+}
+
+pub fn update_prompt_tool_link(data_dir: &Path, id: &str, link: PromptToolLink) -> Result<()> {
+    let mut links = load_prompt_tool_links(data_dir);
+    let Some(existing) = links.iter_mut().find(|item| item.id == id) else {
+        bail!("link not found");
+    };
+    existing.name = link.name;
+    existing.url = link.url;
+    existing.icon = link.icon;
+    save_prompt_tool_links(data_dir, &links)
+}
+
+pub fn delete_prompt_tool_link(data_dir: &Path, id: &str) -> Result<()> {
+    let mut links = load_prompt_tool_links(data_dir);
+    links.retain(|item| item.id != id);
+    save_prompt_tool_links(data_dir, &links)
 }
 
 pub fn prompt_templates_file(data_dir: &Path) -> PathBuf {
@@ -74,6 +217,31 @@ pub fn add_prompt_template(
     templates.push(template.clone());
     save_prompt_templates(data_dir, &templates)?;
     Ok(template)
+}
+
+pub fn update_prompt_template(
+    data_dir: &Path,
+    id: &str,
+    name: &str,
+    content: &str,
+    kind: &str,
+    category: &str,
+    source_path: &str,
+) -> Result<()> {
+    let mut templates = load_prompt_templates(data_dir);
+    let Some(template) = templates.iter_mut().find(|template| template.id == id) else {
+        bail!("template not found");
+    };
+    template.name = name.trim().to_owned();
+    template.content = content.trim().to_owned();
+    template.kind = if kind.trim().is_empty() {
+        "positive".to_owned()
+    } else {
+        kind.trim().to_owned()
+    };
+    template.category = category.trim().to_owned();
+    template.source_path = source_path.trim().to_owned();
+    save_prompt_templates(data_dir, &templates)
 }
 
 pub fn delete_prompt_template(data_dir: &Path, id: &str) -> Result<()> {
@@ -153,7 +321,24 @@ pub fn delete_custom_prompt_entry(data_dir: &Path, id: &str) -> Result<()> {
     if !found {
         bail!("自定义词条不存在");
     }
-    save_custom_prompt_entries(data_dir, &next)
+    save_custom_prompt_entries(data_dir, &next)?;
+    let mut state = load_prompt_assistant_state(data_dir);
+    state.favorite_ids.retain(|value| value != id);
+    state.recent_ids.retain(|value| value != id);
+    save_prompt_assistant_state(data_dir, state)?;
+    Ok(())
+}
+
+pub fn clear_external_imports(data_dir: &Path) -> Result<usize> {
+    let entries = load_custom_prompt_entries(data_dir);
+    let before = entries.len();
+    let filtered: Vec<PromptLibraryEntry> = entries
+        .into_iter()
+        .filter(|entry| entry.source != IMPORTED_PROMPT_SOURCE)
+        .collect();
+    let removed = before - filtered.len();
+    save_custom_prompt_entries(data_dir, &filtered)?;
+    Ok(removed)
 }
 
 fn parse_csv_records(text: &str) -> Vec<Vec<String>> {
@@ -406,5 +591,169 @@ mod tests {
         assert_eq!(records.len(), 2);
         assert_eq!(records[0], vec!["a", "b,c", "d"]);
         assert_eq!(records[1], vec!["1", "2", "x\"y"]);
+    }
+
+    #[test]
+    fn assistant_state_normalizes_and_round_trips() {
+        let dir = temp_data("state");
+        let state = normalize_prompt_assistant_state(PromptAssistantState {
+            favorite_ids: vec![" a ".into(), "a".into(), "".into(), "b".into()],
+            recent_ids: vec!["r1".into(), "r1".into(), "r2".into()],
+            active_source: " 我的词库 ".into(),
+            active_category: " 人物 ".into(),
+            active_subcategory: " 动作 ".into(),
+            active_scope: " default ".into(),
+            view_mode: "bad".into(),
+            active_editor: "bad".into(),
+            items_per_page: 99,
+            current_page: 0,
+        });
+        assert_eq!(state.favorite_ids, vec!["a", "b"]);
+        assert_eq!(state.recent_ids, vec!["r1", "r2"]);
+        assert_eq!(state.active_source, "我的词库");
+        assert_eq!(state.active_category, "人物");
+        assert_eq!(state.active_subcategory, "动作");
+        assert_eq!(state.active_scope, "default");
+        assert_eq!(state.view_mode, "all");
+        assert_eq!(state.active_editor, "positive");
+        assert_eq!(state.items_per_page, 12);
+        assert_eq!(state.current_page, 1);
+        let saved = save_prompt_assistant_state(&dir, state.clone()).unwrap();
+        assert_eq!(saved, state);
+        assert_eq!(load_prompt_assistant_state(&dir), state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tool_links_crud_round_trip() {
+        let dir = temp_data("links");
+        let first = add_prompt_tool_link(
+            &dir,
+            PromptToolLink {
+                name: "Civitai".into(),
+                url: "https://civitai.com".into(),
+                icon: "CV".into(),
+                ..PromptToolLink::default()
+            },
+        )
+        .unwrap();
+        assert!(!first.id.is_empty());
+        let second = add_prompt_tool_link(
+            &dir,
+            PromptToolLink {
+                name: "Example".into(),
+                url: "https://example.com".into(),
+                icon: "".into(),
+                ..PromptToolLink::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(load_prompt_tool_links(&dir).len(), 2);
+        update_prompt_tool_link(
+            &dir,
+            &first.id,
+            PromptToolLink {
+                name: "Civitai Updated".into(),
+                url: "https://civitai.com/models".into(),
+                icon: "CI".into(),
+                ..PromptToolLink::default()
+            },
+        )
+        .unwrap();
+        let links = load_prompt_tool_links(&dir);
+        assert_eq!(links[0].name, "Civitai Updated");
+        assert_eq!(links[0].url, "https://civitai.com/models");
+        assert_eq!(links[0].icon, "CI");
+        assert!(update_prompt_tool_link(&dir, "missing", PromptToolLink::default()).is_err());
+        delete_prompt_tool_link(&dir, &second.id).unwrap();
+        let links = load_prompt_tool_links(&dir);
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].id, first.id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn template_update_and_clear_external_imports() {
+        let dir = temp_data("update");
+        let template = add_prompt_template(
+            &dir,
+            "夜景",
+            "masterpiece, night city",
+            "positive",
+            "自定义",
+            "",
+        )
+        .unwrap();
+        update_prompt_template(
+            &dir,
+            &template.id,
+            "夜景改",
+            "best quality, night city",
+            "negative",
+            "场景",
+            "source.png",
+        )
+        .unwrap();
+        let templates = load_prompt_templates(&dir);
+        assert_eq!(templates[0].name, "夜景改");
+        assert_eq!(templates[0].content, "best quality, night city");
+        assert_eq!(templates[0].kind, "negative");
+        assert_eq!(templates[0].category, "场景");
+        assert_eq!(templates[0].source_path, "source.png");
+        assert!(update_prompt_template(&dir, "missing", "x", "y", "", "", "").is_err());
+
+        let custom = add_custom_prompt_entry(
+            &dir,
+            PromptLibraryEntry {
+                text_en: "my custom".into(),
+                category: "我的".into(),
+                ..PromptLibraryEntry::default()
+            },
+        )
+        .unwrap();
+        let import_path = dir.join("import.json");
+        fs::write(
+            &import_path,
+            r#"[{"text_en":"imported one","text_zh":"导入一"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_prompt_entries_from_path(&dir, &import_path).unwrap(),
+            1
+        );
+        assert_eq!(load_custom_prompt_entries(&dir).len(), 2);
+        assert_eq!(clear_external_imports(&dir).unwrap(), 1);
+        let entries = load_custom_prompt_entries(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, custom.id);
+        assert_eq!(entries[0].source, CUSTOM_PROMPT_SOURCE);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleting_custom_entry_cleans_assistant_state() {
+        let dir = temp_data("delete-state");
+        let entry = add_custom_prompt_entry(
+            &dir,
+            PromptLibraryEntry {
+                text_en: "delete me".into(),
+                ..PromptLibraryEntry::default()
+            },
+        )
+        .unwrap();
+        save_prompt_assistant_state(
+            &dir,
+            PromptAssistantState {
+                favorite_ids: vec![entry.id.clone(), "keep".into()],
+                recent_ids: vec![entry.id.clone(), "recent-keep".into()],
+                ..PromptAssistantState::default()
+            },
+        )
+        .unwrap();
+        delete_custom_prompt_entry(&dir, &entry.id).unwrap();
+        let state = load_prompt_assistant_state(&dir);
+        assert_eq!(state.favorite_ids, vec!["keep"]);
+        assert_eq!(state.recent_ids, vec!["recent-keep"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

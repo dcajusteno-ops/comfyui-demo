@@ -8,7 +8,7 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24，Phase 1 第十三切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作（`file_ops.rs` upload_images/organize_files/get_relative_path/get_sub_folders；`proto_fileops.rs` 拖拽导入遮罩、上传、按日期整理、打开文件位置/文件/根目录；`comfy-platform` reveal_path/open_file；设置中心文件夹分区整理卡片与确认弹窗）；第十三切片补齐壁纸、个人资料与主题持久化（`appearance.rs` WallpaperConfig/UserProfile 默认值/归一化/图片复制与清理/版本号；`ui_state.rs` 主题偏好读写 `data/ui-state.json`；`proto_appearance.rs` 设置中心「外观」双栏布局：主题切换持久化、窗口置顶、个人资料表单/头像/复制链接、壁纸预览/选择/移除/启用/填充方式/压暗/面板不透明度/毛玻璃/恢复默认；`Theme::set_wallpaper` 按 wallpaper.js 公式计算面板/页面透明度，壁纸纹理按最长边 2560 缩放、毛玻璃单次模糊近似；`--shots-appearance` / `--shots-appearance-flow` / `--shots-appearance-persisted`）。86 个测试通过（core 71 + media 4 + platform 3 + ui 8）。下一步是灵动小窗、托盘/单实例、收藏分组/自定义根目录/回收站批量/提示词扩展等剩余功能面。
+> **最新状态（2026-12-24，Phase 1 第十五切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作；第十三切片补齐壁纸、个人资料与主题持久化；第十四切片补齐收藏分组管理、自定义目录编辑/排序/置顶与回收站批量操作；第十五切片补齐提示词扩展（工具链接下拉与管理弹窗、模板编辑/删除、自定义词条删除确认、清除外部导入、助手状态持久化与每页 8/12/24/48 切换）。92 个测试通过（core 77 + media 4 + platform 3 + ui 8）。下一步是灵动小窗、托盘/单实例/关闭行为、灯箱批次概览、性能开关接入与 JPEG/WebP 元数据解析。
 
 ---
 
@@ -483,6 +483,27 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/manage-favorite-groups.jpg`、`manage-favorite-groups-light.jpg`、`manage-favorites-settings.jpg`、`manage-custom-root-editor.jpg`、`manage-trash-batch.jpg`、`manage-flow-favorite-groups.jpg`、`manage-flow-custom-roots.jpg`、`manage-flow-trash-restored.jpg`、`manage-flow-trash-deleted.jpg`。
 - 测试 88 个（core 73 / media 4 / platform 3 / ui 8），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第十五切片：提示词扩展）
+
+**核心（comfy-core/src/prompt_extra.rs、library.rs；comfy-platform/src/lib.rs）**
+- `prompt_extra.rs` 新增 `PromptAssistantState`（camelCase：favoriteIds 最多 512、recentIds 最多 120、activeSource/activeCategory/activeSubcategory/activeScope/viewMode 白名单 all/favorites/recent、activeEditor positive/negative、itemsPerPage 8/12/24/48、currentPage >= 1）与 `load_prompt_assistant_state` / `save_prompt_assistant_state`（`prompt-assistant-state.json`）；`PromptToolLink` 与 `load/save/add/update/delete_prompt_tool_link`（`prompt-tool-links.json`）；`update_prompt_template`；`clear_external_imports` 返回移除数量；`delete_custom_prompt_entry` 同步清理助手状态中的 favorite/recent id；4 个新单测。
+- `library.rs`：`PromptDisplayRow` 增加 `id` / `source` / `subcategory` / `scope`，系统词库默认 source `"系统词库"`，自定义词条保留 `CUSTOM_PROMPT_SOURCE`；单测更新。
+- `comfy-platform` 新增 `open_url(url)`（Windows `rundll32 url.dll,FileProtocolHandler`，macOS `open`，Linux `xdg-open`）。
+
+**界面（comfy-app/src/proto_prompt.rs、proto_modal.rs、main.rs）**
+- 提示词助手头部按钮改为「工具链接 / 清除导入 / 导入词库 / 新建词条」；「工具链接」弹出下拉（5 个内置站点 QPipi/NovelAI/OPS/Gwliang/AiWind + 自定义链接 + 管理入口），支持滚轮滚动、外部打开、点击外部/Esc 关闭；「管理自定义链接」弹窗 520×600（列表滚动、编辑/删除确认、名称/网址/图标文字表单、校验与保存）。
+- 模板卡片新增编辑/删除图标（演示模式隐藏）：`Modal::EditTemplate`（名称/内容多行/类型循环/分类，430 高）与 `Modal::ConfirmDeleteTemplate`；自定义词条行新增删除图标，打开 `Modal::ConfirmDeletePromptEntry`；`reload_prompt_rows` 支持真实模式空结果并同步助手状态。
+- 助手状态持久化：进入页面读取 `prompt-assistant-state.json`（编辑器/分类/页码/每页数量/收藏/最近），分类/编辑器/分页/每页切换/收藏/点击词条/模板回填均标记 dirty 并在帧末写回；底部分页栏新增每页数量循环按钮 8/12/24/48；收藏星标与最近使用 id 记录；删除自定义词条后清理状态。
+- 截图模式：`--shots-prompt-extras`（工具链接下拉、链接管理弹窗明暗、模板编辑弹窗、自定义词条删除确认共 5 张）；`--shots-prompt-extras-flow`（链接新增/编辑/删除、模板编辑/删除、自定义词条删除、清除外部导入、助手状态持久化共 8 张）。
+
+**验证**
+- 合成夹具副本（`target/prompt-extras-data` + `target/prompt-extras-root`、`target/prompt-extras-flow-data` + `target/prompt-extras-flow-root`）：
+  - `--shots-prompt-extras` 5 张截图目视检查通过（修复了弹窗打开时工具下拉残留、模板编辑弹窗与下拉重叠等问题）。
+  - `--shots-prompt-extras-flow` 验证：`prompt-tool-links.json` 新增 `Civitai 提示词` → 更新为 `Civitai 标签库` / `CT` → 删除后为 `[]`；`prompt-templates.json` 首项更新为 `夜景人像（已编辑）` 并追加 `, ultra detailed`，末项删除后剩 2 个；`custom-prompt-entries.json` 删除自定义词条后为 `[]`，词库 31 → 30；导入 1 条外部词条后清除，状态「已清空 1 条外部导入词条」；`prompt-assistant-state.json` 写入 `favoriteIds=["lib-000","lib-001"]`、`recentIds=["lib-002","lib-003","lib-004"]`、`activeEditor="negative"`、`itemsPerPage=24`、`currentPage=2`，截图显示第 2/2 页、每页 24 条、反向编辑器激活。
+  - 真实库副本（`target/real-user-data`，24,038 条词库）重跑 `--shots`，提示词页头部按钮/模板区/每页 48 条分页布局正常，RSS 100.1 MB / 纹理 16.0 MB。
+- 截图：`screenshots/prompt-extras-tools-menu.jpg`、`prompt-extras-tools-manage.jpg`、`prompt-extras-tools-manage-light.jpg`、`prompt-extras-template-edit.jpg`、`prompt-extras-custom-delete.jpg`、`prompt-extras-flow-link-added.jpg`、`prompt-extras-flow-link-edited.jpg`、`prompt-extras-flow-link-deleted.jpg`、`prompt-extras-flow-template-edited.jpg`、`prompt-extras-flow-template-deleted.jpg`、`prompt-extras-flow-custom-deleted.jpg`、`prompt-extras-flow-external-cleared.jpg`、`prompt-extras-flow-state.jpg`；并更新 `prompt-real.jpg`。
+- 测试 92 个（core 77 / media 4 / platform 3 / ui 8），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -518,13 +539,15 @@ cargo run --release -p comfy-app -- --shots-appearance-flow shots-appearance-flo
 cargo run --release -p comfy-app -- --shots-appearance-persisted shots-appearance-persisted
 cargo run --release -p comfy-app -- --shots-manage shots-manage
 cargo run --release -p comfy-app -- --shots-manage-flow shots-manage-flow
+cargo run --release -p comfy-app -- --shots-prompt-extras shots-prompt-extras
+cargo run --release -p comfy-app -- --shots-prompt-extras-flow shots-prompt-extras-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 88 个测试
+cargo test --workspace                                 # 92 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

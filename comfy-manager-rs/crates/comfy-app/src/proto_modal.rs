@@ -3,7 +3,9 @@ use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 use comfy_core::auto_rules::{create_auto_rule, update_auto_rule};
 use comfy_core::library::{delete_favorite_group, load_favorite_groups};
 use comfy_core::prompt_extra::{
-    add_custom_prompt_entry, add_prompt_template, load_prompt_templates,
+    add_custom_prompt_entry, add_prompt_template, delete_custom_prompt_entry,
+    delete_prompt_template, load_prompt_assistant_state, load_prompt_templates,
+    update_prompt_template,
 };
 use comfy_core::trash::{delete_image, empty_trash};
 use comfy_core::types::PromptLibraryEntry;
@@ -21,10 +23,11 @@ use comfy_core::auto_rules::{AUTO_RULE_ACTION_TYPES, AUTO_RULE_FIELDS, AUTO_RULE
 impl PrototypeApp {
     pub fn reload_prompt_rows(&mut self) {
         let rows = comfy_core::library::load_prompt_display_rows(&self.data_dir);
-        if rows.is_empty() {
+        if rows.is_empty() && !self.prompt_real {
             return;
         }
         self.apply_prompt_display_rows(rows);
+        self.sync_prompt_state_with_rows();
     }
 
     pub fn perform_delete(&mut self, ctx: &Context, rel_path: &str) {
@@ -79,6 +82,33 @@ impl PrototypeApp {
                 .frame(frame)
                 .desired_width(f32::INFINITY)
                 .font(fonts::regular(12.5))
+                .text_color(theme.fg())
+                .hint_text(egui::RichText::new(placeholder).color(theme.muted_fg())),
+        );
+    }
+
+    pub(crate) fn modal_multiline(
+        &self,
+        ui: &mut Ui,
+        rect: Rect,
+        value: &mut String,
+        placeholder: &str,
+        id: &str,
+    ) {
+        let theme = self.theme.clone();
+        let frame = egui::Frame::NONE
+            .fill(theme.background())
+            .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
+            .corner_radius(9.0)
+            .inner_margin(egui::Margin::symmetric(10, 8));
+        ui.put(
+            rect,
+            egui::TextEdit::multiline(value)
+                .id(Id::unique(("modal-multiline", id)))
+                .frame(frame)
+                .desired_width(f32::INFINITY)
+                .desired_rows(4)
+                .font(fonts::regular(12.0))
                 .text_color(theme.fg())
                 .hint_text(egui::RichText::new(placeholder).color(theme.muted_fg())),
         );
@@ -221,6 +251,59 @@ impl PrototypeApp {
             }
             Modal::FavoriteGroups { .. } => {}
             Modal::CustomRootEditor { .. } => {}
+            Modal::EditTemplate {
+                id,
+                name,
+                content,
+                kind,
+                category,
+                error: _,
+            } => {
+                match update_prompt_template(
+                    &self.data_dir,
+                    &id,
+                    &name,
+                    &content,
+                    &kind,
+                    &category,
+                    "",
+                ) {
+                    Ok(()) => {
+                        self.prompt_templates = load_prompt_templates(&self.data_dir);
+                        self.set_status("模板已更新");
+                    }
+                    Err(error) => {
+                        self.modal = Some(Modal::EditTemplate {
+                            id,
+                            name,
+                            content,
+                            kind,
+                            category,
+                            error: Some(error.to_string()),
+                        });
+                    }
+                }
+            }
+            Modal::ConfirmDeleteTemplate { id, .. } => {
+                match delete_prompt_template(&self.data_dir, &id) {
+                    Ok(()) => {
+                        self.prompt_templates = load_prompt_templates(&self.data_dir);
+                        self.set_status("模板已删除");
+                    }
+                    Err(error) => self.set_status(format!("删除模板失败：{error}")),
+                }
+            }
+            Modal::ConfirmDeletePromptEntry { id, .. } => {
+                match delete_custom_prompt_entry(&self.data_dir, &id) {
+                    Ok(()) => {
+                        self.reload_prompt_rows();
+                        self.prompt_assistant_state = load_prompt_assistant_state(&self.data_dir);
+                        self.set_status("自定义提示词已删除");
+                    }
+                    Err(error) => self.set_status(format!("删除自定义提示词失败：{error}")),
+                }
+            }
+            Modal::PromptToolLinks { .. } => {}
             Modal::ConfirmDeleteRule { id, .. } => {
                 self.delete_rule_by_id(&id);
             }
@@ -361,6 +444,10 @@ impl PrototypeApp {
             self.draw_custom_root_editor_modal(ctx, ui, ui.max_rect(), modal);
             return;
         }
+        if matches!(modal, Modal::PromptToolLinks { .. }) {
+            self.draw_prompt_tool_links_modal(ctx, ui, ui.max_rect(), modal);
+            return;
+        }
         let theme = self.theme.clone();
         let full = ui.max_rect();
         ui.painter()
@@ -375,6 +462,10 @@ impl PrototypeApp {
             Modal::ConfirmDeleteFavoriteGroup { .. } => 206.0,
             Modal::FavoriteGroups { .. } => 0.0,
             Modal::CustomRootEditor { .. } => 0.0,
+            Modal::EditTemplate { .. } => 430.0,
+            Modal::ConfirmDeleteTemplate { .. } => 206.0,
+            Modal::ConfirmDeletePromptEntry { .. } => 206.0,
+            Modal::PromptToolLinks { .. } => 0.0,
             Modal::ConfirmDeleteRule { .. } => 206.0,
             Modal::AutoRuleEditor { .. } => 430.0,
             Modal::BatchMove { .. } => 310.0,
@@ -401,6 +492,10 @@ impl PrototypeApp {
             Modal::ConfirmDeleteFavoriteGroup { .. } => "删除收藏分组",
             Modal::FavoriteGroups { .. } => "收藏夹分组",
             Modal::CustomRootEditor { .. } => "自定义目录",
+            Modal::EditTemplate { .. } => "编辑模板",
+            Modal::ConfirmDeleteTemplate { .. } => "删除模板",
+            Modal::ConfirmDeletePromptEntry { .. } => "删除自定义词条",
+            Modal::PromptToolLinks { .. } => "管理自定义提示词链接",
             Modal::ConfirmDeleteRule { .. } => "删除自动规则",
             Modal::AutoRuleEditor { id, .. } => {
                 if id.is_some() {
@@ -572,6 +667,118 @@ impl PrototypeApp {
             }
             Modal::FavoriteGroups { .. } => {}
             Modal::CustomRootEditor { .. } => {}
+            Modal::EditTemplate {
+                name,
+                content,
+                kind,
+                category,
+                error,
+                ..
+            } => {
+                painter.text(
+                    egui::pos2(x, card.top() + 68.0),
+                    Align2::LEFT_CENTER,
+                    "模板名称",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let name_rect = Rect::from_min_size(
+                    egui::pos2(x, card.top() + 80.0),
+                    Vec2::new(right - x, 34.0),
+                );
+                self.modal_input(ui, name_rect, name, "输入模板名称", "edit-template-name");
+                painter.text(
+                    egui::pos2(x, card.top() + 126.0),
+                    Align2::LEFT_CENTER,
+                    "模板内容",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let content_rect = Rect::from_min_size(
+                    egui::pos2(x, card.top() + 138.0),
+                    Vec2::new(right - x, 110.0),
+                );
+                self.modal_multiline(
+                    ui,
+                    content_rect,
+                    content,
+                    "输入提示词内容",
+                    "edit-template-content",
+                );
+                painter.text(
+                    egui::pos2(x, card.top() + 264.0),
+                    Align2::LEFT_CENTER,
+                    "类型",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let kind_rect =
+                    Rect::from_min_size(egui::pos2(x, card.top() + 276.0), Vec2::new(100.0, 32.0));
+                let kind_label = match kind.as_str() {
+                    "negative" => "反向",
+                    "other" => "其他",
+                    _ => "正向",
+                };
+                if self.modal_button(ctx, ui, kind_rect, kind_label, false, false) {
+                    *kind = match kind.as_str() {
+                        "positive" => "negative".to_owned(),
+                        "negative" => "other".to_owned(),
+                        _ => "positive".to_owned(),
+                    };
+                }
+                painter.text(
+                    egui::pos2(x + 116.0, card.top() + 264.0),
+                    Align2::LEFT_CENTER,
+                    "分类",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let category_rect = Rect::from_min_size(
+                    egui::pos2(x + 116.0, card.top() + 276.0),
+                    Vec2::new((right - x - 116.0).max(80.0), 32.0),
+                );
+                self.modal_input(
+                    ui,
+                    category_rect,
+                    category,
+                    "例如：人物、画风",
+                    "edit-template-category",
+                );
+                if let Some(message) = error {
+                    painter.text(
+                        egui::pos2(x, card.bottom() - 70.0),
+                        Align2::LEFT_CENTER,
+                        message,
+                        fonts::regular(11.0),
+                        Color32::from_rgb(248, 113, 113),
+                    );
+                }
+            }
+            Modal::ConfirmDeleteTemplate { name, .. } => {
+                let message = format!("确定删除模板「{name}」吗？");
+                let galley = widgets::wrapped(
+                    &painter,
+                    &message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::ConfirmDeletePromptEntry { label, .. } => {
+                let message = format!("确定删除自定义提示词「{label}」吗？此操作不可撤销。");
+                let galley = widgets::wrapped(
+                    &painter,
+                    &message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::PromptToolLinks { .. } => {}
             Modal::ConfirmDeleteRule { name, .. } => {
                 let message =
                     format!("确定删除规则「{name}」吗？已执行的标签、收藏或移动结果不会撤销。");
@@ -910,6 +1117,10 @@ impl PrototypeApp {
             Modal::ConfirmDeleteFavoriteGroup { .. } => ("删除", false, true),
             Modal::FavoriteGroups { .. } => ("关闭", false, false),
             Modal::CustomRootEditor { .. } => ("保存", true, false),
+            Modal::EditTemplate { .. } => ("保存", true, false),
+            Modal::ConfirmDeleteTemplate { .. } => ("删除", false, true),
+            Modal::ConfirmDeletePromptEntry { .. } => ("删除", false, true),
+            Modal::PromptToolLinks { .. } => ("关闭", false, false),
             Modal::ConfirmDeleteRule { .. } => ("删除", false, true),
             Modal::AutoRuleEditor { .. } => ("保存", true, false),
             Modal::BatchMove { .. } => ("确认移动", true, false),

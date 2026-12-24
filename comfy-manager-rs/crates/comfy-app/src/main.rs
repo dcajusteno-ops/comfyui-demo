@@ -47,14 +47,18 @@ use comfy_core::library::{
     save_favorite_groups, set_image_favorite_groups, update_custom_root, update_favorite_group,
     PromptDisplayRow,
 };
-use comfy_core::prompt_extra::{load_prompt_templates, PromptTemplate};
+use comfy_core::prompt_extra::{
+    add_prompt_tool_link, clear_external_imports, delete_prompt_tool_link,
+    import_prompt_entries_from_path, load_prompt_templates, load_prompt_tool_links,
+    update_prompt_tool_link, PromptAssistantState, PromptTemplate, PromptToolLink,
+};
 use comfy_core::settings::{load_settings, GalleryPerformanceSettings};
 use comfy_core::shortcuts::{load_shortcut_settings, ShortcutBinding, ShortcutSettings};
 use comfy_core::statistics::StatisticsSummary;
 use comfy_core::trash::{batch_delete_trash, batch_restore_trash, clean_expired_trash, TrashItem};
 use comfy_core::types::{
     CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetaCacheEntry, ImageMetadata, ImageNotesMap,
-    ImageTagsMap, Tag,
+    ImageTagsMap, Tag, CUSTOM_PROMPT_SOURCE,
 };
 use comfy_core::ui_state::{load_theme_preference, THEME_LIGHT};
 use comfy_core::utility_menu::{load_utility_menu_settings, UtilityMenuState};
@@ -109,6 +113,32 @@ pub enum Modal {
     ConfirmDeleteFavoriteGroup {
         id: String,
         name: String,
+    },
+    EditTemplate {
+        id: String,
+        name: String,
+        content: String,
+        kind: String,
+        category: String,
+        error: Option<String>,
+    },
+    ConfirmDeleteTemplate {
+        id: String,
+        name: String,
+    },
+    ConfirmDeletePromptEntry {
+        id: String,
+        label: String,
+    },
+    PromptToolLinks {
+        links: Vec<PromptToolLink>,
+        editing_id: Option<String>,
+        name: String,
+        url: String,
+        icon: String,
+        error: Option<String>,
+        pending_delete: Option<String>,
+        scroll: f32,
     },
     FavoriteGroups {
         image_rel: String,
@@ -288,6 +318,18 @@ pub enum CaptureAction {
     TrashBatchSelect,
     TrashBatchRestoreFlow,
     TrashBatchDeleteFlow,
+    PromptToolsMenuOpen,
+    PromptToolsManageOpen,
+    PromptTemplateEditOpen,
+    PromptCustomDeleteConfirm,
+    PromptToolLinkAddFlow,
+    PromptToolLinkEditFlow,
+    PromptToolLinkDeleteFlow,
+    PromptTemplateEditFlow,
+    PromptTemplateDeleteFlow,
+    PromptCustomDeleteFlow,
+    PromptClearExternalFlow,
+    PromptStateFlow,
 }
 
 pub struct CaptureStep {
@@ -1182,6 +1224,96 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-prompt-extras" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-tools-menu.png",
+                        action: CaptureAction::PromptToolsMenuOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-tools-manage.png",
+                        action: CaptureAction::PromptToolsManageOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Light,
+                        file: "prompt-extras-tools-manage-light.png",
+                        action: CaptureAction::PromptToolsManageOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-template-edit.png",
+                        action: CaptureAction::PromptTemplateEditOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-custom-delete.png",
+                        action: CaptureAction::PromptCustomDeleteConfirm,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-prompt-extras-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-link-added.png",
+                        action: CaptureAction::PromptToolLinkAddFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-link-edited.png",
+                        action: CaptureAction::PromptToolLinkEditFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-link-deleted.png",
+                        action: CaptureAction::PromptToolLinkDeleteFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-template-edited.png",
+                        action: CaptureAction::PromptTemplateEditFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-template-deleted.png",
+                        action: CaptureAction::PromptTemplateDeleteFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-custom-deleted.png",
+                        action: CaptureAction::PromptCustomDeleteFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-external-cleared.png",
+                        action: CaptureAction::PromptClearExternalFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-extras-flow-state.png",
+                        action: CaptureAction::PromptStateFlow,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1300,6 +1432,11 @@ pub struct PrototypeApp {
     pub prompt_real: bool,
     pub prompt_loaded: bool,
     pub prompt_requested: bool,
+    pub prompt_assistant_state: PromptAssistantState,
+    pub prompt_state_loaded: bool,
+    pub prompt_state_dirty: bool,
+    pub prompt_tools_open: bool,
+    pub prompt_tools_scroll: f32,
     pub prompt_category: Option<String>,
     pub prompt_page: usize,
     pub prompt_filter_key: String,
@@ -1565,6 +1702,11 @@ impl PrototypeApp {
             prompt_real: false,
             prompt_loaded: false,
             prompt_requested: false,
+            prompt_assistant_state: PromptAssistantState::default(),
+            prompt_state_loaded: false,
+            prompt_state_dirty: false,
+            prompt_tools_open: false,
+            prompt_tools_scroll: 0.0,
             prompt_category: None,
             prompt_page: 0,
             prompt_filter_key: String::new(),
@@ -2152,6 +2294,7 @@ impl PrototypeApp {
                 self.prompt_loaded = true;
                 self.prompt_requested = false;
                 self.apply_prompt_display_rows(rows);
+                self.sync_prompt_state_with_rows();
                 ctx.request_repaint();
             }
             WorkerEvent::Error(message) => {
@@ -2200,12 +2343,13 @@ impl PrototypeApp {
     }
 
     pub fn apply_prompt_display_rows(&mut self, rows: Vec<PromptDisplayRow>) {
-        if rows.is_empty() {
-            return;
-        }
         self.prompt_rows = rows
             .into_iter()
             .map(|row| PromptRow {
+                id: row.id,
+                source: row.source,
+                subcategory: row.subcategory,
+                scope: row.scope,
                 en: row.en,
                 zh: row.zh,
                 category: row.category,
@@ -2328,6 +2472,8 @@ impl PrototypeApp {
         self.trash_selected.clear();
         self.favorite_rename_id = None;
         self.favorite_rename_name.clear();
+        self.prompt_tools_open = false;
+        self.prompt_tools_scroll = 0.0;
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -3325,6 +3471,281 @@ impl PrototypeApp {
                         error: None,
                     },
                 );
+            }
+            CaptureAction::PromptToolsMenuOpen => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.prompt_tools_open = true;
+                self.prompt_tools_scroll = 0.0;
+            }
+            CaptureAction::PromptToolsManageOpen => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.modal = Some(Modal::PromptToolLinks {
+                    links: load_prompt_tool_links(&self.data_dir),
+                    editing_id: None,
+                    name: String::new(),
+                    url: String::new(),
+                    icon: String::new(),
+                    error: None,
+                    pending_delete: None,
+                    scroll: 0.0,
+                });
+            }
+            CaptureAction::PromptTemplateEditOpen => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                if let Some(template) = self.prompt_templates.first() {
+                    self.modal = Some(Modal::EditTemplate {
+                        id: template.id.clone(),
+                        name: template.name.clone(),
+                        content: template.content.clone(),
+                        kind: if template.kind.trim().is_empty() {
+                            "positive".to_owned()
+                        } else {
+                            template.kind.clone()
+                        },
+                        category: template.category.clone(),
+                        error: None,
+                    });
+                }
+            }
+            CaptureAction::PromptCustomDeleteConfirm => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                let rows = comfy_core::library::load_prompt_display_rows(&self.data_dir);
+                if let Some(row) = rows
+                    .iter()
+                    .find(|row| row.source == CUSTOM_PROMPT_SOURCE && !row.id.is_empty())
+                {
+                    let label = if !row.zh.is_empty() {
+                        row.zh.clone()
+                    } else {
+                        row.en.clone()
+                    };
+                    self.modal = Some(Modal::ConfirmDeletePromptEntry {
+                        id: row.id.clone(),
+                        label,
+                    });
+                }
+            }
+            CaptureAction::PromptToolLinkAddFlow => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                let link = PromptToolLink {
+                    id: String::new(),
+                    name: "Civitai 提示词".to_owned(),
+                    url: "https://civitai.com/tags".to_owned(),
+                    icon: "CV".to_owned(),
+                };
+                match add_prompt_tool_link(&self.data_dir, link) {
+                    Ok(saved) => self.set_status(format!("已添加链接：{}", saved.name)),
+                    Err(error) => self.set_status(format!("添加链接失败：{error}")),
+                }
+                self.modal = Some(Modal::PromptToolLinks {
+                    links: load_prompt_tool_links(&self.data_dir),
+                    editing_id: None,
+                    name: String::new(),
+                    url: String::new(),
+                    icon: String::new(),
+                    error: None,
+                    pending_delete: None,
+                    scroll: 0.0,
+                });
+            }
+            CaptureAction::PromptToolLinkEditFlow => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                let mut links = load_prompt_tool_links(&self.data_dir);
+                if links.is_empty() {
+                    if let Ok(saved) = add_prompt_tool_link(
+                        &self.data_dir,
+                        PromptToolLink {
+                            id: String::new(),
+                            name: "Civitai 提示词".to_owned(),
+                            url: "https://civitai.com/tags".to_owned(),
+                            icon: "CV".to_owned(),
+                        },
+                    ) {
+                        links.push(saved);
+                    }
+                }
+                if let Some(first) = links.first() {
+                    let updated = PromptToolLink {
+                        id: first.id.clone(),
+                        name: "Civitai 标签库".to_owned(),
+                        url: "https://civitai.com/tags?sort=most%20reactions".to_owned(),
+                        icon: "CT".to_owned(),
+                    };
+                    match update_prompt_tool_link(&self.data_dir, &first.id, updated) {
+                        Ok(()) => self.set_status("链接已更新"),
+                        Err(error) => self.set_status(format!("更新链接失败：{error}")),
+                    }
+                }
+                self.modal = Some(Modal::PromptToolLinks {
+                    links: load_prompt_tool_links(&self.data_dir),
+                    editing_id: None,
+                    name: String::new(),
+                    url: String::new(),
+                    icon: String::new(),
+                    error: None,
+                    pending_delete: None,
+                    scroll: 0.0,
+                });
+            }
+            CaptureAction::PromptToolLinkDeleteFlow => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                let mut links = load_prompt_tool_links(&self.data_dir);
+                if links.is_empty() {
+                    if let Ok(saved) = add_prompt_tool_link(
+                        &self.data_dir,
+                        PromptToolLink {
+                            id: String::new(),
+                            name: "Civitai 提示词".to_owned(),
+                            url: "https://civitai.com/tags".to_owned(),
+                            icon: "CV".to_owned(),
+                        },
+                    ) {
+                        links.push(saved);
+                    }
+                }
+                if let Some(first) = links.first() {
+                    match delete_prompt_tool_link(&self.data_dir, &first.id) {
+                        Ok(()) => self.set_status("链接已删除"),
+                        Err(error) => self.set_status(format!("删除链接失败：{error}")),
+                    }
+                }
+                self.modal = Some(Modal::PromptToolLinks {
+                    links: load_prompt_tool_links(&self.data_dir),
+                    editing_id: None,
+                    name: String::new(),
+                    url: String::new(),
+                    icon: String::new(),
+                    error: None,
+                    pending_delete: None,
+                    scroll: 0.0,
+                });
+            }
+            CaptureAction::PromptTemplateEditFlow => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                if let Some(template) = self.prompt_templates.first().cloned() {
+                    let content = format!("{}, ultra detailed", template.content);
+                    self.submit_modal(
+                        ctx,
+                        Modal::EditTemplate {
+                            id: template.id.clone(),
+                            name: "夜景人像（已编辑）".to_owned(),
+                            content,
+                            kind: "positive".to_owned(),
+                            category: "自定义".to_owned(),
+                            error: None,
+                        },
+                    );
+                }
+            }
+            CaptureAction::PromptTemplateDeleteFlow => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                if let Some(template) = self.prompt_templates.last().cloned() {
+                    self.submit_modal(
+                        ctx,
+                        Modal::ConfirmDeleteTemplate {
+                            id: template.id,
+                            name: template.name,
+                        },
+                    );
+                }
+            }
+            CaptureAction::PromptCustomDeleteFlow => {
+                self.gate = GateScreen::Prompt;
+                let rows = comfy_core::library::load_prompt_display_rows(&self.data_dir);
+                if let Some(row) = rows
+                    .iter()
+                    .find(|row| row.source == CUSTOM_PROMPT_SOURCE && !row.id.is_empty())
+                {
+                    let label = if !row.zh.is_empty() {
+                        row.zh.clone()
+                    } else {
+                        row.en.clone()
+                    };
+                    self.submit_modal(
+                        ctx,
+                        Modal::ConfirmDeletePromptEntry {
+                            id: row.id.clone(),
+                            label,
+                        },
+                    );
+                    self.prompt_loaded = true;
+                    self.prompt_requested = false;
+                }
+            }
+            CaptureAction::PromptClearExternalFlow => {
+                self.gate = GateScreen::Prompt;
+                let import_path = self.data_dir.join("clear-import.csv");
+                let _ = std::fs::write(
+                    &import_path,
+                    "clear flow prompt,default,default,清空流程词条\n",
+                );
+                let _ = import_prompt_entries_from_path(&self.data_dir, &import_path);
+                let _ = std::fs::remove_file(&import_path);
+                self.reload_prompt_rows();
+                match clear_external_imports(&self.data_dir) {
+                    Ok(count) => {
+                        self.reload_prompt_rows();
+                        self.prompt_loaded = true;
+                        self.prompt_requested = false;
+                        self.sync_prompt_state_with_rows();
+                        self.set_status(format!("已清空 {count} 条外部导入词条"));
+                    }
+                    Err(error) => self.set_status(format!("清空导入失败：{error}")),
+                }
+            }
+            CaptureAction::PromptStateFlow => {
+                self.gate = GateScreen::Prompt;
+                self.prompt_loaded = true;
+                self.prompt_requested = false;
+                self.prompt_real = true;
+                self.prompt_editor = PromptEditorTab::Negative;
+                self.prompt_category = None;
+                self.prompt_page = 1;
+                self.prompt_assistant_state.items_per_page = 24;
+                self.prompt_assistant_state.favorite_ids = self
+                    .prompt_rows
+                    .iter()
+                    .filter(|row| !row.id.is_empty())
+                    .take(2)
+                    .map(|row| row.id.clone())
+                    .collect();
+                self.prompt_assistant_state.recent_ids = self
+                    .prompt_rows
+                    .iter()
+                    .filter(|row| !row.id.is_empty())
+                    .skip(2)
+                    .take(3)
+                    .map(|row| row.id.clone())
+                    .collect();
+                self.prompt_state_loaded = true;
+                self.prompt_state_dirty = true;
             }
         }
         if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {

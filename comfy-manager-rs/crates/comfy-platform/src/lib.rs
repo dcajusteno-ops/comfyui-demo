@@ -126,3 +126,27 @@ pub fn open_file(path: &Path) -> bool {
         Command::new("xdg-open").arg(path).spawn().is_ok()
     }
 }
+
+/// Opens a URL with the system default browser.
+pub fn open_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        Command::new("rundll32")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(trimmed)
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg(trimmed).spawn().is_ok()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open").arg(trimmed).spawn().is_ok()
+    }
+}

@@ -892,6 +892,10 @@ pub fn load_custom_prompt_entries(data_dir: &Path) -> Vec<PromptLibraryEntry> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PromptDisplayRow {
+    pub id: String,
+    pub source: String,
+    pub subcategory: String,
+    pub scope: String,
     pub en: String,
     pub zh: String,
     pub category: String,
@@ -900,14 +904,26 @@ pub struct PromptDisplayRow {
 #[derive(Deserialize, Default)]
 struct RawPromptDisplayRow {
     #[serde(default)]
+    id: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
     category: String,
+    #[serde(default)]
+    subcategory: String,
+    #[serde(default)]
+    scope: String,
     #[serde(default)]
     text_en: String,
     #[serde(default)]
     text_zh: String,
 }
 
-fn push_prompt_display_row(raw: RawPromptDisplayRow, rows: &mut Vec<PromptDisplayRow>) {
+fn push_prompt_display_row(
+    raw: RawPromptDisplayRow,
+    default_source: &str,
+    rows: &mut Vec<PromptDisplayRow>,
+) {
     let en_raw = raw.text_en.trim();
     let zh_raw = raw.text_zh.trim();
     let en = if !en_raw.is_empty() {
@@ -928,11 +944,24 @@ fn push_prompt_display_row(raw: RawPromptDisplayRow, rows: &mut Vec<PromptDispla
     } else {
         raw.category.trim().to_owned()
     };
-    rows.push(PromptDisplayRow { en, zh, category });
+    let source = if raw.source.trim().is_empty() {
+        default_source.to_owned()
+    } else {
+        raw.source.trim().to_owned()
+    };
+    rows.push(PromptDisplayRow {
+        id: raw.id.trim().to_owned(),
+        source,
+        subcategory: raw.subcategory.trim().to_owned(),
+        scope: raw.scope.trim().to_owned(),
+        en,
+        zh,
+        category,
+    });
 }
 
 /// Loads only the fields needed by the prompt assistant UI, avoiding materializing the
-/// multi-megabyte prompt library entries (search_text, preview, ids, ...) in memory.
+/// multi-megabyte prompt library entries (search_text, preview, ...) in memory.
 pub fn load_prompt_display_rows(data_dir: &Path) -> Vec<PromptDisplayRow> {
     let mut rows = Vec::new();
     let system: Vec<RawPromptDisplayRow> = read_json(&prompt_library_file(data_dir))
@@ -940,14 +969,14 @@ pub fn load_prompt_display_rows(data_dir: &Path) -> Vec<PromptDisplayRow> {
         .flatten()
         .unwrap_or_default();
     for raw in system {
-        push_prompt_display_row(raw, &mut rows);
+        push_prompt_display_row(raw, "系统词库", &mut rows);
     }
     let custom: Vec<RawPromptDisplayRow> = read_json(&custom_prompt_entries_file(data_dir))
         .ok()
         .flatten()
         .unwrap_or_default();
     for raw in custom {
-        push_prompt_display_row(raw, &mut rows);
+        push_prompt_display_row(raw, CUSTOM_PROMPT_SOURCE, &mut rows);
     }
     rows
 }
@@ -1107,12 +1136,16 @@ mod tests {
         .unwrap();
         let rows = load_prompt_display_rows(&dir);
         assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].id, "1");
+        assert_eq!(rows[0].source, "test");
         assert_eq!(rows[0].en, "a cat");
         assert_eq!(rows[0].zh, "猫");
         assert_eq!(rows[0].category, "cat");
+        assert_eq!(rows[1].source, "系统词库");
         assert_eq!(rows[1].en, "只有中文");
         assert_eq!(rows[1].zh, "");
         assert_eq!(rows[1].category, "未分类");
+        assert_eq!(rows[2].source, "我的词库");
         assert_eq!(rows[2].en, "my tag");
         assert_eq!(rows[2].zh, "");
         assert_eq!(rows[2].category, "我的词条");
