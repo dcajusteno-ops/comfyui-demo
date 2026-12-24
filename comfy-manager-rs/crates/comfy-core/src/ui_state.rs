@@ -15,6 +15,7 @@ pub const THEME_LIGHT: &str = "light";
 #[serde(rename_all = "camelCase", default)]
 pub struct UiState {
     pub theme: String,
+    pub stacking_enabled: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -23,6 +24,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             theme: THEME_DARK.to_owned(),
+            stacking_enabled: true,
             extra: Map::new(),
         }
     }
@@ -60,6 +62,16 @@ pub fn load_theme_preference(data_dir: &Path) -> String {
 pub fn save_theme_preference(data_dir: &Path, theme: &str) -> Result<()> {
     let mut state = load_ui_state(data_dir);
     state.theme = normalize_theme(theme);
+    save_ui_state(data_dir, &state)
+}
+
+pub fn load_stacking_preference(data_dir: &Path) -> bool {
+    load_ui_state(data_dir).stacking_enabled
+}
+
+pub fn save_stacking_preference(data_dir: &Path, enabled: bool) -> Result<()> {
+    let mut state = load_ui_state(data_dir);
+    state.stacking_enabled = enabled;
     save_ui_state(data_dir, &state)
 }
 
@@ -106,5 +118,19 @@ mod tests {
         assert_eq!(normalize_theme(""), THEME_DARK);
         assert_eq!(normalize_theme("sepia"), THEME_DARK);
         assert_eq!(normalize_theme(" Light "), THEME_LIGHT);
+    }
+
+    #[test]
+    fn stacking_preference_defaults_true_and_round_trips() {
+        let dir = temp_dir("stacking");
+        assert!(load_stacking_preference(&dir));
+        save_stacking_preference(&dir, false).unwrap();
+        assert!(!load_stacking_preference(&dir));
+        save_theme_preference(&dir, THEME_LIGHT).unwrap();
+        assert!(!load_stacking_preference(&dir));
+        save_stacking_preference(&dir, true).unwrap();
+        assert!(load_stacking_preference(&dir));
+        assert_eq!(load_theme_preference(&dir), THEME_LIGHT);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

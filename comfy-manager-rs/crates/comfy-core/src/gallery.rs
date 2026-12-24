@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -46,6 +46,12 @@ pub struct GalleryImage {
     pub has_metadata: bool,
     pub has_workflow: bool,
     pub metadata_scanned: bool,
+    #[serde(skip)]
+    pub stack_children: Vec<GalleryImage>,
+    #[serde(skip)]
+    pub is_stack_primary: bool,
+    #[serde(skip)]
+    pub stack_count: usize,
 }
 
 /// Scans managed roots and merges cached metadata into each image entry.
@@ -105,6 +111,7 @@ pub struct PageQuery {
     pub active_date_preset: String,
     pub active_date_start: String,
     pub active_date_end: String,
+    pub stacking_enabled: bool,
 }
 
 impl Default for PageQuery {
@@ -124,6 +131,7 @@ impl Default for PageQuery {
             active_date_preset: String::new(),
             active_date_start: String::new(),
             active_date_end: String::new(),
+            stacking_enabled: false,
         }
     }
 }
@@ -398,6 +406,68 @@ pub fn matches_query(
         .any(|part| normalize_search_value(part).contains(&normalized_query))
 }
 
+pub fn stack_key(image: &GalleryImage) -> String {
+    if !image.prompt.trim().is_empty() {
+        let model = if image.model.is_empty() {
+            "unknown"
+        } else {
+            image.model.as_str()
+        };
+        let prompt: String = image.prompt.chars().take(100).collect();
+        format!("meta_{model}_{prompt}")
+    } else if let Some((stem, ext)) = image.name.rsplit_once('.') {
+        let trimmed = stem
+            .trim_end_matches('_')
+            .trim_end_matches(|ch: char| ch.is_ascii_digit())
+            .trim_end_matches('_');
+        format!("name_{trimmed}.{ext}")
+    } else {
+        format!("name_{}", image.name)
+    }
+}
+
+fn compare_mod_time_desc(left: &GalleryImage, right: &GalleryImage) -> std::cmp::Ordering {
+    let left_time = mod_time_system_time(&left.mod_time);
+    let right_time = mod_time_system_time(&right.mod_time);
+    match (left_time, right_time) {
+        (Some(left_time), Some(right_time)) => right_time.cmp(&left_time),
+        _ => right.mod_time.cmp(&left.mod_time),
+    }
+}
+
+/// Mirrors Go `useImageStacks`: folds images sharing a prompt/model or filename key.
+pub fn stack_images(images: &[GalleryImage], enabled: bool) -> Vec<GalleryImage> {
+    if !enabled {
+        return images.to_vec();
+    }
+    let mut groups: Vec<Vec<GalleryImage>> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for image in images {
+        let key = stack_key(image);
+        if let Some(&position) = index.get(&key) {
+            groups[position].push(image.clone());
+        } else {
+            index.insert(key, groups.len());
+            groups.push(vec![image.clone()]);
+        }
+    }
+    let mut result: Vec<GalleryImage> = Vec::with_capacity(groups.len());
+    for mut group in groups {
+        if group.len() > 1 {
+            group.sort_by(compare_mod_time_desc);
+            let mut primary = group.remove(0);
+            primary.stack_count = group.len() + 1;
+            primary.is_stack_primary = true;
+            primary.stack_children = group;
+            result.push(primary);
+        } else if let Some(image) = group.into_iter().next() {
+            result.push(image);
+        }
+    }
+    result.sort_by(compare_mod_time_desc);
+    result
+}
+
 pub fn paginate(
     images: &[GalleryImage],
     query: &PageQuery,
@@ -411,13 +481,19 @@ pub fn paginate(
     sort_images(&mut filtered, &query.sort_by, &query.sort_order);
 
     let total = filtered.len();
+    let stacked = if query.stacking_enabled && images.len() < 3000 {
+        stack_images(&filtered, true)
+    } else {
+        filtered
+    };
+    let visible_total = stacked.len();
     let page_size = if query.page_size == 0 {
         50
     } else {
         query.page_size.min(500)
     };
-    let total_pages = if total > 0 {
-        total.div_ceil(page_size as usize) as u32
+    let total_pages = if visible_total > 0 {
+        visible_total.div_ceil(page_size as usize) as u32
     } else {
         0
     };
@@ -429,9 +505,9 @@ pub fn paginate(
         query.page
     };
     let start = ((page.saturating_sub(1)) * page_size) as usize;
-    let end = (start + page_size as usize).min(total);
-    let items = if start < total && start < end {
-        filtered[start..end].to_vec()
+    let end = (start + page_size as usize).min(visible_total);
+    let items = if start < visible_total && start < end {
+        stacked[start..end].to_vec()
     } else {
         Vec::new()
     };
@@ -441,7 +517,7 @@ pub fn paginate(
         page,
         page_size,
         total_pages,
-        has_more: end < total,
+        has_more: end < visible_total,
     }
 }
 
@@ -684,5 +760,59 @@ mod tests {
         assert_eq!(images[0].width, 1024);
         assert_eq!(images[0].model, "modelX");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn stack_key_matches_go_filename_heuristic() {
+        let mut image = sample_image("a.png", "ComfyUI_00001_.png", "2026-12-23T00:00:00Z", 1);
+        assert_eq!(stack_key(&image), "name_ComfyUI.png");
+        image.name = "foo_001_002.png".into();
+        assert_eq!(stack_key(&image), "name_foo_001.png");
+        image.name = "foo_123.png".into();
+        assert_eq!(stack_key(&image), "name_foo.png");
+        image.name = "stray_root.png".into();
+        assert_eq!(stack_key(&image), "name_stray_root.png");
+        image.name = "noext".into();
+        assert_eq!(stack_key(&image), "name_noext");
+        image.prompt = "a cat".into();
+        image.model = "modelX".into();
+        assert_eq!(stack_key(&image), "meta_modelX_a cat");
+    }
+
+    #[test]
+    fn paginate_folds_stacks_when_enabled() {
+        let context = PageFilterContext {
+            favorites: &[],
+            image_tags: &Default::default(),
+            tags: &[],
+            notes: &Default::default(),
+        };
+        let mut first = sample_image("a.png", "ComfyUI_00001_.png", "2026-12-23T10:00:00Z", 1);
+        first.prompt = "same prompt".into();
+        first.model = "modelX".into();
+        let mut second = sample_image("b.png", "ComfyUI_00002_.png", "2026-12-23T11:00:00Z", 1);
+        second.prompt = "same prompt".into();
+        second.model = "modelX".into();
+        let third = sample_image("c.png", "other.png", "2026-12-23T09:00:00Z", 1);
+        let images = vec![first, second, third];
+        let query = PageQuery {
+            stacking_enabled: true,
+            ..PageQuery::default()
+        };
+        let result = paginate(&images, &query, &context);
+        assert_eq!(result.total, 3);
+        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.total_pages, 1);
+        let primary = result
+            .items
+            .iter()
+            .find(|item| item.is_stack_primary)
+            .expect("stack primary");
+        assert_eq!(primary.stack_count, 2);
+        assert_eq!(primary.rel_path, "b.png");
+        assert_eq!(primary.stack_children.len(), 1);
+        assert_eq!(primary.stack_children[0].rel_path, "a.png");
+        let disabled = paginate(&images, &PageQuery::default(), &context);
+        assert_eq!(disabled.items.len(), 3);
     }
 }

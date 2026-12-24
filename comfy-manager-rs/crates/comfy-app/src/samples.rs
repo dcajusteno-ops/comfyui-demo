@@ -198,6 +198,7 @@ pub fn build_demo() -> DemoData {
             has_metadata: true,
             has_workflow: false,
             metadata_scanned: true,
+            ..GalleryImage::default()
         };
         items.push(item);
         details.insert(rel_path.clone(), metadata);

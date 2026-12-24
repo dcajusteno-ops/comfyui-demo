@@ -147,6 +147,7 @@ impl PrototypeApp {
             .position(|item| item.rel_path == rel_path)
             .unwrap_or(0);
         self.lightbox_items = recent.to_vec();
+        self.lightbox_stack_index = 0;
         self.lightbox_index = index;
         self.lightbox_return = GateScreen::Home;
         self.preview = None;

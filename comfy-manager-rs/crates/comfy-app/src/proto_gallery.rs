@@ -75,8 +75,12 @@ impl PrototypeApp {
             egui::pos2(refresh_rect.left() - 6.0 - 36.0, controls_y),
             Vec2::splat(36.0),
         );
+        let stack_rect = Rect::from_min_size(
+            egui::pos2(sliders_rect.left() - 6.0 - 36.0, controls_y),
+            Vec2::splat(36.0),
+        );
         let sort_rect = Rect::from_min_size(
-            egui::pos2(sliders_rect.left() - 8.0 - 108.0, controls_y),
+            egui::pos2(stack_rect.left() - 8.0 - 108.0, controls_y),
             Vec2::new(108.0, 36.0),
         );
         let lora_rect = Rect::from_min_size(
@@ -135,6 +139,54 @@ impl PrototypeApp {
         let sort_label = crate::SORT_MODES[self.sort_index.min(crate::SORT_MODES.len() - 1)].2;
         if self.select_pill(ctx, ui, sort_rect, sort_label, "sort") {
             self.sort_index = (self.sort_index + 1) % crate::SORT_MODES.len();
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+        let stack_response = ui.interact(
+            stack_rect,
+            Id::unique("gallery-stack-toggle"),
+            Sense::click(),
+        );
+        if stack_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if stack_response.hovered() {
+            widgets::fill_rounded(&painter, stack_rect, 10.0, theme.accent());
+        } else if self.stacking_enabled {
+            let primary = theme.primary();
+            widgets::fill_rounded(
+                &painter,
+                stack_rect,
+                10.0,
+                Color32::from_rgba_unmultiplied(primary.r(), primary.g(), primary.b(), 26),
+            );
+        }
+        self.paint_icon(
+            ctx,
+            &painter,
+            "Layers",
+            Rect::from_center_size(stack_rect.center(), Vec2::splat(16.0)),
+            if self.stacking_enabled {
+                theme.primary()
+            } else {
+                theme.muted_fg()
+            },
+        );
+        if stack_response.clicked() {
+            self.stacking_enabled = !self.stacking_enabled;
+            let enabled = self.stacking_enabled;
+            if let Err(error) =
+                comfy_core::ui_state::save_stacking_preference(&self.data_dir, enabled)
+            {
+                self.set_status(format!("保存连拍叠图设置失败：{error}"));
+            } else {
+                self.set_status(if enabled {
+                    "已开启连拍叠图"
+                } else {
+                    "已关闭连拍叠图"
+                });
+            }
             self.page = 1;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
@@ -417,6 +469,48 @@ impl PrototypeApp {
                     "Image",
                     Rect::from_center_size(image_rect.center(), Vec2::splat(34.0)),
                     theme.muted_fg(),
+                );
+            }
+
+            if item.is_stack_primary && item.stack_count > 1 {
+                let badge_w = 44.0;
+                let badge_h = 24.0;
+                let badge_rect = Rect::from_min_size(
+                    egui::pos2(
+                        image_rect.right() - 12.0 - badge_w,
+                        image_rect.bottom() - 12.0 - badge_h,
+                    ),
+                    Vec2::new(badge_w, badge_h),
+                );
+                widgets::fill_rounded(
+                    &grid_painter,
+                    badge_rect,
+                    12.0,
+                    Color32::from_black_alpha(153),
+                );
+                widgets::stroke_rounded(
+                    &grid_painter,
+                    badge_rect,
+                    12.0,
+                    Color32::from_white_alpha(102),
+                    2.0,
+                );
+                self.paint_icon(
+                    ctx,
+                    &grid_painter,
+                    "Layers",
+                    Rect::from_center_size(
+                        egui::pos2(badge_rect.left() + 16.0, badge_rect.center().y),
+                        Vec2::splat(14.0),
+                    ),
+                    Color32::WHITE,
+                );
+                grid_painter.text(
+                    egui::pos2(badge_rect.left() + 28.0, badge_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    item.stack_count.to_string(),
+                    fonts::mono(11.0),
+                    Color32::WHITE,
                 );
             }
 

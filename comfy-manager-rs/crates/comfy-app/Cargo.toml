@@ -12,6 +12,7 @@ eframe.workspace = true
 egui.workspace = true
 image.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 comfy-core = { path = "../comfy-core" }
 comfy-media = { path = "../comfy-media" }
 comfy-ui = { path = "../comfy-ui" }

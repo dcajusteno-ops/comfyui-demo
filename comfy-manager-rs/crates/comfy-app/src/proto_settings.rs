@@ -567,6 +567,27 @@ impl PrototypeApp {
             if self.settings_toggle(ctx, ui, toggle_rect, value) {
                 *field(self) = !value;
                 self.save_performance();
+                match title {
+                    "优先使用缩略图" => {
+                        self.thumbs.clear();
+                        self.thumb_requests.clear();
+                        self.thumb_failed.clear();
+                        self.refresh_page(ctx);
+                    }
+                    "后台预热预览变体" => {
+                        self.variant_warmup_key.clear();
+                        self.refresh_page(ctx);
+                    }
+                    "延迟元数据加载" if !self.perf.metadata_lazy => {
+                        let items = self.all_items.clone();
+                        for item in &items {
+                            if !item.metadata_scanned {
+                                self.request_metadata(item);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
             y += row_h;
         }

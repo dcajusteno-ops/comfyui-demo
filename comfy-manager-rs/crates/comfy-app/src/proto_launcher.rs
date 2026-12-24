@@ -1500,7 +1500,7 @@ impl PrototypeApp {
                 self.auto_rules = comfy_core::auto_rules::load_auto_rules_store(&self.data_dir);
             }
             "compact-window" => {
-                self.set_status("灵动小窗将在后续版本提供");
+                self.enter_compact_window(ctx);
             }
             "always-on-top" => {
                 self.always_on_top = !self.always_on_top;

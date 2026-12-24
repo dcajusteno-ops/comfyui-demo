@@ -22,6 +22,7 @@ pub enum WorkerRequest {
     LoadThumb {
         root_dir: PathBuf,
         rel_path: String,
+        kind: String,
     },
     LoadPreview {
         root_dir: PathBuf,
@@ -35,6 +36,11 @@ pub enum WorkerRequest {
         size: i64,
     },
     LoadPromptLibrary,
+    WarmVariants {
+        root_dir: PathBuf,
+        items: Vec<String>,
+        preview_limit: usize,
+    },
 }
 
 pub enum WorkerEvent {
@@ -170,6 +176,11 @@ struct WarmupTask {
     size: i64,
 }
 
+struct VariantTask {
+    rel_path: String,
+    preview: bool,
+}
+
 struct WorkerState {
     data_dir: PathBuf,
     diag: bool,
@@ -181,6 +192,8 @@ struct WorkerState {
     warmup_skipped: HashSet<String>,
     warmup_done: usize,
     warmup_total: usize,
+    variant_root: PathBuf,
+    variant_warmup: VecDeque<VariantTask>,
 }
 
 impl WorkerState {
@@ -222,6 +235,7 @@ impl WorkerState {
                 self.warmup_skipped.clear();
                 self.warmup_done = 0;
                 self.warmup_total = self.warmup.len();
+                self.variant_warmup.clear();
                 if self.diag {
                     eprintln!("[diag] metadata warmup queued {} images", self.warmup_total);
                 }
@@ -230,8 +244,12 @@ impl WorkerState {
                     custom_roots: roots,
                 });
             }
-            WorkerRequest::LoadThumb { root_dir, rel_path } => {
-                let result = ensure_variant(&self.data_dir, &root_dir, "thumb", &rel_path)
+            WorkerRequest::LoadThumb {
+                root_dir,
+                rel_path,
+                kind,
+            } => {
+                let result = ensure_variant(&self.data_dir, &root_dir, &kind, &rel_path)
                     .and_then(|path| decode_rgba(&path));
                 match result {
                     Ok(decoded) => {
@@ -296,7 +314,48 @@ impl WorkerState {
                 let rows = load_prompt_display_rows(&self.data_dir);
                 let _ = tx.send(WorkerEvent::PromptLibraryReady { rows });
             }
+            WorkerRequest::WarmVariants {
+                root_dir,
+                items,
+                preview_limit,
+            } => {
+                self.variant_root = root_dir;
+                self.variant_warmup.clear();
+                for (index, rel_path) in items.into_iter().enumerate() {
+                    self.variant_warmup.push_back(VariantTask {
+                        rel_path,
+                        preview: index < preview_limit,
+                    });
+                }
+                if self.diag {
+                    eprintln!(
+                        "[diag] variant warmup queued {} images (preview {})",
+                        self.variant_warmup.len(),
+                        preview_limit
+                    );
+                }
+            }
         }
+    }
+
+    fn process_one_variant(&mut self) -> bool {
+        let Some(task) = self.variant_warmup.pop_front() else {
+            return false;
+        };
+        if self.variant_root.as_os_str().is_empty() {
+            return false;
+        }
+        let kind = if task.preview { "preview" } else { "thumb" };
+        if let Err(error) = ensure_variant(&self.data_dir, &self.variant_root, kind, &task.rel_path)
+        {
+            if self.diag {
+                eprintln!(
+                    "[diag] variant warmup failed {} ({kind}): {error}",
+                    task.rel_path
+                );
+            }
+        }
+        true
     }
 
     fn process_one_warmup(&mut self, tx: &Sender<WorkerEvent>) -> bool {
@@ -352,12 +411,14 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
         warmup_skipped: HashSet::new(),
         warmup_done: 0,
         warmup_total: 0,
+        variant_root: PathBuf::new(),
+        variant_warmup: VecDeque::new(),
     };
     let explicit_interval = Duration::from_millis(600);
     let warmup_interval = Duration::from_millis(2500);
 
     loop {
-        if !state.warmup.is_empty() {
+        if !state.warmup.is_empty() || !state.variant_warmup.is_empty() {
             match rx.try_recv() {
                 Ok(request) => {
                     state.handle_request(request, &tx);
@@ -369,7 +430,11 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
                     continue;
                 }
                 Err(TryRecvError::Empty) => {
-                    state.process_one_warmup(&tx);
+                    if !state.variant_warmup.is_empty() {
+                        state.process_one_variant();
+                    } else {
+                        state.process_one_warmup(&tx);
+                    }
                     state.flush_if_due(if state.warmup.is_empty() {
                         explicit_interval
                     } else {

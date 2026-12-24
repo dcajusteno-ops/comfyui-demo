@@ -648,6 +648,7 @@ name = "comfy-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "comfy-core",
  "comfy-media",
  "comfy-platform",

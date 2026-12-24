@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十三切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十七切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化 + 收藏分组/自定义目录/回收站批量 + 提示词扩展 + 灵动小窗/批次概览/连拍叠图/性能开关已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24，Phase 1 第十五切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作；第十三切片补齐壁纸、个人资料与主题持久化；第十四切片补齐收藏分组管理、自定义目录编辑/排序/置顶与回收站批量操作；第十五切片补齐提示词扩展（工具链接下拉与管理弹窗、模板编辑/删除、自定义词条删除确认、清除外部导入、助手状态持久化与每页 8/12/24/48 切换）。92 个测试通过（core 77 + media 4 + platform 3 + ui 8）。下一步是灵动小窗、托盘/单实例/关闭行为、灯箱批次概览、性能开关接入与 JPEG/WebP 元数据解析。
+> **最新状态（2026-12-24，Phase 1 第十七切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作；第十三切片补齐壁纸、个人资料与主题持久化；第十四切片补齐收藏分组管理、自定义目录编辑/排序/置顶与回收站批量操作；第十五切片补齐提示词扩展（工具链接下拉与管理弹窗、模板编辑/删除、自定义词条删除确认、清除外部导入、助手状态持久化与每页 8/12/24/48 切换）；第十六切片补齐灵动小窗、灯箱批次概览与性能开关接入；第十七切片补齐连拍叠图（图库折叠/角标、灯箱 StackFan 与 ↑/↓ 组内切换、`ui-state.json` 持久化）。97 个测试通过（core 80 + media 4 + platform 3 + ui 8 + app 2）。Go v3.3.1 的 117 个导出方法与 42 个业务组件已全部覆盖；剩余仅最终回归与用户手动验证（鼠标交互、原生文件框、中文 IME）。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）、第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）、第十一切片（批量选择、批量操作、A/B 对比、导出）、第十二切片（拖拽导入、按日期整理、打开文件位置/文件/根目录）与第十三切片（壁纸、个人资料、主题持久化）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）、第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）、第十一切片（批量选择、批量操作、A/B 对比、导出）、第十二切片（拖拽导入、按日期整理、打开文件位置/文件/根目录）、第十三切片（壁纸、个人资料、主题持久化）、第十四切片（收藏分组管理、自定义目录编辑/排序/置顶、回收站批量）、第十五切片（提示词扩展）、第十六切片（灵动小窗、批次概览、性能开关）与第十七切片（连拍叠图）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,21 +49,18 @@
 
 ## 4. 下一步
 
-Phase 1 第十三切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第十七切片已落地（见 §6 最近会话记录）。Go v3.3.1 的 117 个导出方法与 42 个业务组件已全部覆盖，当前待办：
 
-1. **继续 Phase 1 功能移植**（按优先级）：
-   - 灵动小窗（CompactWindow：ShowCompactWindow / RestoreMainWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为（GetWindowBehaviorSettings / Shutdown）
-   - 收藏分组重命名与图片分组管理（UpdateFavoriteGroup / SetImageFavoriteGroups / AddImageToFavoriteGroup / RemoveImageFromFavoriteGroup）
-   - 自定义根目录编辑 / 移动 / 置顶（UpdateCustomRoot / MoveCustomRoot / PinCustomRoot）
-   - 回收站批量恢复/删除 UI（BatchRestoreTrash / BatchDeleteTrash，核心函数已有）
-   - 提示词工具链接 / 助手状态 / 文本导入 / 模板更新删除 / 自定义词条删除（PromptToolLinks、PromptAssistantState、ImportCustomPromptsFromText、Update/DeletePromptTemplate、DeleteCustomPromptEntry、ClearExternalImports）
-   - 灯箱批次概览（BatchOverview）
-   - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
-   - JPEG/WebP 元数据解析
-2. **真实数据后续**：真实图库验证与后台元数据预热已完成（见 §6 第五、六条）；仍需与 Go 版逐屏对比、验证 JPEG/WebP 元数据与大图峰值。
-3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
-4. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
-5. 注意：Rust 版回收站恢复放到 `root_dir + originalPath`；Go 版 `RestoreTrash` 是 `filepath.Join(a.imageDir, itemMeta.OriginalPath)`（上游行为待真实数据核对，如遇兼容问题再对齐）。
+1. **最终回归与人工确认**：
+   - 全页面明暗主题、真实库副本回归（图库/灯箱/提示词/设置/统计/规则/首页/文档/日期/启动器/小窗/批次概览/连拍叠图）；自动化截图与核心单测已覆盖主要流程。
+   - 用户手动验证：鼠标实际点击各按钮/弹窗、原生文件选择框、中文 IME 输入（提示词助手/搜索框）。
+   - 真实库大图峰值与长时间运行内存复测（现有数据：图库 80–91 MB PrivateWS、小窗 98 MB、批次概览捕获期 RSS 268 MB / 纹理 54 MB）。
+2. **按 Go 源码核对后的非遗漏项**：
+   - JPEG/WebP 元数据：Go v3.3.1 `GetImageMetadata` 只解析 PNG 文本块，非 PNG 仅返回宽高；Rust 行为一致，不额外解析。
+   - 托盘 / 单实例 / 关闭窗口行为：Go v3.3.1 源码不存在这些逻辑；`GetWindowBehaviorSettings` / `ToggleAlwaysOnTop` 与退出清理已实现。
+   - 灵动小窗用单窗口模式切换实现（不新建第二个 viewport）；毛玻璃用单次模糊纹理 / 近不透明遮罩近似。
+3. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
+4. 注意：Rust 版回收站恢复放到 `root_dir + originalPath`；Go 版 `RestoreTrash` 是 `filepath.Join(a.imageDir, itemMeta.OriginalPath)`（上游行为待真实数据核对，如遇兼容问题再对齐）。
 
 > 注意：用户说 C 路线“之前一直都在做、效果不显著”，不要再建议回到“只优化 Go/前端”的路线；渲染后端不要改回 wgpu。
 
@@ -504,6 +501,45 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/prompt-extras-tools-menu.jpg`、`prompt-extras-tools-manage.jpg`、`prompt-extras-tools-manage-light.jpg`、`prompt-extras-template-edit.jpg`、`prompt-extras-custom-delete.jpg`、`prompt-extras-flow-link-added.jpg`、`prompt-extras-flow-link-edited.jpg`、`prompt-extras-flow-link-deleted.jpg`、`prompt-extras-flow-template-edited.jpg`、`prompt-extras-flow-template-deleted.jpg`、`prompt-extras-flow-custom-deleted.jpg`、`prompt-extras-flow-external-cleared.jpg`、`prompt-extras-flow-state.jpg`；并更新 `prompt-real.jpg`。
 - 测试 92 个（core 77 / media 4 / platform 3 / ui 8），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第十六切片：灵动小窗 + 灯箱批次概览 + 性能开关接入）
+
+**核心（comfy-core/src/gallery.rs、ui_state.rs；comfy-app/src/worker.rs）**
+- `gallery.rs`：`GalleryImage` 增加 `#[serde(skip)]` 的 `stack_children` / `is_stack_primary` / `stack_count`（为第十七切片连拍叠图预留）；`PageQuery` 增加 `stacking_enabled`（默认 false，测试不受影响）。
+- `ui_state.rs`：`UiState` 增加 `stacking_enabled`（默认 true，缺失字段回默认，保留未知字段）；新增 `load_stacking_preference` / `save_stacking_preference`。
+- `worker.rs`：`LoadThumb` 增加 `kind`（`thumb` / `preview`）；新增 `WarmVariants { root_dir, items, preview_limit }` 与 `VariantTask` 队列；worker 在无显式请求时优先处理变体预热（`ensure_variant` 生成 thumb/preview），再处理元数据预热；扫描时清空变体队列。
+
+**界面（comfy-app/src/proto_compact.rs、proto_lightbox.rs、proto_launcher.rs、proto_settings.rs、main.rs）**
+- 新增 `proto_compact.rs`（约 2500 行）：`CompactViewMode`（最近/收藏/有备注）、`CompactDateFilter`、`CompactSort`、`CompactDisplayMode`（列表/网格）、`CompactConfirmAction`、`CompactConfirm`、`FolderRow`；`compact_window_size`（屏幕宽 30% 夹在 440–560，高 50% 夹在 520–680）、`enter_compact_window`（置顶、最小 320×260、右下角边距 22/72、80ms/180ms 二次吸附）、`restore_main_window`（最小 900×600、1440×900、恢复置顶、居中）、`poll_compact_snap`；文件夹行由 `all_items` 目录前缀构建；`compact_filtered_images` 缓存（查询/视图/日期/排序/文件夹/收藏/备注/标签/计数变化失效）；今日/7 天计数。
+- 小窗 UI：头部「灵动图库」+ 今日/7 天 + 置顶/刷新/恢复；文件夹栏与可搜索文件夹面板；控件面板（视图 tab、日期/排序/每页 60/120/240、输出、清理缓存）；选择栏（复制路径、批量收藏/取消收藏/删除）；列表/网格缩略图分页；详情页 4:3 预览（滚轮 1–4 倍缩放、拖拽平移、重置）、打开位置/收藏/两次点击删除、复制名称/路径、提示词助手回填、生成参数、标签 chips 移除/添加弹窗、备注自动保存、LoRA chips、正反向提示词/原始 Prompt/Workflow 卡片；批量删除/清理缓存确认弹窗与 toast；详情内容用子 UI clip rect 防止滚动越过头部。
+- 批次概览（`proto_lightbox.rs`）：`LightboxOverviewMode`（同日/同模型/同提示词/连拍组）；空格或胶片条 `LayoutGrid` 按钮开关；近不透明深色遮罩（alpha 252 近似 Go `bg-black/85 backdrop-blur-xl`）；头部 64px（标题 + 动态标签/数量 + 4 个 tab + 关闭 X）；网格 112px 最小卡片自适应列数、缩略图懒加载、当前图蓝色描边、悬停文件名、滚轮滚动与滚动条、点击跳转/空白关闭；Esc 优先关闭概览；分组结果按模式/当前图/列表长度缓存；`needed_rels` 包含概览条目；`ensure_preview_for` 提取为 `pub(crate)`。
+- 性能开关：`thumbPreferred=false` 时 `request_thumb` 请求 preview 变体；`backgroundVariantWarmup=true` 时 `refresh_page` 发送 `WarmVariants`（preview_limit = min(6, initialBatchSize, pageSize)）；`metadataLazy=false` 时扫描后主动请求全部未扫描元数据；设置页切换开关时清理对应缓存并刷新。
+- 工具菜单「右下角小窗」改为调用 `enter_compact_window`；`COMFY_START_SCREEN=compact` 直接进入小窗；截图模式新增 `--shots-compact`（11 张）、`--shots-compact-flow`（8 张）、`--shots-overview`（5 张）、`--shots-overview-flow`（2 张）。
+
+**验证**
+- 合成夹具 `--shots-compact` 11 张目视检查通过（小窗 768×800 = 512×533 逻辑点 @1.5x；修复详情滚动内容越过头部、元数据复制按钮宽度）；`--shots-compact-flow` 8 张验证收藏、备注、标签、批量收藏、清理缓存、两次点击删除、回填提示词、恢复主窗；数据核对：`tags.json` 新增「灵动精选」、`image-tags.json` 3 个标签、`image-notes.json` 写入「灵动小窗备注：夜景精选」、收藏默认分组包含 00001/00002/00004、回收站元数据包含 `ComfyUI_00001_.png`、恢复主窗 1600×1000。
+- 合成夹具 `--shots-overview` 5 张（同日 4 张、同模型 1 张、同提示词 1 张、连拍组 1 张、浅色）与 `--shots-overview-flow` 2 张（跳转到批次末图、关闭概览）目视检查通过；修复了遮罩透出底层文字、头部高度/间距问题。真实库副本 `--shots-overview` 同日分组 41 张截图通过（RSS 268 MB / 纹理 54 MB；捕获等待 41 张 640px 缩略图约 12 秒，非死循环）。
+- 性能开关验证：`COMFY_DIAG` 显示 `variant warmup queued 6 images (preview 6)`；关闭 `thumbPreferred` 后 preview 变体计数增加、thumb 不变；默认开启时预热排队。真实库副本小窗内存实测 WS 145.7–146.5 MB / PrivateWS 98.1–98.6 MB / Commit 135.9–136.6 MB。
+- 截图：`screenshots/compact-list.jpg`、`compact-controls.jpg`、`compact-folder.jpg`、`compact-selection.jpg`、`compact-grid.jpg`、`compact-detail.jpg`、`compact-detail-facts.jpg`、`compact-detail-note.jpg`、`compact-confirm.jpg`、`compact-list-light.jpg`、`compact-detail-light.jpg`、`compact-flow-favorite.jpg`、`compact-flow-note.jpg`、`compact-flow-tag.jpg`、`compact-flow-batch-favorite.jpg`、`compact-flow-clear-cache.jpg`、`compact-flow-delete.jpg`、`compact-flow-prompt.jpg`、`compact-flow-restored.jpg`、`overview-day.jpg`、`overview-model.jpg`、`overview-prompt.jpg`、`overview-stack.jpg`、`overview-day-light.jpg`、`overview-flow-jump.jpg`、`overview-flow-closed.jpg`。
+- 测试 94 个（core 77 / media 4 / platform 3 / ui 8 / app 2），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
+### 2026-12-24（第十七切片：连拍叠图）
+
+**核心（comfy-core/src/gallery.rs、ui_state.rs）**
+- `gallery.rs`：新增 `stack_key`（有 Prompt 时 `meta_{model}_{prompt[..100]}`，否则文件名去尾部下划线/数字/下划线 `name_{base}.{ext}`，无扩展名 `name_{name}`，与 Go `useImageStacks` 正则一致）、`stack_images`（按 key 分组，组内与整体按修改时间倒序；多张时首张为 primary，`stack_count = len`，`stack_children` 为其余）、`paginate` 在 `query.stacking_enabled && images.len() < 3000` 时先折叠再分页（`total` 仍为未折叠总数，`total_pages`/`has_more` 按折叠后数量）；2 个新单测（文件名启发式、折叠分页）。
+- `ui_state.rs`：`stacking_enabled` 默认 true 并持久化到 `data/ui-state.json`；1 个新单测。
+
+**界面（comfy-app/src/proto_gallery.rs、proto_lightbox.rs、main.rs）**
+- 图库工具栏新增 Layers 开关（激活主色底/图标，悬停 accent；点击切换并写 `ui-state.json`，状态消息「已开启/已关闭连拍叠图」，重置到第 1 页刷新）；卡片右下角新增 Layers + 数量角标（黑底 60%、白边 2px、圆角 12）。
+- `open_lightbox` 改为优先使用当前页 `page_result.items`（与 Go 灯箱只接收当前页一致；找不到时回退 `filtered_images()` 并支持按子图定位）；新增 `lightbox_stack_index` 与 `current_lightbox_display`；`current_lightbox_rel` 返回当前显示图（子图或主图）。
+- 灯箱：↑/↓ 在连拍组内循环（`lightbox_stack_step`），←/→ 切换主图并重置组内索引；胶片条点击/概览跳转重置组内索引；`needed_rels`/`needed_rel` 包含当前显示图与 StackFan 可见窗口（最多 9 张）；`draw_stack_fan` 在胶片条上方绘制「连拍组 N / M」与旋转层叠卡（38×60、折叠间距 14、悬停展开间距 38、当前卡 1.18 倍 + 蓝色描边 + 发光、纹理用 mesh 旋转四边形、点击切换子图）。
+- 截图模式新增 `--shots-stacking`（6 张：默认折叠、滚动到角标、关闭叠图、浅色、StackFan 1/2、子图 2/2）。
+
+**验证**
+- 合成夹具 `--shots-stacking` 6 张目视检查通过：默认折叠 6→5 张，`ComfyUI_00003_` 卡片右下角显示 Layers 2 角标；关闭叠图恢复 6 张；浅色主题开关高亮正常；灯箱 StackFan 显示「连拍组 1 / 2」与「2 / 2」，子图切换后标题/预览/元数据/胶片条同步；`ui-state.json` 写入 `stackingEnabled`。
+- 真实库副本 `--shots-overview` 与 `--shots-stacking` 回归通过（真实库 14,020 张 ≥ 3000 走性能模式不折叠，与 Go 一致）。
+- 截图：`screenshots/stacking-gallery.jpg`、`stacking-gallery-badge.jpg`、`stacking-gallery-off.jpg`、`stacking-gallery-light.jpg`、`stacking-lightbox-fan.jpg`、`stacking-lightbox-child.jpg`。
+- 测试 97 个（core 80 / media 4 / platform 3 / ui 8 / app 2），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -541,13 +577,18 @@ cargo run --release -p comfy-app -- --shots-manage shots-manage
 cargo run --release -p comfy-app -- --shots-manage-flow shots-manage-flow
 cargo run --release -p comfy-app -- --shots-prompt-extras shots-prompt-extras
 cargo run --release -p comfy-app -- --shots-prompt-extras-flow shots-prompt-extras-flow
+cargo run --release -p comfy-app -- --shots-compact shots-compact
+cargo run --release -p comfy-app -- --shots-compact-flow shots-compact-flow
+cargo run --release -p comfy-app -- --shots-overview shots-overview
+cargo run --release -p comfy-app -- --shots-overview-flow shots-overview-flow
+cargo run --release -p comfy-app -- --shots-stacking shots-stacking
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 92 个测试
+cargo test --workspace                                 # 97 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

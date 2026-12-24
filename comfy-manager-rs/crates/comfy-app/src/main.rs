@@ -2,6 +2,7 @@ mod app_paths;
 mod proto_appearance;
 mod proto_batch;
 mod proto_common;
+mod proto_compact;
 mod proto_compare;
 mod proto_date;
 mod proto_docs;
@@ -37,8 +38,8 @@ use comfy_core::auto_rules::{
 };
 use comfy_core::binding::{binding_from_settings, save_output_directory};
 use comfy_core::gallery::{
-    collect_filter_options, matches_query, paginate, sort_images, GalleryImage, PageFilterContext,
-    PageQuery, PageResult,
+    collect_filter_options, matches_query, paginate, sort_images, stack_images, GalleryImage,
+    PageFilterContext, PageQuery, PageResult,
 };
 use comfy_core::health::DirectoryHealthSummary;
 use comfy_core::library::{
@@ -60,7 +61,7 @@ use comfy_core::types::{
     CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetaCacheEntry, ImageMetadata, ImageNotesMap,
     ImageTagsMap, Tag, CUSTOM_PROMPT_SOURCE,
 };
-use comfy_core::ui_state::{load_theme_preference, THEME_LIGHT};
+use comfy_core::ui_state::{load_stacking_preference, load_theme_preference, THEME_LIGHT};
 use comfy_core::utility_menu::{load_utility_menu_settings, UtilityMenuState};
 use comfy_platform::current_rss_bytes;
 use comfy_platform::hotkeys::HotkeyManager;
@@ -70,6 +71,10 @@ use comfy_ui::theme::{Theme, ThemeMode};
 use comfy_ui::widgets;
 
 use app_paths::{discover as discover_paths, AppPaths};
+use proto_compact::{
+    CompactConfirm, CompactConfirmAction, CompactDateFilter, CompactDisplayMode, CompactSort,
+    CompactViewMode,
+};
 use proto_prompt::{demo_prompt_rows, demo_templates, PromptRow};
 use proto_settings::{create_favorite_group, SettingsSection};
 use samples::{build_demo, make_image, seed_from_key, DEMO_PREFIX};
@@ -220,6 +225,14 @@ pub enum Modal {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightboxOverviewMode {
+    Day,
+    Model,
+    Prompt,
+    Stack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptEditorTab {
     Positive,
     Negative,
@@ -330,6 +343,32 @@ pub enum CaptureAction {
     PromptCustomDeleteFlow,
     PromptClearExternalFlow,
     PromptStateFlow,
+    CompactOpen,
+    CompactControlsOpen,
+    CompactFolderOpen,
+    CompactSelection,
+    CompactGrid,
+    CompactDetail,
+    CompactDetailScroll(f32),
+    CompactConfirm,
+    CompactFlowFavorite,
+    CompactFlowNote,
+    CompactFlowTag,
+    CompactFlowBatchFavorite,
+    CompactFlowClearCache,
+    CompactFlowDelete,
+    CompactFlowPrompt,
+    CompactFlowRestore,
+    LightboxOverviewOpen,
+    LightboxOverviewModel,
+    LightboxOverviewPrompt,
+    LightboxOverviewStack,
+    LightboxOverviewJumpFlow,
+    LightboxOverviewCloseFlow,
+    StackingToggle,
+    StackingGalleryScroll,
+    StackingStackFan,
+    StackingStackChild,
 }
 
 pub struct CaptureStep {
@@ -1314,6 +1353,228 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-compact" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-list.png",
+                        action: CaptureAction::CompactOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-controls.png",
+                        action: CaptureAction::CompactControlsOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-folder.png",
+                        action: CaptureAction::CompactFolderOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-selection.png",
+                        action: CaptureAction::CompactSelection,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-grid.png",
+                        action: CaptureAction::CompactGrid,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-detail.png",
+                        action: CaptureAction::CompactDetail,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-detail-facts.png",
+                        action: CaptureAction::CompactDetailScroll(420.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-detail-note.png",
+                        action: CaptureAction::CompactDetailScroll(820.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-confirm.png",
+                        action: CaptureAction::CompactConfirm,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "compact-list-light.png",
+                        action: CaptureAction::CompactOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "compact-detail-light.png",
+                        action: CaptureAction::CompactDetail,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-compact-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-favorite.png",
+                        action: CaptureAction::CompactFlowFavorite,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-note.png",
+                        action: CaptureAction::CompactFlowNote,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-tag.png",
+                        action: CaptureAction::CompactFlowTag,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-batch-favorite.png",
+                        action: CaptureAction::CompactFlowBatchFavorite,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-clear-cache.png",
+                        action: CaptureAction::CompactFlowClearCache,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-delete.png",
+                        action: CaptureAction::CompactFlowDelete,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-prompt.png",
+                        action: CaptureAction::CompactFlowPrompt,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "compact-flow-restored.png",
+                        action: CaptureAction::CompactFlowRestore,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-stacking" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "stacking-gallery.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "stacking-gallery-badge.png",
+                        action: CaptureAction::StackingGalleryScroll,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "stacking-gallery-off.png",
+                        action: CaptureAction::StackingToggle,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "stacking-gallery-light.png",
+                        action: CaptureAction::StackingToggle,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "stacking-lightbox-fan.png",
+                        action: CaptureAction::StackingStackFan,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "stacking-lightbox-child.png",
+                        action: CaptureAction::StackingStackChild,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-overview" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "overview-day.png",
+                        action: CaptureAction::LightboxOverviewOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "overview-model.png",
+                        action: CaptureAction::LightboxOverviewModel,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "overview-prompt.png",
+                        action: CaptureAction::LightboxOverviewPrompt,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "overview-stack.png",
+                        action: CaptureAction::LightboxOverviewStack,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Light,
+                        file: "overview-day-light.png",
+                        action: CaptureAction::LightboxOverviewOpen,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-overview-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "overview-flow-jump.png",
+                        action: CaptureAction::LightboxOverviewJumpFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "overview-flow-closed.png",
+                        action: CaptureAction::LightboxOverviewCloseFlow,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1373,7 +1634,13 @@ pub struct PrototypeApp {
     pub preview: Option<PreviewTexture>,
     pub lightbox_items: Vec<GalleryImage>,
     pub lightbox_index: usize,
+    pub lightbox_stack_index: usize,
     pub lightbox_return: GateScreen,
+    pub lightbox_overview_open: bool,
+    pub lightbox_overview_mode: LightboxOverviewMode,
+    pub lightbox_overview_scroll: f32,
+    pub lightbox_overview_cache_key: String,
+    pub lightbox_overview_entries: Vec<usize>,
     pub gallery_scroll: f32,
     pub home_recent: Vec<GalleryImage>,
     pub home_stats: Option<StatisticsSummary>,
@@ -1406,6 +1673,7 @@ pub struct PrototypeApp {
     pub page_result: PageResult,
     pub page: u32,
     pub sort_index: usize,
+    pub stacking_enabled: bool,
     pub favorites_only: bool,
     pub date_preset: String,
     pub date_start: String,
@@ -1441,10 +1709,45 @@ pub struct PrototypeApp {
     pub prompt_page: usize,
     pub prompt_filter_key: String,
     pub prompt_filtered: Vec<usize>,
+    pub compact_mode: bool,
+    pub compact_entered: bool,
+    pub compact_view_mode: CompactViewMode,
+    pub compact_display_mode: CompactDisplayMode,
+    pub compact_query: String,
+    pub compact_date_filter: CompactDateFilter,
+    pub compact_sort: CompactSort,
+    pub compact_page_size: usize,
+    pub compact_page: usize,
+    pub compact_selection_mode: bool,
+    pub compact_selected: HashSet<String>,
+    pub compact_selected_image: Option<String>,
+    pub compact_controls_open: bool,
+    pub compact_folder_panel_open: bool,
+    pub compact_folder_search: String,
+    pub compact_folder_scroll: f32,
+    pub compact_selected_folder: String,
+    pub compact_note_draft: String,
+    pub compact_note_rel: String,
+    pub compact_delete_armed: Option<(String, Instant)>,
+    pub compact_scroll: f32,
+    pub compact_detail_scroll: f32,
+    pub compact_confirm: Option<CompactConfirm>,
+    pub compact_zoom: f32,
+    pub compact_zoom_offset: Vec2,
+    pub compact_zoom_dragging: bool,
+    pub compact_tag_menu_open: bool,
+    pub compact_tag_scroll: f32,
+    pub compact_filtered: Vec<GalleryImage>,
+    pub compact_filter_key: String,
+    pub compact_today_count: usize,
+    pub compact_week_count: usize,
+    pub compact_snap_at: Option<Instant>,
+    pub compact_snap_stage: u8,
     pub last_error: Option<String>,
     pub last_search_applied: String,
     pub active_tag_id: String,
     pub perf: GalleryPerformanceSettings,
+    pub variant_warmup_key: String,
     pub always_on_top: bool,
     pub utility_menu_open: bool,
     pub utility_menu: UtilityMenuState,
@@ -1561,6 +1864,7 @@ impl PrototypeApp {
         let data_dir = app_paths.data_dir.clone();
         let settings = load_settings(&data_dir);
         let theme_pref = load_theme_preference(&data_dir);
+        let stacking_enabled = load_stacking_preference(&data_dir);
         let mut theme = if theme_pref == THEME_LIGHT {
             Theme::light()
         } else {
@@ -1636,7 +1940,13 @@ impl PrototypeApp {
             preview: None,
             lightbox_items: Vec::new(),
             lightbox_index: 0,
+            lightbox_stack_index: 0,
             lightbox_return: GateScreen::Gallery,
+            lightbox_overview_open: false,
+            lightbox_overview_mode: LightboxOverviewMode::Day,
+            lightbox_overview_scroll: 0.0,
+            lightbox_overview_cache_key: String::new(),
+            lightbox_overview_entries: Vec::new(),
             gallery_scroll: 0.0,
             home_recent: Vec::new(),
             home_stats: None,
@@ -1676,6 +1986,7 @@ impl PrototypeApp {
             },
             page: 1,
             sort_index: 0,
+            stacking_enabled,
             favorites_only: false,
             date_preset: String::new(),
             date_start: String::new(),
@@ -1711,10 +2022,45 @@ impl PrototypeApp {
             prompt_page: 0,
             prompt_filter_key: String::new(),
             prompt_filtered: Vec::new(),
+            compact_mode: std::env::var("COMFY_START_SCREEN").ok().as_deref() == Some("compact"),
+            compact_entered: false,
+            compact_view_mode: CompactViewMode::Recent,
+            compact_display_mode: CompactDisplayMode::List,
+            compact_query: String::new(),
+            compact_date_filter: CompactDateFilter::All,
+            compact_sort: CompactSort::Newest,
+            compact_page_size: 120,
+            compact_page: 1,
+            compact_selection_mode: false,
+            compact_selected: HashSet::new(),
+            compact_selected_image: None,
+            compact_controls_open: false,
+            compact_folder_panel_open: false,
+            compact_folder_search: String::new(),
+            compact_folder_scroll: 0.0,
+            compact_selected_folder: "all".to_owned(),
+            compact_note_draft: String::new(),
+            compact_note_rel: String::new(),
+            compact_delete_armed: None,
+            compact_scroll: 0.0,
+            compact_detail_scroll: 0.0,
+            compact_confirm: None,
+            compact_zoom: 1.0,
+            compact_zoom_offset: Vec2::ZERO,
+            compact_zoom_dragging: false,
+            compact_tag_menu_open: false,
+            compact_tag_scroll: 0.0,
+            compact_filtered: Vec::new(),
+            compact_filter_key: String::new(),
+            compact_today_count: 0,
+            compact_week_count: 0,
+            compact_snap_at: None,
+            compact_snap_stage: 0,
             last_error: None,
             last_search_applied: String::new(),
             active_tag_id: String::new(),
             perf,
+            variant_warmup_key: String::new(),
             always_on_top,
             utility_menu_open: false,
             utility_menu: utility_menu.clone(),
@@ -1869,7 +2215,7 @@ impl PrototypeApp {
         }
     }
 
-    fn start_scan(&mut self) {
+    pub(crate) fn start_scan(&mut self) {
         let (Some(root), Some(output)) = (self.root_dir.clone(), self.output_dir.clone()) else {
             return;
         };
@@ -1906,6 +2252,7 @@ impl PrototypeApp {
             active_date_preset: self.date_preset.clone(),
             active_date_start: self.date_start.clone(),
             active_date_end: self.date_end.clone(),
+            stacking_enabled: self.stacking_enabled,
         }
     }
 
@@ -1924,7 +2271,11 @@ impl PrototypeApp {
             .cloned()
             .collect();
         sort_images(&mut list, &query.sort_by, &query.sort_order);
-        list
+        if self.stacking_enabled && self.all_items.len() < 3000 {
+            stack_images(&list, true)
+        } else {
+            list
+        }
     }
 
     pub fn refresh_page(&mut self, _ctx: &Context) {
@@ -1957,6 +2308,45 @@ impl PrototypeApp {
                 self.request_metadata(item);
             }
         }
+        if self.perf.background_variant_warmup {
+            if let (Some(root), Some(tx)) = (&self.root_dir, &self.worker_tx) {
+                let items: Vec<String> = page_items
+                    .iter()
+                    .map(|item| item.rel_path.clone())
+                    .collect();
+                let preview_limit = (self.perf.initial_batch_size.max(1) as usize)
+                    .min(6)
+                    .min(self.page_size() as usize)
+                    .max(1);
+                let key = format!("{}|{preview_limit}", items.join(","));
+                if key != self.variant_warmup_key {
+                    self.variant_warmup_key = key;
+                    let _ = tx.send(WorkerRequest::WarmVariants {
+                        root_dir: root.clone(),
+                        items,
+                        preview_limit,
+                    });
+                }
+            }
+        }
+    }
+
+    pub(crate) fn lightbox_stack_visible_rels(&self) -> Vec<String> {
+        let Some(primary) = self.lightbox_items.get(self.lightbox_index) else {
+            return Vec::new();
+        };
+        let total = 1 + primary.stack_children.len();
+        let active = self.lightbox_stack_index.min(total.saturating_sub(1));
+        let start = active.saturating_sub(4).min(total.saturating_sub(9));
+        let mut rels = Vec::new();
+        for index in start..(start + 9).min(total) {
+            if index == 0 {
+                rels.push(primary.rel_path.clone());
+            } else if let Some(child) = primary.stack_children.get(index - 1) {
+                rels.push(child.rel_path.clone());
+            }
+        }
+        rels
     }
 
     pub fn needed_rels(&self) -> HashSet<String> {
@@ -1975,10 +2365,28 @@ impl PrototypeApp {
             if let Some(current) = self.lightbox_items.get(self.lightbox_index) {
                 needed.insert(current.rel_path.clone());
             }
+            for rel_path in self.lightbox_stack_visible_rels() {
+                needed.insert(rel_path);
+            }
+            if let Some(display) = self.current_lightbox_display() {
+                needed.insert(display.rel_path);
+            }
+        }
+        if self.compact_mode {
+            for rel_path in self.compact_visible_rels() {
+                needed.insert(rel_path);
+            }
         }
         if self.gate == GateScreen::Home {
             for item in &self.home_recent {
                 needed.insert(item.rel_path.clone());
+            }
+        }
+        if self.gate == GateScreen::Lightbox && self.lightbox_overview_open {
+            for index in &self.lightbox_overview_entries {
+                if let Some(item) = self.lightbox_items.get(*index) {
+                    needed.insert(item.rel_path.clone());
+                }
             }
         }
         needed
@@ -2002,6 +2410,28 @@ impl PrototypeApp {
             {
                 return true;
             }
+            if self
+                .lightbox_stack_visible_rels()
+                .iter()
+                .any(|rel| rel == rel_path)
+            {
+                return true;
+            }
+            if self
+                .current_lightbox_display()
+                .map(|item| item.rel_path == rel_path)
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        if self.compact_mode
+            && self
+                .compact_visible_rels()
+                .iter()
+                .any(|rel| rel == rel_path)
+        {
+            return true;
         }
         if self.gate == GateScreen::Home
             && self
@@ -2034,9 +2464,15 @@ impl PrototypeApp {
         let (Some(root), Some(tx)) = (&self.root_dir, &self.worker_tx) else {
             return;
         };
+        let kind = if self.perf.thumb_preferred {
+            "thumb"
+        } else {
+            "preview"
+        };
         let _ = tx.send(WorkerRequest::LoadThumb {
             root_dir: root.clone(),
             rel_path: rel_path.to_owned(),
+            kind: kind.to_owned(),
         });
         self.thumb_requests.insert(rel_path.to_owned());
     }
@@ -2249,7 +2685,12 @@ impl PrototypeApp {
                     }
                     ctx.request_repaint();
                 }
-                let is_current = self.current_lightbox_rel().as_deref() == Some(rel_path.as_str());
+                let current_rel = if self.compact_mode {
+                    self.compact_selected_image.clone()
+                } else {
+                    self.current_lightbox_rel()
+                };
+                let is_current = current_rel.as_deref() == Some(rel_path.as_str());
                 if !is_current {
                     return;
                 }
@@ -2381,23 +2822,53 @@ impl PrototypeApp {
         }
     }
 
+    pub fn current_lightbox_display(&self) -> Option<GalleryImage> {
+        let primary = self.lightbox_items.get(self.lightbox_index)?;
+        if self.lightbox_stack_index > 0 {
+            if let Some(child) = primary.stack_children.get(self.lightbox_stack_index - 1) {
+                return Some(child.clone());
+            }
+        }
+        Some(primary.clone())
+    }
+
     pub fn current_lightbox_rel(&self) -> Option<String> {
-        self.lightbox_items
-            .get(self.lightbox_index)
-            .map(|item| item.rel_path.clone())
+        self.current_lightbox_display().map(|item| item.rel_path)
     }
 
     pub fn open_lightbox(&mut self, ctx: &Context, rel_path: &str) {
-        let list = self.filtered_images();
+        let list = if self
+            .page_result
+            .items
+            .iter()
+            .any(|item| item.rel_path == rel_path)
+        {
+            self.page_result.items.clone()
+        } else {
+            self.filtered_images()
+        };
         if list.is_empty() {
             return;
         }
-        let index = list
-            .iter()
-            .position(|item| item.rel_path == rel_path)
-            .unwrap_or(0);
+        let mut index = list.iter().position(|item| item.rel_path == rel_path);
+        let mut stack_index = 0;
+        if index.is_none() {
+            for (position, item) in list.iter().enumerate() {
+                if let Some(child_index) = item
+                    .stack_children
+                    .iter()
+                    .position(|child| child.rel_path == rel_path)
+                {
+                    index = Some(position);
+                    stack_index = child_index + 1;
+                    break;
+                }
+            }
+        }
+        let index = index.unwrap_or(0);
         self.lightbox_items = list;
         self.lightbox_index = index;
+        self.lightbox_stack_index = stack_index;
         self.lightbox_return = if self.gate == GateScreen::Home {
             GateScreen::Home
         } else {
@@ -2405,6 +2876,10 @@ impl PrototypeApp {
         };
         self.preview = None;
         self.preview_request = None;
+        self.lightbox_overview_open = false;
+        self.lightbox_overview_scroll = 0.0;
+        self.lightbox_overview_cache_key.clear();
+        self.lightbox_overview_entries.clear();
         self.gate = GateScreen::Lightbox;
         ctx.request_repaint();
     }
@@ -2474,6 +2949,8 @@ impl PrototypeApp {
         self.favorite_rename_name.clear();
         self.prompt_tools_open = false;
         self.prompt_tools_scroll = 0.0;
+        self.lightbox_overview_open = false;
+        self.lightbox_overview_scroll = 0.0;
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -3747,6 +4224,321 @@ impl PrototypeApp {
                 self.prompt_state_loaded = true;
                 self.prompt_state_dirty = true;
             }
+            CaptureAction::CompactOpen
+            | CaptureAction::CompactControlsOpen
+            | CaptureAction::CompactFolderOpen
+            | CaptureAction::CompactSelection
+            | CaptureAction::CompactGrid
+            | CaptureAction::CompactDetail
+            | CaptureAction::CompactDetailScroll(_)
+            | CaptureAction::CompactConfirm
+            | CaptureAction::CompactFlowFavorite
+            | CaptureAction::CompactFlowNote
+            | CaptureAction::CompactFlowTag
+            | CaptureAction::CompactFlowBatchFavorite
+            | CaptureAction::CompactFlowClearCache
+            | CaptureAction::CompactFlowDelete
+            | CaptureAction::CompactFlowPrompt
+            | CaptureAction::CompactFlowRestore => {
+                self.gate = GateScreen::Gallery;
+                self.compact_view_mode = CompactViewMode::Recent;
+                self.compact_display_mode = CompactDisplayMode::List;
+                self.compact_query.clear();
+                self.compact_date_filter = CompactDateFilter::All;
+                self.compact_sort = CompactSort::Newest;
+                self.compact_page_size = 120;
+                self.compact_page = 1;
+                self.compact_selection_mode = false;
+                self.compact_selected.clear();
+                self.compact_selected_folder = "all".to_owned();
+                self.compact_filter_key.clear();
+                self.enter_compact_window(ctx);
+                self.status = None;
+                match action {
+                    CaptureAction::CompactControlsOpen => {
+                        self.compact_controls_open = true;
+                    }
+                    CaptureAction::CompactFolderOpen => {
+                        self.compact_folder_panel_open = true;
+                    }
+                    CaptureAction::CompactSelection => {
+                        self.compact_selection_mode = true;
+                        let filtered = self.compact_filtered_images();
+                        for item in filtered.iter().take(2) {
+                            self.compact_selected.insert(item.rel_path.clone());
+                        }
+                    }
+                    CaptureAction::CompactGrid => {
+                        self.compact_display_mode = CompactDisplayMode::Grid;
+                    }
+                    CaptureAction::CompactDetail
+                    | CaptureAction::CompactDetailScroll(_)
+                    | CaptureAction::CompactFlowFavorite
+                    | CaptureAction::CompactFlowNote
+                    | CaptureAction::CompactFlowTag
+                    | CaptureAction::CompactFlowDelete
+                    | CaptureAction::CompactFlowPrompt => {
+                        let filtered = self.compact_filtered_images();
+                        if let Some(item) = filtered.first().cloned() {
+                            self.compact_selected_image = Some(item.rel_path.clone());
+                            self.compact_note_rel.clear();
+                            self.compact_detail_scroll = 0.0;
+                            self.compact_zoom = 1.0;
+                            self.compact_zoom_offset = Vec2::ZERO;
+                            self.ensure_preview_for(ctx, &item.rel_path);
+                            self.ensure_details(&item.rel_path);
+                            match action {
+                                CaptureAction::CompactDetailScroll(value) => {
+                                    self.compact_detail_scroll = value;
+                                }
+                                CaptureAction::CompactFlowFavorite => {
+                                    if !self.is_favorite(&item.rel_path) {
+                                        self.toggle_favorite(&item.rel_path);
+                                    }
+                                    self.compact_filter_key.clear();
+                                    self.set_status("已加入收藏");
+                                }
+                                CaptureAction::CompactFlowNote => {
+                                    let note = "灵动小窗备注：夜景精选";
+                                    match comfy_core::library::set_image_note(
+                                        &self.data_dir,
+                                        &item.rel_path,
+                                        note,
+                                    ) {
+                                        Ok(_) => {
+                                            self.notes = comfy_core::library::load_image_notes(
+                                                &self.data_dir,
+                                            );
+                                            self.compact_note_rel = item.rel_path.clone();
+                                            self.compact_note_draft = note.to_owned();
+                                            self.compact_detail_scroll = 700.0;
+                                            self.compact_filter_key.clear();
+                                            self.set_status("备注已保存");
+                                        }
+                                        Err(error) => {
+                                            self.set_status(format!("保存备注失败：{error}"))
+                                        }
+                                    }
+                                }
+                                CaptureAction::CompactFlowTag => {
+                                    let current = self
+                                        .image_tags
+                                        .get(&item.rel_path)
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    let mut target_tag = self
+                                        .tags
+                                        .iter()
+                                        .find(|tag| !current.contains(&tag.id))
+                                        .cloned();
+                                    if target_tag.is_none() {
+                                        if let Ok(created) = comfy_core::library::create_tag(
+                                            &self.data_dir,
+                                            "灵动精选",
+                                            "#3b82f6",
+                                            "default",
+                                        ) {
+                                            self.tags =
+                                                comfy_core::library::load_tags(&self.data_dir);
+                                            target_tag = Some(created);
+                                        }
+                                    }
+                                    if let Some(tag) = target_tag {
+                                        match comfy_core::library::add_tag_to_image(
+                                            &self.data_dir,
+                                            &item.rel_path,
+                                            &tag.id,
+                                        ) {
+                                            Ok(_) => {
+                                                self.image_tags =
+                                                    comfy_core::library::load_image_tags(
+                                                        &self.data_dir,
+                                                    );
+                                                self.compact_filter_key.clear();
+                                                self.set_status("标签已添加");
+                                            }
+                                            Err(error) => {
+                                                self.set_status(format!("添加标签失败：{error}"))
+                                            }
+                                        }
+                                    }
+                                    self.compact_detail_scroll = 480.0;
+                                }
+                                CaptureAction::CompactFlowDelete => {
+                                    self.perform_delete(ctx, &item.rel_path);
+                                    self.compact_selected_image = None;
+                                    self.preview = None;
+                                    self.preview_request = None;
+                                    self.set_status("已移至回收站");
+                                }
+                                CaptureAction::CompactFlowPrompt => {
+                                    let metadata =
+                                        self.metadata_details.get(&item.rel_path).cloned();
+                                    let positive = metadata
+                                        .as_ref()
+                                        .map(|detail| detail.positive.clone())
+                                        .filter(|text| !text.trim().is_empty())
+                                        .unwrap_or_else(|| item.prompt.clone());
+                                    let negative = metadata
+                                        .as_ref()
+                                        .map(|detail| detail.negative.clone())
+                                        .filter(|text| !text.trim().is_empty())
+                                        .unwrap_or_else(|| item.negative.clone());
+                                    self.restore_main_window(ctx);
+                                    if !positive.trim().is_empty() {
+                                        self.prompt_positive = positive;
+                                    }
+                                    if !negative.trim().is_empty() {
+                                        self.prompt_negative = negative;
+                                    }
+                                    self.prompt_editor = PromptEditorTab::Positive;
+                                    self.gate = GateScreen::Prompt;
+                                    self.set_status("已从灵动小窗带入提示词");
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    CaptureAction::CompactConfirm => {
+                        self.compact_selection_mode = true;
+                        let filtered = self.compact_filtered_images();
+                        for item in filtered.iter().take(2) {
+                            self.compact_selected.insert(item.rel_path.clone());
+                        }
+                        self.compact_confirm = Some(CompactConfirm {
+                            title: "移至回收站".to_owned(),
+                            message: format!(
+                                "确定将选中的 {} 张图片移至回收站吗？",
+                                self.compact_selected.len()
+                            ),
+                            confirm_text: "移至回收站".to_owned(),
+                            danger: true,
+                            action: CompactConfirmAction::BatchDelete,
+                        });
+                    }
+                    CaptureAction::CompactFlowBatchFavorite => {
+                        self.compact_selection_mode = true;
+                        let filtered = self.compact_filtered_images();
+                        let paths: Vec<String> = filtered
+                            .iter()
+                            .take(2)
+                            .map(|item| item.rel_path.clone())
+                            .collect();
+                        for path in &paths {
+                            self.compact_selected.insert(path.clone());
+                        }
+                        match comfy_core::library::batch_favorites(&self.data_dir, &paths, "add") {
+                            Ok(_) => {
+                                self.favorites =
+                                    comfy_core::library::load_favorite_groups(&self.data_dir);
+                                self.compact_filter_key.clear();
+                                self.set_status("已批量收藏");
+                            }
+                            Err(error) => self.set_status(format!("批量收藏失败：{error}")),
+                        }
+                    }
+                    CaptureAction::CompactFlowClearCache => {
+                        match comfy_core::health::clear_preview_cache(&self.data_dir) {
+                            Ok(result) => {
+                                self.compact_filter_key.clear();
+                                self.set_status(format!(
+                                    "已清空 {} 个缓存文件，释放 {}",
+                                    result.deleted_files,
+                                    format_size(result.bytes_freed)
+                                ));
+                            }
+                            Err(error) => self.set_status(format!("清理失败：{error}")),
+                        }
+                    }
+                    CaptureAction::CompactFlowRestore => {
+                        self.restore_main_window(ctx);
+                        self.set_status("已恢复主窗口");
+                    }
+                    _ => {}
+                }
+            }
+            CaptureAction::StackingToggle => {
+                self.stacking_enabled = !self.stacking_enabled;
+                let enabled = self.stacking_enabled;
+                if let Err(error) =
+                    comfy_core::ui_state::save_stacking_preference(&self.data_dir, enabled)
+                {
+                    self.set_status(format!("保存连拍叠图设置失败：{error}"));
+                }
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
+            CaptureAction::StackingGalleryScroll => {
+                self.gallery_scroll = 1000.0;
+                ctx.request_repaint();
+            }
+            CaptureAction::StackingStackFan | CaptureAction::StackingStackChild => {
+                if !self.stacking_enabled {
+                    self.stacking_enabled = true;
+                    let _ = comfy_core::ui_state::save_stacking_preference(&self.data_dir, true);
+                    self.refresh_page(ctx);
+                }
+                let primary = self
+                    .page_result
+                    .items
+                    .iter()
+                    .find(|item| item.is_stack_primary && item.stack_count > 1)
+                    .map(|item| item.rel_path.clone());
+                if let Some(rel_path) = primary {
+                    self.open_lightbox(ctx, &rel_path);
+                    self.lightbox_stack_index =
+                        if matches!(action, CaptureAction::StackingStackChild) {
+                            1
+                        } else {
+                            0
+                        };
+                    self.preview = None;
+                    self.preview_request = None;
+                }
+            }
+            CaptureAction::LightboxOverviewOpen
+            | CaptureAction::LightboxOverviewModel
+            | CaptureAction::LightboxOverviewPrompt
+            | CaptureAction::LightboxOverviewStack
+            | CaptureAction::LightboxOverviewJumpFlow
+            | CaptureAction::LightboxOverviewCloseFlow => {
+                self.gate = GateScreen::Lightbox;
+                let first = self.first_rel_path();
+                self.open_lightbox(ctx, &first);
+                self.lightbox_overview_open = true;
+                self.lightbox_overview_scroll = 0.0;
+                self.lightbox_overview_mode = match action {
+                    CaptureAction::LightboxOverviewModel => LightboxOverviewMode::Model,
+                    CaptureAction::LightboxOverviewPrompt => LightboxOverviewMode::Prompt,
+                    CaptureAction::LightboxOverviewStack => LightboxOverviewMode::Stack,
+                    _ => LightboxOverviewMode::Day,
+                };
+                if matches!(action, CaptureAction::LightboxOverviewJumpFlow) {
+                    if let Some(current) = self.lightbox_items.get(self.lightbox_index).cloned() {
+                        let key = comfy_core::gallery::image_date_key(&current);
+                        let entries: Vec<usize> = self
+                            .lightbox_items
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, img)| comfy_core::gallery::image_date_key(img) == key)
+                            .map(|(index, _)| index)
+                            .collect();
+                        if let Some(last) = entries.last() {
+                            self.lightbox_index = *last;
+                            self.lightbox_stack_index = 0;
+                            self.preview = None;
+                            self.preview_request = None;
+                        }
+                    }
+                    self.lightbox_overview_open = false;
+                    self.set_status("已跳转到批次图片");
+                }
+                if matches!(action, CaptureAction::LightboxOverviewCloseFlow) {
+                    self.lightbox_overview_open = false;
+                    self.set_status("已关闭批次概览");
+                }
+            }
         }
         if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {
             let first = self.first_rel_path();
@@ -3782,6 +4574,17 @@ impl PrototypeApp {
             return;
         }
         if pending {
+            if self.diag {
+                eprintln!(
+                    "[diag] capture pending scanning={} thumbs={} metadata={} preview={:?} compare={} prompt={}",
+                    self.scanning,
+                    self.thumb_requests.len(),
+                    self.metadata_requests.len(),
+                    self.preview_request,
+                    self.compare_pending.len(),
+                    self.prompt_requested && !self.prompt_loaded
+                );
+            }
             ctx.request_repaint_after(Duration::from_millis(60));
             return;
         }
@@ -4113,6 +4916,10 @@ impl eframe::App for PrototypeApp {
         self.poll_memory(&ctx);
         self.poll_worker(&ctx);
         self.poll_hotkeys(&ctx);
+        self.poll_compact_snap(&ctx);
+        if self.compact_mode && !self.compact_entered {
+            self.enter_compact_window(&ctx);
+        }
         self.handle_dropped_files(&ctx);
         if self.warmup_dirty && self.last_warmup_refresh.elapsed() >= Duration::from_millis(400) {
             self.warmup_dirty = false;
@@ -4135,6 +4942,13 @@ impl eframe::App for PrototypeApp {
         }
 
         let full = ui.max_rect();
+        if self.compact_mode {
+            let background = self.theme.background();
+            ui.painter().rect_filled(full, 0.0, background);
+            self.draw_compact(&ctx, ui, full);
+            self.finish_capture_frame(&ctx);
+            return;
+        }
         self.draw_wallpaper_background(ui, full);
         let background = self.theme.background();
         ui.painter().rect_filled(full, 0.0, background);

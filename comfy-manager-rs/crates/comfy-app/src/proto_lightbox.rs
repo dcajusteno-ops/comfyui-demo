@@ -1,6 +1,6 @@
 use egui::{Align2, Color32, Context, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2};
 
-use comfy_core::gallery::GalleryImage;
+use comfy_core::gallery::{image_date_key, GalleryImage};
 use comfy_core::types::Tag;
 use comfy_ui::fonts;
 use comfy_ui::tokens;
@@ -9,37 +9,45 @@ use comfy_ui::widgets;
 use crate::proto_common::{cover_uv, parse_tag_color};
 use crate::samples::{accent_for, make_image, seed_from_key, DEMO_PREFIX};
 use crate::worker::WorkerRequest;
-use crate::{format_size, GateScreen, PreviewTexture, PromptEditorTab, PrototypeApp};
+use crate::{
+    format_size, GateScreen, LightboxOverviewMode, PreviewTexture, PromptEditorTab, PrototypeApp,
+};
 
 impl PrototypeApp {
     fn ensure_preview(&mut self, ctx: &Context) {
-        let Some(item) = self.lightbox_items.get(self.lightbox_index).cloned() else {
+        let Some(item) = self.current_lightbox_display() else {
             return;
         };
-        let rel_path = item.rel_path;
+        self.ensure_preview_for(ctx, &item.rel_path);
+    }
+
+    pub(crate) fn ensure_preview_for(&mut self, ctx: &Context, rel_path: &str) {
         if let Some(preview) = &self.preview {
             if preview.rel_path == rel_path {
                 return;
             }
         }
-        if self.preview_failed.contains(&rel_path) {
+        if self.preview_failed.contains(rel_path) {
             self.preview = None;
             return;
         }
         if rel_path.starts_with(DEMO_PREFIX) {
-            let seed = seed_from_key(&rel_path);
+            let seed = seed_from_key(rel_path);
             let image = make_image(720, 960, seed);
             let handle = ctx.load_texture(
                 format!("preview:{rel_path}"),
                 image,
                 egui::TextureOptions::LINEAR,
             );
-            self.preview = Some(PreviewTexture { rel_path, handle });
+            self.preview = Some(PreviewTexture {
+                rel_path: rel_path.to_owned(),
+                handle,
+            });
             return;
         }
         // Release the previous preview texture before requesting the next one.
         self.preview = None;
-        if self.preview_request.as_deref() == Some(rel_path.as_str()) {
+        if self.preview_request.as_deref() == Some(rel_path) {
             return;
         }
         let (Some(root), Some(tx)) = (&self.root_dir, &self.worker_tx) else {
@@ -47,9 +55,9 @@ impl PrototypeApp {
         };
         let _ = tx.send(WorkerRequest::LoadPreview {
             root_dir: root.clone(),
-            rel_path: rel_path.clone(),
+            rel_path: rel_path.to_owned(),
         });
-        self.preview_request = Some(rel_path);
+        self.preview_request = Some(rel_path.to_owned());
     }
 
     fn lightbox_step(&mut self, delta: isize) {
@@ -59,6 +67,21 @@ impl PrototypeApp {
         }
         let current = self.lightbox_index as isize;
         self.lightbox_index = (current + delta).rem_euclid(len as isize) as usize;
+        self.lightbox_stack_index = 0;
+        self.preview = None;
+        self.preview_request = None;
+    }
+
+    fn lightbox_stack_step(&mut self, delta: isize) {
+        let Some(primary) = self.lightbox_items.get(self.lightbox_index) else {
+            return;
+        };
+        let total = 1 + primary.stack_children.len();
+        if total <= 1 {
+            return;
+        }
+        let current = self.lightbox_stack_index.min(total - 1) as isize;
+        self.lightbox_stack_index = (current + delta).rem_euclid(total as isize) as usize;
         self.preview = None;
         self.preview_request = None;
     }
@@ -69,7 +92,15 @@ impl PrototypeApp {
             return;
         }
         // keyboard navigation
+        if ctx.input(|input| input.key_pressed(egui::Key::Space)) {
+            self.lightbox_overview_open = !self.lightbox_overview_open;
+            self.lightbox_overview_scroll = 0.0;
+        }
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            if self.lightbox_overview_open {
+                self.lightbox_overview_open = false;
+                return;
+            }
             self.gate = self.lightbox_return;
             self.preview = None;
             return;
@@ -80,10 +111,18 @@ impl PrototypeApp {
         if ctx.input(|input| input.key_pressed(egui::Key::ArrowLeft)) {
             self.lightbox_step(-1);
         }
+        if ctx.input(|input| input.key_pressed(egui::Key::ArrowUp)) {
+            self.lightbox_stack_step(-1);
+        }
+        if ctx.input(|input| input.key_pressed(egui::Key::ArrowDown)) {
+            self.lightbox_stack_step(1);
+        }
         self.lightbox_index %= self.lightbox_items.len();
         self.ensure_preview(ctx);
 
-        let item: GalleryImage = self.lightbox_items[self.lightbox_index].clone();
+        let item: GalleryImage = self
+            .current_lightbox_display()
+            .unwrap_or_else(|| self.lightbox_items[self.lightbox_index].clone());
         let detail = self.metadata_details.get(&item.rel_path).cloned();
         self.ensure_details(&item.rel_path);
 
@@ -102,6 +141,9 @@ impl PrototypeApp {
             .collect();
         for strip_item in &strip_items {
             self.request_thumb(ctx, &strip_item.rel_path);
+        }
+        for rel_path in self.lightbox_stack_visible_rels() {
+            self.request_thumb(ctx, &rel_path);
         }
 
         let accent = accent_for(seed_from_key(&item.rel_path));
@@ -823,6 +865,34 @@ impl PrototypeApp {
             );
         }
 
+        let overview_rect = Rect::from_center_size(
+            egui::pos2(right_arrow.right() + 18.0, right_arrow.center().y),
+            Vec2::splat(32.0),
+        );
+        let overview_response = ui.interact(
+            overview_rect,
+            Id::unique("filmstrip-overview"),
+            Sense::click(),
+        );
+        if overview_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            widgets::fill_rounded(&painter, overview_rect, 16.0, Color32::from_white_alpha(22));
+        }
+        if self.lightbox_overview_open {
+            widgets::fill_rounded(&painter, overview_rect, 16.0, Color32::from_white_alpha(30));
+        }
+        self.paint_icon(
+            ctx,
+            &painter,
+            "LayoutGrid",
+            Rect::from_center_size(overview_rect.center(), Vec2::splat(16.0)),
+            Color32::from_gray(220),
+        );
+        if overview_response.clicked() {
+            self.lightbox_overview_open = !self.lightbox_overview_open;
+            self.lightbox_overview_scroll = 0.0;
+        }
+
         for (offset, strip_item) in strip_items.iter().enumerate() {
             let thumb_index = strip_start + offset;
             let thumb_rect = Rect::from_min_size(
@@ -839,6 +909,7 @@ impl PrototypeApp {
             );
             if response.clicked() {
                 self.lightbox_index = thumb_index;
+                self.lightbox_stack_index = 0;
                 self.preview = None;
                 self.preview_request = None;
             }
@@ -881,6 +952,8 @@ impl PrototypeApp {
             }
         }
 
+        self.draw_stack_fan(ctx, ui, area);
+
         // HUD toggle hint
         let back_label = if self.lightbox_return == GateScreen::Home {
             "返回工作台"
@@ -888,9 +961,12 @@ impl PrototypeApp {
             "返回图库"
         };
         let hint = if item.rel_path.starts_with(DEMO_PREFIX) {
-            format!("← / → 切换  ·  Esc {back_label}  ·  当前为演示数据")
+            format!("← / → 切换  ·  空格 批次概览  ·  Esc {back_label}  ·  当前为演示数据")
         } else {
-            format!("← / → 切换  ·  Esc {back_label}  ·  {}", item.rel_path)
+            format!(
+                "← / → 切换  ·  空格 批次概览  ·  Esc {back_label}  ·  {}",
+                item.rel_path
+            )
         };
         painter.text(
             egui::pos2(area.center().x, area.bottom() - 10.0),
@@ -899,5 +975,560 @@ impl PrototypeApp {
             fonts::regular(10.5),
             Color32::from_gray(110),
         );
+        if self.lightbox_overview_open {
+            self.draw_lightbox_overview(ctx, ui, area);
+        }
+    }
+
+    fn draw_stack_fan(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
+        let Some(primary) = self.lightbox_items.get(self.lightbox_index).cloned() else {
+            return;
+        };
+        if !primary.is_stack_primary || primary.stack_count <= 1 {
+            return;
+        }
+        let mut items: Vec<GalleryImage> = Vec::with_capacity(1 + primary.stack_children.len());
+        items.push(primary.clone());
+        items.extend(primary.stack_children.iter().cloned());
+        let total = items.len();
+        if total <= 1 {
+            return;
+        }
+        let active = self.lightbox_stack_index.min(total - 1);
+        let max_visible = 9usize;
+        let (start, count) = if total <= max_visible {
+            (0, total)
+        } else {
+            let mut start = active.saturating_sub(max_visible / 2);
+            if start + max_visible > total {
+                start = total - max_visible;
+            }
+            (start, max_visible)
+        };
+        let visible: Vec<(usize, GalleryImage)> = (start..start + count)
+            .map(|index| (index, items[index].clone()))
+            .collect();
+        let painter = ui.painter().with_clip_rect(area);
+        let card_w = 38.0;
+        let card_h = 60.0;
+        let base_bottom = area.bottom() - 108.0 - 4.0;
+        let label_y = base_bottom - card_h - 22.0;
+        let stage_w_expanded = (count.saturating_sub(1)) as f32 * 38.0 + card_w + 28.0;
+        let hover_rect = Rect::from_center_size(
+            egui::pos2(area.center().x, base_bottom - card_h / 2.0 - 8.0),
+            Vec2::new(stage_w_expanded.max(120.0) + 24.0, card_h + 48.0),
+        );
+        let expanded = ctx
+            .pointer_hover_pos()
+            .map(|pointer| hover_rect.contains(pointer))
+            .unwrap_or(false);
+        let spread = if expanded { 38.0 } else { 14.0 };
+        painter.text(
+            egui::pos2(area.center().x - 6.0, label_y),
+            Align2::RIGHT_CENTER,
+            "连拍组",
+            fonts::bold(10.5),
+            Color32::from_white_alpha(191),
+        );
+        painter.text(
+            egui::pos2(area.center().x + 6.0, label_y),
+            Align2::LEFT_CENTER,
+            format!("{} / {}", active + 1, total),
+            fonts::mono(11.0),
+            Color32::from_white_alpha(204),
+        );
+        let center = (count as f32 - 1.0) / 2.0;
+        let mut order: Vec<(usize, usize, f32)> = visible
+            .iter()
+            .enumerate()
+            .map(|(position, (index, _))| {
+                let distance = position as f32 - center;
+                let z = 100.0 - (distance.abs() * 2.0).round();
+                (position, *index, z)
+            })
+            .collect();
+        order.sort_by(|left, right| {
+            left.2
+                .partial_cmp(&right.2)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut clicked: Option<usize> = None;
+        for (position, index, _) in order {
+            let distance = position as f32 - center;
+            let is_active = index == active;
+            let lift = distance.abs() * if expanded { 3.0 } else { 5.0 };
+            let rotate = distance * if expanded { 1.8 } else { 1.2 };
+            let scale = if is_active { 1.18 } else { 1.0 };
+            let center_pos = egui::pos2(
+                area.center().x + distance * spread,
+                base_bottom - card_h / 2.0 - lift,
+            );
+            let size = Vec2::new(card_w, card_h) * scale;
+            let hit_rect = Rect::from_center_size(center_pos, size);
+            let response = ui.interact(hit_rect, Id::unique(("stack-fan", index)), Sense::click());
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let (sin, cos) = rotate.to_radians().sin_cos();
+            let rotate_point = |point: Vec2| {
+                Vec2::new(point.x * cos - point.y * sin, point.x * sin + point.y * cos)
+            };
+            let half = size / 2.0;
+            let corners = [
+                center_pos + rotate_point(Vec2::new(-half.x, -half.y)),
+                center_pos + rotate_point(Vec2::new(half.x, -half.y)),
+                center_pos + rotate_point(Vec2::new(half.x, half.y)),
+                center_pos + rotate_point(Vec2::new(-half.x, half.y)),
+            ];
+            let texture = self
+                .thumbs
+                .get(&items[index].rel_path)
+                .map(|handle| (handle.id(), handle.resolution_vec2()));
+            if let Some((texture_id, texture_size)) = texture {
+                let uv = cover_uv(texture_size, size);
+                let mut mesh = egui::Mesh {
+                    texture_id,
+                    ..Default::default()
+                };
+                let uvs = [
+                    uv.left_top(),
+                    uv.right_top(),
+                    uv.right_bottom(),
+                    uv.left_bottom(),
+                ];
+                for (corner, uv) in corners.iter().zip(uvs.iter()) {
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: *corner,
+                        uv: *uv,
+                        color: Color32::WHITE,
+                    });
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                painter.add(egui::Shape::mesh(mesh));
+            } else {
+                painter.add(egui::Shape::convex_polygon(
+                    corners.to_vec(),
+                    Color32::from_black_alpha(153),
+                    Stroke::NONE,
+                ));
+            }
+            let border = if is_active {
+                Color32::from_rgb(96, 165, 250)
+            } else if response.hovered() {
+                Color32::from_white_alpha(153)
+            } else {
+                Color32::from_white_alpha(64)
+            };
+            painter.add(egui::Shape::closed_line(
+                corners.to_vec(),
+                Stroke::new(if is_active { 2.0 } else { 1.0 }, border),
+            ));
+            if is_active {
+                widgets::radial_glow(
+                    &painter,
+                    center_pos,
+                    46.0,
+                    Color32::from_rgb(96, 165, 250),
+                    0.35,
+                );
+            }
+            if response.clicked() {
+                clicked = Some(index);
+            }
+        }
+        if let Some(index) = clicked {
+            self.lightbox_stack_index = index;
+            self.preview = None;
+            self.preview_request = None;
+        }
+    }
+
+    fn draw_lightbox_overview(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
+        let Some(current) = self.current_lightbox_display() else {
+            return;
+        };
+        let mode = self.lightbox_overview_mode;
+        let stack_key = |img: &GalleryImage| -> String {
+            if !img.prompt.trim().is_empty() {
+                let model = if img.model.is_empty() {
+                    "unknown"
+                } else {
+                    img.model.as_str()
+                };
+                let prompt: String = img.prompt.chars().take(100).collect();
+                format!("meta_{model}_{prompt}")
+            } else {
+                let (stem, ext) = img.name.rsplit_once('.').unwrap_or((&img.name, ""));
+                let trimmed = stem
+                    .trim_end_matches('_')
+                    .trim_end_matches(|ch: char| ch.is_ascii_digit())
+                    .trim_end_matches('_');
+                format!("name_{trimmed}.{ext}")
+            }
+        };
+        let key_of = |img: &GalleryImage| -> String {
+            match mode {
+                LightboxOverviewMode::Day => {
+                    let key = image_date_key(img);
+                    if key.is_empty() {
+                        "__unknown__".to_owned()
+                    } else {
+                        key
+                    }
+                }
+                LightboxOverviewMode::Model => {
+                    if img.model.trim().is_empty() {
+                        "__unknown__".to_owned()
+                    } else {
+                        img.model.clone()
+                    }
+                }
+                LightboxOverviewMode::Prompt => {
+                    if img.prompt.trim().is_empty() {
+                        "__unknown__".to_owned()
+                    } else {
+                        img.prompt.clone()
+                    }
+                }
+                LightboxOverviewMode::Stack => stack_key(img),
+            }
+        };
+        let target_key = key_of(&current);
+        let cache_key = format!(
+            "{:?}|{}|{}",
+            mode,
+            current.rel_path,
+            self.lightbox_items.len()
+        );
+        if cache_key != self.lightbox_overview_cache_key {
+            let mut indices: Vec<usize> = self
+                .lightbox_items
+                .iter()
+                .enumerate()
+                .filter(|(_, img)| key_of(img) == target_key)
+                .map(|(index, _)| index)
+                .collect();
+            if mode == LightboxOverviewMode::Stack {
+                indices.sort_by(|left, right| {
+                    self.lightbox_items[*right]
+                        .mod_time
+                        .cmp(&self.lightbox_items[*left].mod_time)
+                });
+            }
+            self.lightbox_overview_entries = indices;
+            self.lightbox_overview_cache_key = cache_key;
+        }
+        let entries: Vec<usize> = self.lightbox_overview_entries.clone();
+        let label = match mode {
+            LightboxOverviewMode::Day => {
+                if target_key == "__unknown__" {
+                    "未识别".to_owned()
+                } else {
+                    target_key.clone()
+                }
+            }
+            LightboxOverviewMode::Model | LightboxOverviewMode::Prompt => {
+                if target_key == "__unknown__" {
+                    "未识别".to_owned()
+                } else {
+                    truncate_overview_label(&target_key, 36)
+                }
+            }
+            LightboxOverviewMode::Stack => "当前连拍组".to_owned(),
+        };
+        let painter = ui.painter().with_clip_rect(area);
+        painter.rect_filled(area, 0.0, Color32::from_black_alpha(252));
+        let header = Rect::from_min_size(area.min, Vec2::new(area.width(), 64.0));
+        let title_galley = painter.layout_no_wrap(
+            "批次概览".to_owned(),
+            fonts::bold(13.0),
+            Color32::from_white_alpha(217),
+        );
+        let title_x = area.left() + 24.0;
+        painter.galley(
+            egui::pos2(title_x, header.center().y - title_galley.size().y / 2.0),
+            title_galley.clone(),
+            Color32::from_white_alpha(217),
+        );
+        let label_x = title_x + title_galley.size().x + 12.0;
+        let label_galley = widgets::single_line(
+            &painter,
+            &format!("{} · {} 张", label, entries.len()),
+            fonts::mono(11.0),
+            Color32::from_white_alpha(178),
+            (area.right() - 330.0 - label_x).max(120.0),
+        );
+        painter.galley(
+            egui::pos2(label_x, header.center().y - label_galley.size().y / 2.0),
+            label_galley,
+            Color32::from_white_alpha(178),
+        );
+        let close_rect = Rect::from_center_size(
+            egui::pos2(area.right() - 36.0, header.center().y),
+            Vec2::splat(32.0),
+        );
+        let tabs_width = 4.0 * 60.0 + 4.0;
+        let tabs_rect = Rect::from_min_size(
+            egui::pos2(
+                close_rect.left() - 12.0 - tabs_width,
+                header.center().y - 14.0,
+            ),
+            Vec2::new(tabs_width, 28.0),
+        );
+        widgets::fill_rounded(&painter, tabs_rect, 14.0, Color32::from_white_alpha(12));
+        widgets::stroke_rounded(
+            &painter,
+            tabs_rect,
+            14.0,
+            Color32::from_white_alpha(26),
+            1.0,
+        );
+        let modes = [
+            (LightboxOverviewMode::Day, "同日"),
+            (LightboxOverviewMode::Model, "同模型"),
+            (LightboxOverviewMode::Prompt, "同提示词"),
+            (LightboxOverviewMode::Stack, "连拍组"),
+        ];
+        let mut clicked_mode: Option<LightboxOverviewMode> = None;
+        for (index, (option, option_label)) in modes.iter().enumerate() {
+            let tab_rect = Rect::from_min_size(
+                egui::pos2(
+                    tabs_rect.left() + 2.0 + index as f32 * 56.0,
+                    tabs_rect.top() + 2.0,
+                ),
+                Vec2::new(58.0, 24.0),
+            );
+            let response = ui.interact(
+                tab_rect,
+                Id::unique(("overview-mode", index)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let active = mode == *option;
+            if active {
+                widgets::fill_rounded(&painter, tab_rect, 12.0, Color32::from_white_alpha(38));
+            }
+            painter.text(
+                tab_rect.center(),
+                Align2::CENTER_CENTER,
+                *option_label,
+                if active {
+                    fonts::bold(11.0)
+                } else {
+                    fonts::regular(11.0)
+                },
+                if active {
+                    Color32::WHITE
+                } else {
+                    Color32::from_white_alpha(140)
+                },
+            );
+            if response.clicked() && !active {
+                clicked_mode = Some(*option);
+            }
+        }
+        if let Some(next_mode) = clicked_mode {
+            self.lightbox_overview_mode = next_mode;
+            self.lightbox_overview_scroll = 0.0;
+        }
+        let close_response = ui.interact(close_rect, Id::unique("overview-close"), Sense::click());
+        if close_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            widgets::fill_rounded(&painter, close_rect, 16.0, Color32::from_white_alpha(26));
+        }
+        self.paint_icon(
+            ctx,
+            &painter,
+            "X",
+            Rect::from_center_size(close_rect.center(), Vec2::splat(16.0)),
+            Color32::from_white_alpha(if close_response.hovered() { 255 } else { 160 }),
+        );
+        if close_response.clicked() {
+            self.lightbox_overview_open = false;
+            return;
+        }
+
+        let grid_rect = Rect::from_min_max(
+            egui::pos2(area.left() + 24.0, header.bottom()),
+            egui::pos2(area.right() - 24.0, area.bottom() - 24.0),
+        );
+        if entries.is_empty() {
+            painter.text(
+                grid_rect.center(),
+                Align2::CENTER_CENTER,
+                "当前批次没有可展示的图片",
+                fonts::regular(12.0),
+                Color32::from_white_alpha(178),
+            );
+            return;
+        }
+        let gap = 8.0;
+        let columns = (((grid_rect.width() + gap) / (112.0 + gap)).floor() as usize).max(1);
+        let card_w =
+            ((grid_rect.width() - gap * (columns as f32 - 1.0)) / columns as f32).max(60.0);
+        let card_h = card_w;
+        let rows = entries.len().div_ceil(columns);
+        let content_h = rows as f32 * card_h + (rows.saturating_sub(1)) as f32 * gap;
+        let max_scroll = (content_h - grid_rect.height()).max(0.0);
+        let pointer = ctx.pointer_hover_pos();
+        let wheel_delta = ctx.input(|input| input.smooth_scroll_delta.y);
+        if let Some(pointer) = pointer {
+            if grid_rect.contains(pointer) && wheel_delta.abs() > 0.0 {
+                self.lightbox_overview_scroll =
+                    (self.lightbox_overview_scroll - wheel_delta).clamp(0.0, max_scroll);
+            }
+        }
+        self.lightbox_overview_scroll = self.lightbox_overview_scroll.clamp(0.0, max_scroll);
+        let grid_painter = ui.painter().with_clip_rect(grid_rect);
+        let mut jump_index: Option<usize> = None;
+        let mut clicked_card = false;
+        for (position, index) in entries.iter().enumerate() {
+            let row = position / columns;
+            let col = position % columns;
+            let card_rect = Rect::from_min_size(
+                egui::pos2(
+                    grid_rect.left() + col as f32 * (card_w + gap),
+                    grid_rect.top() + row as f32 * (card_h + gap) - self.lightbox_overview_scroll,
+                ),
+                Vec2::new(card_w, card_h),
+            );
+            if card_rect.bottom() < grid_rect.top() || card_rect.top() > grid_rect.bottom() {
+                continue;
+            }
+            let Some(img) = self.lightbox_items.get(*index).cloned() else {
+                continue;
+            };
+            let response = ui.interact(
+                card_rect,
+                Id::unique(("overview-card", *index)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            self.request_thumb(ctx, &img.rel_path);
+            let texture = self
+                .thumbs
+                .get(&img.rel_path)
+                .map(|handle| (handle.id(), handle.resolution_vec2()));
+            if let Some((thumb_id, thumb_size)) = texture {
+                let uv = cover_uv(thumb_size, card_rect.size());
+                grid_painter.image(thumb_id, card_rect, uv, Color32::WHITE);
+            } else {
+                widgets::fill_rounded(&grid_painter, card_rect, 8.0, Color32::from_rgb(30, 30, 36));
+                self.paint_icon(
+                    ctx,
+                    &grid_painter,
+                    "Image",
+                    Rect::from_center_size(card_rect.center(), Vec2::splat(24.0)),
+                    Color32::from_gray(120),
+                );
+            }
+            let is_current = *index == self.lightbox_index;
+            if is_current {
+                widgets::stroke_rounded(
+                    &grid_painter,
+                    card_rect.expand(2.0),
+                    10.0,
+                    Color32::from_rgba_unmultiplied(96, 165, 250, 110),
+                    2.0,
+                );
+                widgets::stroke_rounded(
+                    &grid_painter,
+                    card_rect,
+                    8.0,
+                    Color32::from_rgb(96, 165, 250),
+                    2.0,
+                );
+            } else if response.hovered() {
+                widgets::stroke_rounded(
+                    &grid_painter,
+                    card_rect,
+                    8.0,
+                    Color32::from_white_alpha(110),
+                    1.0,
+                );
+            } else {
+                widgets::stroke_rounded(
+                    &grid_painter,
+                    card_rect,
+                    8.0,
+                    Color32::from_white_alpha(26),
+                    1.0,
+                );
+            }
+            if response.hovered() {
+                let overlay = Rect::from_min_size(
+                    egui::pos2(card_rect.left(), card_rect.bottom() - 22.0),
+                    Vec2::new(card_rect.width(), 22.0),
+                );
+                grid_painter.rect_filled(overlay, 0.0, Color32::from_black_alpha(180));
+                let name_galley = widgets::single_line(
+                    &grid_painter,
+                    &img.name,
+                    fonts::regular(10.5),
+                    Color32::from_white_alpha(220),
+                    (card_rect.width() - 10.0).max(20.0),
+                );
+                grid_painter.galley(
+                    egui::pos2(
+                        overlay.left() + 5.0,
+                        overlay.center().y - name_galley.size().y / 2.0,
+                    ),
+                    name_galley,
+                    Color32::from_white_alpha(220),
+                );
+            }
+            if response.clicked() {
+                clicked_card = true;
+                jump_index = Some(*index);
+            }
+        }
+        if let Some(index) = jump_index {
+            self.lightbox_index = index.min(self.lightbox_items.len().saturating_sub(1));
+            self.lightbox_stack_index = 0;
+            self.preview = None;
+            self.preview_request = None;
+            self.lightbox_overview_open = false;
+            self.lightbox_overview_scroll = 0.0;
+            return;
+        }
+        if max_scroll > 0.0 {
+            let track = Rect::from_min_size(
+                egui::pos2(area.right() - 10.0, grid_rect.top()),
+                Vec2::new(4.0, grid_rect.height()),
+            );
+            widgets::fill_rounded(&grid_painter, track, 2.0, Color32::from_white_alpha(24));
+            let thumb_h =
+                (track.height() * grid_rect.height() / content_h).clamp(24.0, track.height());
+            let thumb_y = track.top()
+                + (track.height() - thumb_h)
+                    * (self.lightbox_overview_scroll / max_scroll).clamp(0.0, 1.0);
+            let thumb =
+                Rect::from_min_size(egui::pos2(track.left(), thumb_y), Vec2::new(4.0, thumb_h));
+            widgets::fill_rounded(&grid_painter, thumb, 2.0, Color32::from_white_alpha(120));
+        }
+        let clicked = ctx.input(|input| input.pointer.primary_clicked());
+        if clicked && !clicked_card {
+            if let Some(pointer) = pointer {
+                if grid_rect.contains(pointer) {
+                    self.lightbox_overview_open = false;
+                }
+            }
+        }
+    }
+}
+
+fn truncate_overview_label(value: &str, max: usize) -> String {
+    let text = value.trim();
+    if text.chars().count() > max {
+        let mut result: String = text.chars().take(max).collect();
+        result.push('…');
+        result
+    } else {
+        text.to_owned()
     }
 }
