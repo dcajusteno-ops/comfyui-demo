@@ -2552,7 +2552,7 @@ impl PrototypeApp {
                 }
                 let menu_painter = ui.painter().with_clip_rect(viewport);
                 widgets::soft_shadow(&menu_painter, menu_rect, 10.0, 0.4);
-                widgets::fill_rounded(&menu_painter, menu_rect, 8.0, theme.popover());
+                widgets::fill_glass_rounded(&menu_painter, menu_rect, 8.0, theme.popover());
                 widgets::stroke_rounded(&menu_painter, menu_rect, 8.0, theme.border(), 1.0);
                 let content_h = available_tags.len() as f32 * 28.0 + 8.0;
                 let max_scroll = (content_h - menu_rect.height()).max(0.0);
@@ -3076,7 +3076,7 @@ impl PrototypeApp {
         let card_w = (area.width() - 32.0).min(320.0);
         let card = Rect::from_center_size(area.center(), Vec2::new(card_w, 190.0));
         widgets::soft_shadow(&painter, card, 14.0, 0.5);
-        widgets::fill_rounded(&painter, card, 10.0, theme.popover());
+        widgets::fill_glass_rounded(&painter, card, 10.0, theme.popover());
         widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         painter.text(
             egui::pos2(card.left() + 16.0, card.top() + 24.0),
@@ -3191,7 +3191,7 @@ impl PrototypeApp {
             Vec2::new(width, 28.0),
         );
         widgets::soft_shadow(&painter, toast, 10.0, 0.4);
-        widgets::fill_rounded(&painter, toast, 8.0, theme.popover());
+        widgets::fill_glass_rounded(&painter, toast, 8.0, theme.popover());
         widgets::stroke_rounded(&painter, toast, 8.0, theme.border(), 1.0);
         painter.galley(
             egui::pos2(

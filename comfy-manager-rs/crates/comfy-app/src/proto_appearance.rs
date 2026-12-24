@@ -242,41 +242,57 @@ impl PrototypeApp {
 
     pub fn draw_wallpaper_background(&self, ui: &Ui, full: Rect) {
         if !self.theme.has_wallpaper {
+            widgets::set_backdrop(None);
             return;
         }
         let painter = ui.painter();
         painter.rect_filled(full, 0.0, self.theme.tokens.background_base.to_color32());
-        let texture = if self.wallpaper.blur {
-            self.wallpaper_blur_texture
-                .as_ref()
-                .or(self.wallpaper_texture.as_ref())
-        } else {
-            self.wallpaper_texture.as_ref()
-        };
-        if let Some(handle) = texture {
+        let mut image_rect = full;
+        let mut uv_rect = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        if let Some(handle) = self.wallpaper_texture.as_ref() {
             let size = handle.resolution_vec2();
-            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             match self.wallpaper.fit.as_str() {
                 "contain" => {
                     let scale = (full.width() / size.x.max(1.0))
                         .min(full.height() / size.y.max(1.0))
                         .max(0.01);
-                    let target = Rect::from_center_size(full.center(), size * scale);
-                    painter.image(handle.id(), target, uv, Color32::WHITE);
+                    image_rect = Rect::from_center_size(full.center(), size * scale);
                 }
                 "auto" => {
-                    let target = Rect::from_center_size(full.center(), size);
-                    painter.image(handle.id(), target, uv, Color32::WHITE);
+                    image_rect = Rect::from_center_size(full.center(), size);
                 }
                 _ => {
-                    let uv = cover_uv(size, full.size());
-                    painter.image(handle.id(), full, uv, Color32::WHITE);
+                    uv_rect = cover_uv(size, full.size());
                 }
             }
+            painter.image(handle.id(), image_rect, uv_rect, Color32::WHITE);
         }
         if self.wallpaper.dim > 0.0 {
             let alpha = (self.wallpaper.dim.clamp(0.0, 1.0) * 255.0).round() as u8;
             painter.rect_filled(full, 0.0, Color32::from_black_alpha(alpha));
+        }
+        if self.wallpaper.blur {
+            if let Some(blur_handle) = self.wallpaper_blur_texture.as_ref() {
+                let factor = (1.0 - self.wallpaper.dim.clamp(0.0, 1.0)) as f32;
+                let tint_value = (factor * 255.0).round() as u8;
+                let base = self.theme.tokens.background_base.to_color32();
+                let base = Color32::from_rgb(
+                    (base.r() as f32 * factor).round() as u8,
+                    (base.g() as f32 * factor).round() as u8,
+                    (base.b() as f32 * factor).round() as u8,
+                );
+                widgets::set_backdrop(Some(widgets::Backdrop {
+                    texture: blur_handle.id(),
+                    image_rect,
+                    uv_rect,
+                    tint: Color32::from_rgb(tint_value, tint_value, tint_value),
+                    base,
+                }));
+            } else {
+                widgets::set_backdrop(None);
+            }
+        } else {
+            widgets::set_backdrop(None);
         }
     }
 

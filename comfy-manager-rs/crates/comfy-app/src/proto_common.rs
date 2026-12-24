@@ -269,7 +269,7 @@ impl PrototypeApp {
             .show(ctx, |ui| {
                 let popup_painter = ui.painter().with_clip_rect(popup_rect);
                 widgets::soft_shadow(&popup_painter, popup_rect, 14.0, 0.45);
-                widgets::fill_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
+                widgets::fill_glass_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
                 widgets::stroke_rounded(&popup_painter, popup_rect, 12.0, theme.border(), 1.0);
                 let mut list_top = popup_rect.top() + 8.0;
                 if searchable {
@@ -554,7 +554,7 @@ impl PrototypeApp {
             .show(ctx, |ui| {
                 let popup_painter = ui.painter().with_clip_rect(popup_rect);
                 widgets::soft_shadow(&popup_painter, popup_rect, 14.0, 0.45);
-                widgets::fill_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
+                widgets::fill_glass_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
                 widgets::stroke_rounded(&popup_painter, popup_rect, 12.0, theme.border(), 1.0);
                 let mut y = popup_rect.top() + 8.0;
                 popup_painter.text(
@@ -698,7 +698,7 @@ impl PrototypeApp {
     pub fn draw_sidebar(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect, active_label: &str) {
         let theme: Theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, 0.0, theme.sidebar());
+        widgets::fill_glass_rounded(&painter, rect, 0.0, theme.sidebar());
         painter.line_segment(
             [rect.right_top(), rect.right_bottom()],
             Stroke::new(1.0, theme.tokens.sidebar_border.to_color32()),

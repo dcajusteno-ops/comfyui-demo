@@ -1,9 +1,198 @@
-use egui::{Color32, CornerRadius, FontId, Painter, Rect, Stroke, StrokeKind};
+use std::cell::RefCell;
+
+use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, TextureId};
+
+/// Screen-aligned blurred wallpaper used as a CSS `backdrop-filter` approximation.
+#[derive(Clone, Copy)]
+pub struct Backdrop {
+    pub texture: TextureId,
+    pub image_rect: Rect,
+    pub uv_rect: Rect,
+    pub tint: Color32,
+    pub base: Color32,
+}
+
+thread_local! {
+    static BACKDROP: RefCell<Option<Backdrop>> = const { RefCell::new(None) };
+}
+
+pub fn set_backdrop(backdrop: Option<Backdrop>) {
+    BACKDROP.with(|cell| *cell.borrow_mut() = backdrop);
+}
+
+fn current_backdrop() -> Option<Backdrop> {
+    BACKDROP.with(|cell| *cell.borrow())
+}
+
+fn paint_backdrop(painter: &Painter, rect: Rect, radius: f32, backdrop: &Backdrop, dim: f32) {
+    let image_rect = backdrop.image_rect;
+    if !image_rect.is_positive() || !backdrop.uv_rect.is_positive() {
+        return;
+    }
+    let factor = 1.0 - dim.clamp(0.0, 1.0);
+    let tint = if factor >= 0.999 {
+        backdrop.tint
+    } else {
+        Color32::from_rgb(
+            (backdrop.tint.r() as f32 * factor).round() as u8,
+            (backdrop.tint.g() as f32 * factor).round() as u8,
+            (backdrop.tint.b() as f32 * factor).round() as u8,
+        )
+    };
+    let base = if factor >= 0.999 {
+        backdrop.base
+    } else {
+        Color32::from_rgb(
+            (backdrop.base.r() as f32 * factor).round() as u8,
+            (backdrop.base.g() as f32 * factor).round() as u8,
+            (backdrop.base.b() as f32 * factor).round() as u8,
+        )
+    };
+    let uv_for = |pos: Pos2| -> Pos2 {
+        let u = (pos.x - image_rect.left()) / image_rect.width();
+        let v = (pos.y - image_rect.top()) / image_rect.height();
+        Pos2::new(
+            backdrop.uv_rect.left() + u * backdrop.uv_rect.width(),
+            backdrop.uv_rect.top() + v * backdrop.uv_rect.height(),
+        )
+    };
+    let radius = radius.max(0.0).min(rect.width().min(rect.height()) / 2.0);
+    if !image_rect.contains_rect(rect) {
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(radius.round().clamp(0.0, 255.0) as u8),
+            base,
+        );
+    }
+    let mesh_clip = rect.intersect(image_rect).intersect(painter.clip_rect());
+    if !mesh_clip.is_positive() {
+        return;
+    }
+    let mut mesh = egui::Mesh::with_texture(backdrop.texture);
+    if radius <= 0.5 {
+        let base = mesh.vertices.len() as u32;
+        for pos in [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ] {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: uv_for(pos),
+                color: tint,
+            });
+        }
+        mesh.indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    } else {
+        let segments = 6usize;
+        let mut points = Vec::with_capacity((segments + 1) * 4);
+        let corners = [
+            (
+                rect.left() + radius,
+                rect.top() + radius,
+                std::f32::consts::PI,
+                1.5 * std::f32::consts::PI,
+            ),
+            (
+                rect.right() - radius,
+                rect.top() + radius,
+                1.5 * std::f32::consts::PI,
+                2.0 * std::f32::consts::PI,
+            ),
+            (
+                rect.right() - radius,
+                rect.bottom() - radius,
+                0.0,
+                0.5 * std::f32::consts::PI,
+            ),
+            (
+                rect.left() + radius,
+                rect.bottom() - radius,
+                0.5 * std::f32::consts::PI,
+                std::f32::consts::PI,
+            ),
+        ];
+        for (cx, cy, start, end) in corners {
+            for index in 0..=segments {
+                let angle = start + (end - start) * index as f32 / segments as f32;
+                points.push(Pos2::new(
+                    cx + radius * angle.cos(),
+                    cy + radius * angle.sin(),
+                ));
+            }
+        }
+        let center = rect.center();
+        let base = mesh.vertices.len() as u32;
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: center,
+            uv: uv_for(center),
+            color: tint,
+        });
+        for pos in &points {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: *pos,
+                uv: uv_for(*pos),
+                color: tint,
+            });
+        }
+        let count = points.len() as u32;
+        for index in 0..count {
+            let a = base + 1 + index;
+            let b = base + 1 + (index + 1) % count;
+            mesh.indices.extend_from_slice(&[base, a, b]);
+        }
+    }
+    painter
+        .with_clip_rect(mesh_clip)
+        .add(egui::Shape::mesh(mesh));
+}
 
 /// Filled rounded rectangle.
 pub fn fill_rounded(painter: &Painter, rect: Rect, radius: f32, color: Color32) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
+    }
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(radius.round().clamp(0.0, 255.0) as u8),
+        color,
+    );
+}
+
+/// Filled rounded rectangle that always paints the blurred wallpaper backdrop first.
+pub fn fill_glass_rounded(painter: &Painter, rect: Rect, radius: f32, color: Color32) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    if color.a() > 0 && color.a() < 250 {
+        if let Some(backdrop) = current_backdrop() {
+            paint_backdrop(painter, rect, radius, &backdrop, 0.0);
+        }
+    }
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(radius.round().clamp(0.0, 255.0) as u8),
+        color,
+    );
+}
+
+/// Glass fill for modal cards drawn over a dim overlay; the backdrop includes the overlay dim.
+pub fn fill_glass_rounded_dim(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    color: Color32,
+    dim: f32,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    if color.a() > 0 && color.a() < 250 {
+        if let Some(backdrop) = current_backdrop() {
+            paint_backdrop(painter, rect, radius, &backdrop, dim);
+        }
     }
     painter.rect_filled(
         rect,

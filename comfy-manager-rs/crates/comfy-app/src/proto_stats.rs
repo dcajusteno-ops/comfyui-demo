@@ -930,13 +930,8 @@ impl PrototypeApp {
                 let tip_rect =
                     Rect::from_min_size(egui::pos2(tip_x, tip_y), Vec2::new(tip_w, tip_h));
                 widgets::soft_shadow(&painter, tip_rect, 12.0, 0.35);
-                paint_card(
-                    &painter,
-                    tip_rect,
-                    theme.popover(),
-                    theme.border(),
-                    tokens::RADIUS_LG,
-                );
+                widgets::fill_glass_rounded(&painter, tip_rect, tokens::RADIUS_LG, theme.popover());
+                widgets::stroke_rounded(&painter, tip_rect, tokens::RADIUS_LG, theme.border(), 1.0);
                 painter.text(
                     egui::pos2(tip_rect.left() + 12.0, tip_rect.top() + 18.0),
                     Align2::LEFT_CENTER,

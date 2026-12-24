@@ -1153,7 +1153,7 @@ impl PrototypeApp {
             Vec2::new(480.0, 40.0),
         );
         widgets::soft_shadow(&grid_painter, pagination_rect, 20.0, 0.35);
-        widgets::fill_rounded(&grid_painter, pagination_rect, 20.0, theme.popover());
+        widgets::fill_glass_rounded(&grid_painter, pagination_rect, 20.0, theme.popover());
         widgets::stroke_rounded(&grid_painter, pagination_rect, 20.0, theme.border(), 1.0);
         let page_size = self.page_size();
         let start_index = if total == 0 {

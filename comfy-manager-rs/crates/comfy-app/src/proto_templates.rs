@@ -331,7 +331,7 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         widgets::soft_shadow(&painter, card, 20.0, 0.55);
-        widgets::fill_rounded(&painter, card, 16.0, theme.card());
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
         widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
 
         let pad = 24.0;

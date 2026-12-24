@@ -134,7 +134,7 @@ impl PrototypeApp {
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(560.0, 660.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_rounded(&painter, card, 16.0, theme.card());
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
         widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
         let x = card.left() + 22.0;
         let right = card.right() - 22.0;
@@ -657,7 +657,7 @@ impl PrototypeApp {
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(560.0, 560.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_rounded(&painter, card, 16.0, theme.card());
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
         widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
         let x = card.left() + 22.0;
         let right = card.right() - 22.0;

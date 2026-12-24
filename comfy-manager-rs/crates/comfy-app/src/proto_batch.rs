@@ -481,7 +481,7 @@ impl PrototypeApp {
         );
         let painter = ui.painter().with_clip_rect(area);
         widgets::soft_shadow(&painter, bar_rect, 18.0, 0.45);
-        widgets::fill_rounded(&painter, bar_rect, 16.0, theme.popover());
+        widgets::fill_glass_rounded(&painter, bar_rect, 16.0, theme.popover());
         let primary = theme.primary();
         widgets::stroke_rounded(
             &painter,
@@ -716,7 +716,7 @@ impl PrototypeApp {
                 let (rect, _) = ui.allocate_exact_size(popup_rect.size(), Sense::hover());
                 let painter = ui.painter().with_clip_rect(rect);
                 widgets::soft_shadow(&painter, rect, 16.0, 0.45);
-                widgets::fill_rounded(&painter, rect, 12.0, theme.popover());
+                widgets::fill_glass_rounded(&painter, rect, 12.0, theme.popover());
                 widgets::stroke_rounded(&painter, rect, 12.0, theme.border(), 1.0);
                 painter.text(
                     egui::pos2(rect.left() + 12.0, rect.top() + 18.0),

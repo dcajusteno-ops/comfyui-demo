@@ -1924,7 +1924,7 @@ impl PrototypeApp {
                     ),
                     Vec2::new(entry_w, entry_h),
                 );
-                widgets::fill_rounded(&painter, card, 16.0, theme.card());
+                widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
                 widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
                 let title = if !entry.zh.trim().is_empty() {
                     entry.zh.clone()
@@ -2857,7 +2857,7 @@ impl PrototypeApp {
         ui.interact(rect, Id::unique("prompt-tools-popup-body"), Sense::click());
         let painter = ui.painter().with_clip_rect(full);
         widgets::soft_shadow(&painter, rect, 14.0, 0.5);
-        widgets::fill_rounded(&painter, rect, 12.0, theme.card());
+        widgets::fill_glass_rounded(&painter, rect, 12.0, theme.card());
         widgets::stroke_rounded(&painter, rect, 12.0, theme.border(), 1.0);
         let max_scroll = (content_h - height).max(0.0);
         if let Some(pointer) = ctx.pointer_hover_pos() {

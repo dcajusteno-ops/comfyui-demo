@@ -5753,6 +5753,7 @@ impl eframe::App for PrototypeApp {
 
         let full = ui.max_rect();
         if self.compact_mode {
+            widgets::set_backdrop(None);
             let background = self.theme.background();
             ui.painter().rect_filled(full, 0.0, background);
             self.draw_compact(&ctx, ui, full);

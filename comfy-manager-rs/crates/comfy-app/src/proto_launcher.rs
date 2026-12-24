@@ -391,7 +391,7 @@ impl PrototypeApp {
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(920.0, 620.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_rounded(&painter, card, 16.0, theme.card());
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
         widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
 
         let left = card.left() + 22.0;
@@ -1280,7 +1280,13 @@ impl PrototypeApp {
                     let confirm_card =
                         Rect::from_center_size(area_rect.center(), Vec2::new(440.0, 206.0));
                     widgets::soft_shadow(&painter, confirm_card, 18.0, 0.5);
-                    widgets::fill_rounded(&painter, confirm_card, 16.0, theme.card());
+                    widgets::fill_glass_rounded_dim(
+                        &painter,
+                        confirm_card,
+                        16.0,
+                        theme.card(),
+                        150.0 / 255.0,
+                    );
                     widgets::stroke_rounded(&painter, confirm_card, 16.0, theme.border(), 1.0);
                     let cx = confirm_card.left() + 22.0;
                     let cright = confirm_card.right() - 22.0;
@@ -1407,7 +1413,7 @@ impl PrototypeApp {
                 let (rect, _) = ui.allocate_exact_size(popup_rect.size(), Sense::hover());
                 let painter = ui.painter().with_clip_rect(rect);
                 widgets::soft_shadow(&painter, rect, 16.0, 0.45);
-                widgets::fill_rounded(&painter, rect, 12.0, theme.popover());
+                widgets::fill_glass_rounded(&painter, rect, 12.0, theme.popover());
                 widgets::stroke_rounded(&painter, rect, 12.0, theme.border(), 1.0);
                 for (index, entry) in rows.iter().enumerate() {
                     let row = Rect::from_min_size(
