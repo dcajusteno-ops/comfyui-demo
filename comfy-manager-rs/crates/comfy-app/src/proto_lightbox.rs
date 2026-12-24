@@ -10,7 +10,8 @@ use crate::proto_common::{cover_uv, parse_tag_color};
 use crate::samples::{accent_for, make_image, seed_from_key, DEMO_PREFIX};
 use crate::worker::WorkerRequest;
 use crate::{
-    format_size, GateScreen, LightboxOverviewMode, PreviewTexture, PromptEditorTab, PrototypeApp,
+    format_size, GateScreen, LightboxOverviewMode, Modal, PreviewTexture, PromptEditorTab,
+    PrototypeApp,
 };
 
 impl PrototypeApp {
@@ -247,7 +248,15 @@ impl PrototypeApp {
         );
 
         let favorite = self.is_favorite(&item.rel_path);
-        let toolbar_icons = ["Heart", "FileImage", "FolderOpen", "Copy", "Info", "Trash2"];
+        let toolbar_icons = [
+            "Heart",
+            "FileImage",
+            "FolderOpen",
+            "Copy",
+            "Info",
+            "Trash2",
+            "Sparkles",
+        ];
         let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
             let center = egui::pos2(
@@ -326,6 +335,18 @@ impl PrototypeApp {
                         .unwrap_or("—"),
                 );
                 ctx.copy_text(summary);
+            }
+            Some("Sparkles") => {
+                if !positive.starts_with('（') {
+                    self.prompt_positive = positive.clone();
+                }
+                if !negative.starts_with('（') {
+                    self.prompt_negative = negative.clone();
+                }
+                self.prompt_editor = PromptEditorTab::Positive;
+                self.gate = GateScreen::Prompt;
+                self.preview = None;
+                return;
             }
             Some("Trash2") => {
                 self.modal = Some(crate::Modal::ConfirmDelete {
@@ -748,6 +769,56 @@ impl PrototypeApp {
                 fonts::bold(12.0),
                 Color32::from_gray(190),
             );
+            let mut prompt_action: Option<(&str, &str)> = None;
+            for (icon, id, action) in [
+                ("Copy", "lightbox-copy-positive", "copy-positive"),
+                ("Bookmark", "lightbox-save-positive", "save-positive"),
+            ] {
+                let button_rect = Rect::from_center_size(
+                    egui::pos2(
+                        prompt_card.right()
+                            - 20.0
+                            - if action == "copy-positive" { 24.0 } else { 0.0 },
+                        prompt_card.top() + 18.0,
+                    ),
+                    Vec2::splat(22.0),
+                );
+                let response = ui.interact(button_rect, Id::unique(id), Sense::click());
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    widgets::fill_rounded(
+                        &painter,
+                        button_rect,
+                        6.0,
+                        Color32::from_white_alpha(20),
+                    );
+                }
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    icon,
+                    Rect::from_center_size(button_rect.center(), Vec2::splat(13.0)),
+                    Color32::from_gray(180),
+                );
+                if response.clicked() {
+                    prompt_action = Some((action, "positive"));
+                }
+            }
+            if let Some((action, kind)) = prompt_action {
+                if action.starts_with("copy") {
+                    if !positive.starts_with('（') {
+                        ctx.copy_text(positive.clone());
+                        self.set_status("已复制正向提示词");
+                    }
+                } else if !positive.starts_with('（') {
+                    self.modal = Some(Modal::SaveTemplate {
+                        name: format!("模板 {}", self.prompt_templates.len() + 1),
+                        content: positive.clone(),
+                        kind: kind.to_owned(),
+                        error: None,
+                    });
+                }
+            }
             let galley = widgets::wrapped(
                 &painter,
                 &positive,
@@ -787,6 +858,56 @@ impl PrototypeApp {
                     fonts::bold(11.0),
                     Color32::from_gray(150),
                 );
+                let mut negative_action: Option<&str> = None;
+                for (icon, id, action) in [
+                    ("Copy", "lightbox-copy-negative", "copy"),
+                    ("Bookmark", "lightbox-save-negative", "save"),
+                ] {
+                    let button_rect = Rect::from_center_size(
+                        egui::pos2(
+                            negative_card.right()
+                                - 18.0
+                                - if action == "copy" { 24.0 } else { 0.0 },
+                            negative_card.top() + 15.0,
+                        ),
+                        Vec2::splat(20.0),
+                    );
+                    let response = ui.interact(button_rect, Id::unique(id), Sense::click());
+                    if response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        widgets::fill_rounded(
+                            &painter,
+                            button_rect,
+                            6.0,
+                            Color32::from_white_alpha(20),
+                        );
+                    }
+                    self.paint_icon(
+                        ctx,
+                        &painter,
+                        icon,
+                        Rect::from_center_size(button_rect.center(), Vec2::splat(12.0)),
+                        Color32::from_gray(170),
+                    );
+                    if response.clicked() {
+                        negative_action = Some(action);
+                    }
+                }
+                if let Some(action) = negative_action {
+                    if action == "copy" {
+                        if !negative.starts_with('（') {
+                            ctx.copy_text(negative.clone());
+                            self.set_status("已复制反向提示词");
+                        }
+                    } else if !negative.starts_with('（') {
+                        self.modal = Some(Modal::SaveTemplate {
+                            name: format!("模板 {}", self.prompt_templates.len() + 1),
+                            content: negative.clone(),
+                            kind: "negative".to_owned(),
+                            error: None,
+                        });
+                    }
+                }
                 let galley = widgets::wrapped(
                     &painter,
                     &negative,

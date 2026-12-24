@@ -378,6 +378,9 @@ pub enum CaptureAction {
     GalleryCustomRoot,
     GalleryResetRoot,
     LightboxZoom,
+    GalleryPromptToolsOpen,
+    SidebarHoverDefault,
+    SidebarHoverFavorites,
 }
 
 pub struct CaptureStep {
@@ -1542,6 +1545,36 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-gallery-extras" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-prompt-tools.png",
+                        action: CaptureAction::GalleryPromptToolsOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "gallery-prompt-tools-light.png",
+                        action: CaptureAction::GalleryPromptToolsOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "sidebar-hover-default.png",
+                        action: CaptureAction::SidebarHoverDefault,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "sidebar-hover-favorites.png",
+                        action: CaptureAction::SidebarHoverFavorites,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots-stacking" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1757,6 +1790,11 @@ pub struct PrototypeApp {
     pub filter_panel_open: bool,
     pub thumb_size: f32,
     pub sidebar_tree_scroll: f32,
+    pub sidebar_tags_scroll: f32,
+    pub sidebar_hover_root: Option<String>,
+    pub sidebar_hover_y: f32,
+    pub sidebar_hover_pinned: bool,
+    pub sidebar_hover_scroll: f32,
     pub expanded_folders: HashSet<String>,
     pub folder_tree_key: String,
     pub default_folder_tree: Vec<FolderNode>,
@@ -2091,6 +2129,11 @@ impl PrototypeApp {
             filter_panel_open: false,
             thumb_size: 300.0,
             sidebar_tree_scroll: 0.0,
+            sidebar_tags_scroll: 0.0,
+            sidebar_hover_root: None,
+            sidebar_hover_y: 0.0,
+            sidebar_hover_pinned: false,
+            sidebar_hover_scroll: 0.0,
             expanded_folders: HashSet::new(),
             folder_tree_key: String::new(),
             default_folder_tree: Vec::new(),
@@ -4596,6 +4639,26 @@ impl PrototypeApp {
             }
             CaptureAction::GalleryResetRoot => {
                 self.select_default_root(ctx);
+            }
+            CaptureAction::GalleryPromptToolsOpen => {
+                self.select_default_root(ctx);
+                self.prompt_tools_open = true;
+                self.prompt_tools_scroll = 0.0;
+                self.filter_panel_open = false;
+            }
+            CaptureAction::SidebarHoverDefault => {
+                self.select_default_root(ctx);
+                self.sidebar_collapsed = true;
+                self.sidebar_hover_root = Some("默认目录".to_owned());
+                self.sidebar_hover_y = 112.0;
+                self.sidebar_hover_pinned = true;
+            }
+            CaptureAction::SidebarHoverFavorites => {
+                self.select_default_root(ctx);
+                self.sidebar_collapsed = true;
+                self.sidebar_hover_root = Some("收藏夹".to_owned());
+                self.sidebar_hover_y = 188.0;
+                self.sidebar_hover_pinned = true;
             }
             CaptureAction::GalleryFolderSelect => {
                 self.select_default_root(ctx);

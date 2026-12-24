@@ -8,7 +8,7 @@ use comfy_ui::tokens;
 use comfy_ui::widgets;
 
 use crate::proto_common::cover_uv;
-use crate::{cycle_filter, format_size, mod_time_display, Modal, PrototypeApp};
+use crate::{cycle_filter, format_size, mod_time_display, GateScreen, Modal, PrototypeApp};
 
 impl PrototypeApp {
     pub fn draw_gallery(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -66,8 +66,16 @@ impl PrototypeApp {
         let controls_y = header_top + 4.0;
         let refresh_rect =
             Rect::from_min_size(egui::pos2(right - 36.0, controls_y), Vec2::splat(36.0));
-        let sliders_rect = Rect::from_min_size(
+        let sparkles_rect = Rect::from_min_size(
             egui::pos2(refresh_rect.left() - 6.0 - 36.0, controls_y),
+            Vec2::splat(36.0),
+        );
+        let prompt_tools_rect = Rect::from_min_size(
+            egui::pos2(sparkles_rect.left() - 6.0 - 36.0, controls_y),
+            Vec2::splat(36.0),
+        );
+        let sliders_rect = Rect::from_min_size(
+            egui::pos2(prompt_tools_rect.left() - 6.0 - 36.0, controls_y),
             Vec2::splat(36.0),
         );
         let thumb_slider_rect = Rect::from_min_size(
@@ -83,19 +91,19 @@ impl PrototypeApp {
             Vec2::splat(36.0),
         );
         let sort_rect = Rect::from_min_size(
-            egui::pos2(fav_rect.left() - 8.0 - 108.0, controls_y),
-            Vec2::new(108.0, 36.0),
+            egui::pos2(fav_rect.left() - 8.0 - 104.0, controls_y),
+            Vec2::new(104.0, 36.0),
         );
         let lora_rect = Rect::from_min_size(
-            egui::pos2(sort_rect.left() - 8.0 - 108.0, controls_y),
-            Vec2::new(108.0, 36.0),
+            egui::pos2(sort_rect.left() - 8.0 - 100.0, controls_y),
+            Vec2::new(100.0, 36.0),
         );
         let model_rect = Rect::from_min_size(
-            egui::pos2(lora_rect.left() - 8.0 - 124.0, controls_y),
-            Vec2::new(124.0, 36.0),
+            egui::pos2(lora_rect.left() - 8.0 - 112.0, controls_y),
+            Vec2::new(112.0, 36.0),
         );
         let search_rect = Rect::from_min_max(
-            egui::pos2(model_rect.left() - 8.0 - 232.0, controls_y),
+            egui::pos2(model_rect.left() - 8.0 - 200.0, controls_y),
             egui::pos2(model_rect.left() - 8.0, controls_y + 36.0),
         );
 
@@ -356,6 +364,22 @@ impl PrototypeApp {
         if self.icon_button(ctx, ui, refresh_rect, "RefreshCw", "refresh") {
             self.start_scan();
             ctx.request_repaint();
+        }
+        if self.icon_button(
+            ctx,
+            ui,
+            sparkles_rect,
+            "Sparkles",
+            "gallery-prompt-assistant",
+        ) {
+            self.prompt_tools_open = false;
+            self.filter_panel_open = false;
+            self.gate = GateScreen::Prompt;
+        }
+        if self.icon_button(ctx, ui, prompt_tools_rect, "Link", "gallery-prompt-tools") {
+            self.prompt_tools_open = !self.prompt_tools_open;
+            self.prompt_tools_scroll = 0.0;
+            self.filter_panel_open = false;
         }
         if self.filter_panel_open {
             self.draw_filter_panel(ctx, sliders_rect);
@@ -986,6 +1010,7 @@ impl PrototypeApp {
         }
         self.draw_drag_overlay(ctx, ui, main_rect);
         self.draw_batch_bar(ctx, ui, area);
+        self.draw_prompt_tools_popup(ctx, ui, prompt_tools_rect, &theme);
     }
     fn draw_filter_panel(&mut self, ctx: &Context, anchor: Rect) {
         let theme = self.theme.clone();

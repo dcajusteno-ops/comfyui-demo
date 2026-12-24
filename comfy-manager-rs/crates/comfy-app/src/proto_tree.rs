@@ -390,6 +390,249 @@ impl PrototypeApp {
         false
     }
 
+    pub fn draw_sidebar_hover_drawer(&mut self, ctx: &Context, root: &str, x: f32, y: f32) {
+        let theme = self.theme.clone();
+        let tree = self.default_folder_tree.clone();
+        let favorites = self.favorites.clone();
+        let mut action: Option<(String, String)> = None;
+        let mut flat: Vec<(usize, FolderNode)> = Vec::new();
+        fn flatten(nodes: &[FolderNode], depth: usize, out: &mut Vec<(usize, FolderNode)>) {
+            for node in nodes {
+                out.push((depth, node.clone()));
+                flatten(&node.children, depth + 1, out);
+            }
+        }
+        if root == "默认目录" {
+            flatten(&tree, 0, &mut flat);
+        }
+        let row_h = 28.0;
+        let row_count = if root == "默认目录" {
+            flat.len()
+        } else {
+            1 + favorites.len()
+        };
+        let content_h = row_count as f32 * row_h;
+        let view_h = content_h.min(360.0).max(row_h);
+        let max_scroll = (content_h - view_h).max(0.0);
+        egui::Area::new(Id::unique("sidebar-hover-drawer"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(x, y))
+            .fade_in(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(theme.popover())
+                    .stroke(egui::Stroke::new(1.0, theme.border()))
+                    .corner_radius(10.0)
+                    .inner_margin(8)
+                    .show(ui, |ui| {
+                        ui.set_width(184.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(root)
+                                    .font(fonts::bold(12.0))
+                                    .color(theme.fg()),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.separator();
+                        ui.add_space(2.0);
+                        let (viewport, _) =
+                            ui.allocate_exact_size(Vec2::new(184.0, view_h), Sense::hover());
+                        if let Some(pointer) = ctx.pointer_hover_pos() {
+                            if viewport.contains(pointer) {
+                                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                                if delta.abs() > 0.0 {
+                                    self.sidebar_hover_scroll =
+                                        (self.sidebar_hover_scroll - delta).clamp(0.0, max_scroll);
+                                }
+                            }
+                        }
+                        self.sidebar_hover_scroll =
+                            self.sidebar_hover_scroll.clamp(0.0, max_scroll);
+                        let painter = ui.painter().with_clip_rect(viewport);
+                        let mut cursor_y = viewport.top() - self.sidebar_hover_scroll;
+                        if root == "默认目录" {
+                            if flat.is_empty() {
+                                painter.text(
+                                    egui::pos2(viewport.left() + 8.0, cursor_y + 14.0),
+                                    Align2::LEFT_CENTER,
+                                    "暂无文件夹",
+                                    fonts::regular(11.5),
+                                    theme.muted_fg(),
+                                );
+                            }
+                            for (depth, node) in &flat {
+                                let row = Rect::from_min_size(
+                                    egui::pos2(viewport.left(), cursor_y),
+                                    Vec2::new(viewport.width(), row_h),
+                                );
+                                if row.bottom() > viewport.top() && row.top() < viewport.bottom() {
+                                    let response = ui.interact(
+                                        row,
+                                        Id::unique(("sidebar-hover-folder", &node.rel_path)),
+                                        Sense::click(),
+                                    );
+                                    if response.hovered() {
+                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        widgets::fill_rounded(&painter, row, 7.0, theme.accent());
+                                    }
+                                    let indent = 8.0 + *depth as f32 * 12.0;
+                                    let galley = widgets::single_line(
+                                        &painter,
+                                        &node.name,
+                                        fonts::regular(12.0),
+                                        theme.fg(),
+                                        row.width() - indent - 44.0,
+                                    );
+                                    painter.galley(
+                                        egui::pos2(
+                                            row.left() + indent,
+                                            row.center().y - galley.size().y / 2.0,
+                                        ),
+                                        galley,
+                                        theme.fg(),
+                                    );
+                                    painter.text(
+                                        egui::pos2(row.right() - 8.0, row.center().y),
+                                        Align2::RIGHT_CENTER,
+                                        node.count.to_string(),
+                                        fonts::mono(10.5),
+                                        theme.muted_fg(),
+                                    );
+                                    if response.clicked() && !node.rel_path.is_empty() {
+                                        action =
+                                            Some(("默认目录".to_owned(), node.rel_path.clone()));
+                                    }
+                                }
+                                cursor_y += row_h;
+                            }
+                        } else {
+                            let total: usize =
+                                favorites.iter().map(|group| group.paths.len()).sum();
+                            let all_row = Rect::from_min_size(
+                                egui::pos2(viewport.left(), cursor_y),
+                                Vec2::new(viewport.width(), row_h),
+                            );
+                            if all_row.bottom() > viewport.top()
+                                && all_row.top() < viewport.bottom()
+                            {
+                                let response = ui.interact(
+                                    all_row,
+                                    Id::unique("sidebar-hover-favorites-all"),
+                                    Sense::click(),
+                                );
+                                if response.hovered() {
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    widgets::fill_rounded(&painter, all_row, 7.0, theme.accent());
+                                }
+                                painter.text(
+                                    egui::pos2(all_row.left() + 8.0, all_row.center().y),
+                                    Align2::LEFT_CENTER,
+                                    "全部收藏",
+                                    fonts::regular(12.0),
+                                    theme.fg(),
+                                );
+                                painter.text(
+                                    egui::pos2(all_row.right() - 8.0, all_row.center().y),
+                                    Align2::RIGHT_CENTER,
+                                    total.to_string(),
+                                    fonts::mono(10.5),
+                                    theme.muted_fg(),
+                                );
+                                if response.clicked() {
+                                    action = Some(("收藏夹".to_owned(), String::new()));
+                                }
+                            }
+                            cursor_y += row_h;
+                            for group in &favorites {
+                                let row = Rect::from_min_size(
+                                    egui::pos2(viewport.left(), cursor_y),
+                                    Vec2::new(viewport.width(), row_h),
+                                );
+                                if row.bottom() > viewport.top() && row.top() < viewport.bottom() {
+                                    let response = ui.interact(
+                                        row,
+                                        Id::unique(("sidebar-hover-favorite", &group.id)),
+                                        Sense::click(),
+                                    );
+                                    if response.hovered() {
+                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        widgets::fill_rounded(&painter, row, 7.0, theme.accent());
+                                    }
+                                    let galley = widgets::single_line(
+                                        &painter,
+                                        &group.name,
+                                        fonts::regular(12.0),
+                                        theme.fg(),
+                                        row.width() - 44.0,
+                                    );
+                                    painter.galley(
+                                        egui::pos2(
+                                            row.left() + 8.0,
+                                            row.center().y - galley.size().y / 2.0,
+                                        ),
+                                        galley,
+                                        theme.fg(),
+                                    );
+                                    painter.text(
+                                        egui::pos2(row.right() - 8.0, row.center().y),
+                                        Align2::RIGHT_CENTER,
+                                        group.paths.len().to_string(),
+                                        fonts::mono(10.5),
+                                        theme.muted_fg(),
+                                    );
+                                    if response.clicked() {
+                                        action = Some(("收藏夹".to_owned(), group.id.clone()));
+                                    }
+                                }
+                                cursor_y += row_h;
+                            }
+                        }
+                        if max_scroll > 0.0 {
+                            let track = Rect::from_min_size(
+                                egui::pos2(viewport.right() - 4.0, viewport.top()),
+                                Vec2::new(3.0, viewport.height()),
+                            );
+                            widgets::fill_rounded(
+                                &painter,
+                                track,
+                                1.5,
+                                theme.muted_fg().gamma_multiply(0.25),
+                            );
+                            let thumb_h =
+                                (track.height() * view_h / content_h).clamp(18.0, track.height());
+                            let thumb_y = track.top()
+                                + (track.height() - thumb_h)
+                                    * (self.sidebar_hover_scroll / max_scroll).clamp(0.0, 1.0);
+                            widgets::fill_rounded(
+                                &painter,
+                                Rect::from_min_size(
+                                    egui::pos2(track.left(), thumb_y),
+                                    Vec2::new(3.0, thumb_h),
+                                ),
+                                1.5,
+                                theme.muted_fg().gamma_multiply(0.7),
+                            );
+                        }
+                    });
+            });
+        if let Some((root_label, target)) = action {
+            self.sidebar_hover_root = None;
+            self.sidebar_hover_pinned = false;
+            self.sidebar_hover_scroll = 0.0;
+            if root_label == "收藏夹" {
+                if target.is_empty() {
+                    self.select_favorites_root(ctx);
+                } else {
+                    self.select_favorite_group(ctx, &target);
+                }
+            } else {
+                let tree = self.default_folder_tree.clone();
+                self.select_folder_node(ctx, &root_label, &tree, &target);
+            }
+        }
+    }
+
     /// Draws custom roots, folder tree and favorite groups in the sidebar.
     /// Returns the new y cursor.
     pub fn draw_sidebar_tree(

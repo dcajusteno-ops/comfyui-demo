@@ -328,6 +328,7 @@ impl PrototypeApp {
         // navigation
         let mut y = rect.min.y + 74.0;
         let item_h = 36.0;
+        let mut hovered_root: Option<(String, f32)> = None;
         for (index, item) in SIDEBAR_ITEMS.iter().enumerate() {
             let item_rect = Rect::from_min_size(
                 egui::pos2(rect.min.x + 10.0, y),
@@ -340,6 +341,9 @@ impl PrototypeApp {
             );
             let is_active = item.label == active_label;
             let hovered = response.hovered();
+            if collapsed && hovered && (item.label == "默认目录" || item.label == "收藏夹") {
+                hovered_root = Some((item.label.to_owned(), item_rect.top()));
+            }
             if response.clicked() {
                 self.utility_menu_open = false;
                 match item.label {
@@ -434,6 +438,36 @@ impl PrototypeApp {
 
         if !collapsed {
             y = self.draw_sidebar_tree(ctx, ui, &painter, rect, y + 2.0);
+        } else {
+            if let Some((label, top)) = hovered_root {
+                if self.sidebar_hover_root.as_deref() != Some(label.as_str()) {
+                    self.sidebar_hover_scroll = 0.0;
+                }
+                self.sidebar_hover_root = Some(label);
+                self.sidebar_hover_y = top;
+                self.sidebar_hover_pinned = false;
+            } else if self.sidebar_hover_root.is_some() && !self.sidebar_hover_pinned {
+                let keep = ctx
+                    .pointer_hover_pos()
+                    .map(|pointer| {
+                        pointer.x >= rect.right()
+                            && pointer.x <= rect.right() + 224.0
+                            && pointer.y >= self.sidebar_hover_y
+                            && pointer.y <= self.sidebar_hover_y + 440.0
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    self.sidebar_hover_root = None;
+                }
+            }
+            if let Some(root) = self.sidebar_hover_root.clone() {
+                self.draw_sidebar_hover_drawer(
+                    ctx,
+                    &root,
+                    rect.right() + 4.0,
+                    self.sidebar_hover_y,
+                );
+            }
         }
 
         // tags section
@@ -484,25 +518,39 @@ impl PrototypeApp {
                 self.modal = Some(crate::proto_tags::default_tag_manager_modal());
             }
             y += 20.0;
-            let tag_rows: Vec<(String, String, Color32, usize)> = self
-                .tags
-                .iter()
-                .map(|tag| {
-                    let count = self
-                        .image_tags
-                        .values()
-                        .filter(|ids| ids.iter().any(|id| id == &tag.id))
-                        .count();
-                    (
-                        tag.id.clone(),
-                        tag.name.clone(),
-                        parse_tag_color(&tag.color),
-                        count,
-                    )
-                })
-                .collect();
+            type SidebarTagRow = (String, String, Color32, usize);
+            let mut grouped: std::collections::BTreeMap<String, Vec<SidebarTagRow>> =
+                std::collections::BTreeMap::new();
+            for tag in &self.tags {
+                let count = self
+                    .image_tags
+                    .values()
+                    .filter(|ids| ids.iter().any(|id| id == &tag.id))
+                    .count();
+                let category = if tag.category.trim().is_empty() {
+                    "未分组".to_owned()
+                } else {
+                    tag.category.clone()
+                };
+                grouped.entry(category).or_default().push((
+                    tag.id.clone(),
+                    tag.name.clone(),
+                    parse_tag_color(&tag.color),
+                    count,
+                ));
+            }
+            let mut categories: Vec<(String, Vec<SidebarTagRow>)> = grouped.into_iter().collect();
+            categories.sort_by(|(left, _), (right, _)| {
+                if left == "未分组" {
+                    std::cmp::Ordering::Greater
+                } else if right == "未分组" {
+                    std::cmp::Ordering::Less
+                } else {
+                    left.cmp(right)
+                }
+            });
             let tag_limit_y = rect.bottom() - 108.0;
-            if tag_rows.is_empty() {
+            if categories.is_empty() {
                 painter.text(
                     egui::pos2(rect.left() + 18.0, y + 4.0),
                     Align2::LEFT_CENTER,
@@ -511,61 +559,127 @@ impl PrototypeApp {
                     theme.muted_fg(),
                 );
             }
+            let tag_area = Rect::from_min_max(
+                egui::pos2(rect.left() + 10.0, y),
+                egui::pos2(rect.right() - 10.0, tag_limit_y.max(y + 1.0)),
+            );
+            let category_h = 20.0;
+            let tag_row_h = 28.0;
+            let content_h: f32 = categories
+                .iter()
+                .map(|(_, rows)| category_h + rows.len() as f32 * tag_row_h)
+                .sum();
+            let max_scroll = (content_h - tag_area.height()).max(0.0);
+            if let Some(pointer) = ctx.pointer_hover_pos() {
+                if tag_area.contains(pointer) {
+                    let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                    if delta.abs() > 0.0 {
+                        self.sidebar_tags_scroll =
+                            (self.sidebar_tags_scroll - delta).clamp(0.0, max_scroll);
+                    }
+                }
+            }
+            self.sidebar_tags_scroll = self.sidebar_tags_scroll.clamp(0.0, max_scroll);
+            let tag_painter = painter.with_clip_rect(tag_area);
             let mut tag_toggled = false;
-            for (tag_id, name, dot, count) in tag_rows {
-                if y + 30.0 > tag_limit_y {
-                    break;
+            let mut cursor_y = tag_area.top() - self.sidebar_tags_scroll;
+            for (category, rows) in categories {
+                if cursor_y + category_h > tag_area.top() && cursor_y < tag_area.bottom() {
+                    tag_painter.text(
+                        egui::pos2(rect.left() + 18.0, cursor_y + category_h / 2.0),
+                        Align2::LEFT_CENTER,
+                        &category,
+                        fonts::bold(10.0),
+                        theme.muted_fg(),
+                    );
                 }
-                let row = Rect::from_min_size(
-                    egui::pos2(rect.min.x + 10.0, y),
-                    Vec2::new(rect.width() - 20.0, 30.0),
-                );
-                let response =
-                    ui.interact(row, Id::unique(("sidebar-tag", &tag_id)), Sense::click());
-                if response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                cursor_y += category_h;
+                for (tag_id, name, dot, count) in rows {
+                    let row = Rect::from_min_size(
+                        egui::pos2(rect.min.x + 10.0, cursor_y),
+                        Vec2::new(rect.width() - 20.0, tag_row_h),
+                    );
+                    if row.bottom() > tag_area.top() && row.top() < tag_area.bottom() {
+                        let response =
+                            ui.interact(row, Id::unique(("sidebar-tag", &tag_id)), Sense::click());
+                        if response.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        let active = self.active_tag_id == tag_id;
+                        if active {
+                            widgets::fill_rounded(&tag_painter, row, 8.0, theme.accent());
+                        } else if response.hovered() {
+                            widgets::fill_rounded(
+                                &tag_painter,
+                                row,
+                                8.0,
+                                theme.accent().gamma_multiply(0.55),
+                            );
+                        }
+                        tag_painter.circle_filled(
+                            egui::pos2(row.left() + 14.0, row.center().y),
+                            4.0,
+                            dot,
+                        );
+                        let name_galley = widgets::single_line(
+                            &tag_painter,
+                            &name,
+                            if active {
+                                fonts::bold(12.5)
+                            } else {
+                                fonts::regular(12.5)
+                            },
+                            theme.fg(),
+                            row.width() - 62.0,
+                        );
+                        tag_painter.galley(
+                            egui::pos2(
+                                row.left() + 26.0,
+                                row.center().y - name_galley.size().y / 2.0,
+                            ),
+                            name_galley,
+                            theme.fg(),
+                        );
+                        tag_painter.text(
+                            egui::pos2(row.right() - 10.0, row.center().y),
+                            Align2::RIGHT_CENTER,
+                            count.to_string(),
+                            fonts::mono(11.0),
+                            theme.muted_fg(),
+                        );
+                        if response.clicked() {
+                            self.active_tag_id = if active { String::new() } else { tag_id };
+                            self.page = 1;
+                            self.gallery_scroll = 0.0;
+                            self.gate = GateScreen::Gallery;
+                            tag_toggled = true;
+                        }
+                    }
+                    cursor_y += tag_row_h;
                 }
-                let active = self.active_tag_id == tag_id;
-                if active {
-                    widgets::fill_rounded(&painter, row, 8.0, theme.accent());
-                } else if response.hovered() {
-                    widgets::fill_rounded(&painter, row, 8.0, theme.accent().gamma_multiply(0.55));
-                }
-                painter.circle_filled(egui::pos2(row.left() + 14.0, row.center().y), 4.0, dot);
-                let name_galley = widgets::single_line(
-                    &painter,
-                    &name,
-                    if active {
-                        fonts::bold(12.5)
-                    } else {
-                        fonts::regular(12.5)
-                    },
-                    theme.fg(),
-                    row.width() - 62.0,
+            }
+            if max_scroll > 0.0 {
+                let track = Rect::from_min_size(
+                    egui::pos2(rect.right() - 14.0, tag_area.top()),
+                    Vec2::new(3.0, tag_area.height()),
                 );
-                painter.galley(
-                    egui::pos2(
-                        row.left() + 26.0,
-                        row.center().y - name_galley.size().y / 2.0,
-                    ),
-                    name_galley,
-                    theme.fg(),
+                widgets::fill_rounded(
+                    &tag_painter,
+                    track,
+                    1.5,
+                    theme.muted_fg().gamma_multiply(0.25),
                 );
-                painter.text(
-                    egui::pos2(row.right() - 10.0, row.center().y),
-                    Align2::RIGHT_CENTER,
-                    count.to_string(),
-                    fonts::mono(11.0),
-                    theme.muted_fg(),
+                let thumb_h =
+                    (track.height() * tag_area.height() / content_h).clamp(18.0, track.height());
+                let thumb_y = track.top()
+                    + (track.height() - thumb_h)
+                        * (self.sidebar_tags_scroll / max_scroll).clamp(0.0, 1.0);
+                widgets::fill_rounded(
+                    &tag_painter,
+                    Rect::from_min_size(egui::pos2(track.left(), thumb_y), Vec2::new(3.0, thumb_h)),
+                    1.5,
+                    theme.muted_fg().gamma_multiply(0.7),
                 );
-                if response.clicked() {
-                    self.active_tag_id = if active { String::new() } else { tag_id };
-                    self.page = 1;
-                    self.gallery_scroll = 0.0;
-                    self.gate = GateScreen::Gallery;
-                    tag_toggled = true;
-                }
-                y += 30.0;
             }
             if tag_toggled {
                 self.refresh_page(ctx);

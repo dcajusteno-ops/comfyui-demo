@@ -1215,7 +1215,7 @@ impl PrototypeApp {
             self.prompt_state_dirty = false;
         }
     }
-    fn draw_prompt_tools_popup(
+    pub(crate) fn draw_prompt_tools_popup(
         &mut self,
         ctx: &Context,
         ui: &mut Ui,
