@@ -105,6 +105,21 @@ impl PrototypeApp {
             egui::pos2(sparkles_rect.right() + 6.0, controls_y),
             Vec2::splat(36.0),
         );
+        let prompt_popup_click_guard = self.prompt_tools_open
+            && ctx.input(|input| input.pointer.primary_clicked())
+            && ctx
+                .input(|input| input.pointer.interact_pos())
+                .map(|pos| {
+                    let inside_popup = self
+                        .prompt_tools_rect
+                        .map(|rect| rect.contains(pos))
+                        .unwrap_or(false);
+                    !inside_popup && !prompt_tools_rect.contains(pos)
+                })
+                .unwrap_or(false);
+        if prompt_popup_click_guard {
+            self.prompt_tools_open = false;
+        }
 
         let title_max_w = (right - left).max(80.0);
         let title_galley = widgets::single_line(
@@ -545,11 +560,13 @@ impl PrototypeApp {
         let max_scroll = (content_h - grid_rect.height()).max(0.0);
 
         // mouse wheel scrolling
-        if let Some(pointer) = ctx.pointer_hover_pos() {
-            if grid_rect.contains(pointer) {
-                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
-                if delta.abs() > 0.0 {
-                    self.gallery_scroll = (self.gallery_scroll - delta).clamp(0.0, max_scroll);
+        if !self.filter_panel_open && !self.prompt_tools_open {
+            if let Some(pointer) = ctx.pointer_hover_pos() {
+                if grid_rect.contains(pointer) {
+                    let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                    if delta.abs() > 0.0 {
+                        self.gallery_scroll = (self.gallery_scroll - delta).clamp(0.0, max_scroll);
+                    }
                 }
             }
         }
@@ -559,7 +576,7 @@ impl PrototypeApp {
         let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();
-        let click = ctx.input(|input| input.pointer.primary_clicked());
+        let click = ctx.input(|input| input.pointer.primary_clicked()) && !prompt_popup_click_guard;
 
         if items.is_empty() {
             let center = grid_rect.center();
@@ -856,7 +873,7 @@ impl PrototypeApp {
                         Rect::from_center_size(button_center, Vec2::splat(16.0)),
                         color,
                     );
-                    if button_response.clicked() {
+                    if button_response.clicked() && !prompt_popup_click_guard {
                         action_clicked = true;
                         match *icon {
                             "Heart" => {
@@ -940,7 +957,10 @@ impl PrototypeApp {
                 );
             }
 
-            if (response.clicked() || (hovered && click)) && !action_clicked {
+            if (response.clicked() || (hovered && click))
+                && !action_clicked
+                && !prompt_popup_click_guard
+            {
                 if selecting {
                     self.toggle_selected(&item.rel_path);
                     ctx.request_repaint();
@@ -1024,12 +1044,12 @@ impl PrototypeApp {
             fonts::regular(11.5),
             theme.muted_fg(),
         );
-        if prev_response.clicked() && can_prev {
+        if prev_response.clicked() && can_prev && !prompt_popup_click_guard {
             self.page -= 1;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
-        if next_response.clicked() && can_next {
+        if next_response.clicked() && can_next && !prompt_popup_click_guard {
             self.page += 1;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
@@ -1051,6 +1071,18 @@ impl PrototypeApp {
         let mut reset = false;
         let mut stacking_changed = false;
         let panel_pos = egui::pos2(anchor.right() - 320.0, anchor.bottom() + 8.0);
+        let full = ctx.content_rect();
+        let mut backdrop_clicked = false;
+        egui::Area::new(Id::unique("gallery-filter-backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(full.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(full.size(), Sense::click());
+                if response.clicked() {
+                    backdrop_clicked = true;
+                }
+            });
         let response = egui::Area::new(Id::unique("gallery-filter-panel"))
             .order(egui::Order::Foreground)
             .fixed_pos(panel_pos)
@@ -1163,6 +1195,9 @@ impl PrototypeApp {
                     });
             });
         let panel_rect = response.response.rect;
+        if backdrop_clicked {
+            self.filter_panel_open = false;
+        }
         if ctx.input(|input| input.pointer.primary_clicked()) {
             if let Some(pointer) = ctx.pointer_hover_pos() {
                 if !panel_rect.contains(pointer) && !anchor.contains(pointer) {

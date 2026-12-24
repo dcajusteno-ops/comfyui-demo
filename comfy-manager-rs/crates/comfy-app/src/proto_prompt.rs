@@ -1260,6 +1260,8 @@ impl PrototypeApp {
                 Vec2::new(width, height),
             );
         }
+        self.prompt_tools_rect = Some(rect);
+        ui.interact(rect, Id::unique("prompt-tools-popup-body"), Sense::click());
         let painter = ui.painter().with_clip_rect(full);
         widgets::soft_shadow(&painter, rect, 14.0, 0.5);
         widgets::fill_rounded(&painter, rect, 12.0, theme.card());
