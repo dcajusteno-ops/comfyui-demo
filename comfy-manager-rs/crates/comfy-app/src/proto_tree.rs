@@ -1,7 +1,8 @@
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
 use comfy_core::gallery::{
-    build_date_archive_tree, build_folder_tree, is_strict_date_folder, FolderNode, GalleryImage,
+    build_date_archive_tree, build_folder_tree, build_year_grouped_tree, is_strict_date_folder,
+    FolderNode, GalleryImage,
 };
 use comfy_core::paths::normalize_rel_path;
 use comfy_core::types::CustomRoot;
@@ -118,7 +119,7 @@ impl PrototypeApp {
                         root.icon.clone()
                     },
                     rel_path: prefix.clone(),
-                    children: build_folder_tree(&images, &prefix),
+                    children: build_year_grouped_tree(&images, &prefix),
                 }
             })
             .collect();

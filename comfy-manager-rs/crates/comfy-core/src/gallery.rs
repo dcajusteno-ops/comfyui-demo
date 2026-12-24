@@ -564,6 +564,111 @@ fn build_folder_nodes(entries: &[(String, &GalleryImage)], prefix: &str) -> Vec<
     nodes
 }
 
+/// Builds a year-grouped tree for custom roots: date folders become
+/// `year -> date` nodes, while non-date folders keep their nested folder tree.
+pub fn build_year_grouped_tree(images: &[GalleryImage], prefix: &str) -> Vec<FolderNode> {
+    let normalized = normalize_rel_path(prefix);
+    let prefix_with_slash = if normalized.is_empty() {
+        String::new()
+    } else {
+        format!("{normalized}/")
+    };
+    let mut regular_images: Vec<GalleryImage> = Vec::new();
+    let mut years: HashMap<String, HashMap<String, Vec<GalleryImage>>> = HashMap::new();
+    for image in images {
+        let rel_path = normalize_rel_path(&image.rel_path);
+        let rest = if normalized.is_empty() {
+            rel_path.as_str()
+        } else if rel_path == normalized {
+            ""
+        } else if let Some(rest) = rel_path.strip_prefix(&prefix_with_slash) {
+            rest
+        } else {
+            continue;
+        };
+        let folder_rel = rest
+            .rsplit_once('/')
+            .map(|(folder, _)| folder)
+            .unwrap_or("");
+        if folder_rel.is_empty() {
+            regular_images.push(image.clone());
+            continue;
+        }
+        let parts: Vec<&str> = folder_rel
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let Some(date_index) = parts.iter().position(|part| is_date_folder(part)) else {
+            regular_images.push(image.clone());
+            continue;
+        };
+        let leaf_path = parts[..=date_index].join("/");
+        let full_leaf_path = if normalized.is_empty() {
+            leaf_path
+        } else {
+            format!("{normalized}/{leaf_path}")
+        };
+        let year = parts[date_index][..4].to_owned();
+        years
+            .entry(year)
+            .or_default()
+            .entry(full_leaf_path)
+            .or_default()
+            .push(image.clone());
+    }
+    let mut children = build_folder_tree(&regular_images, &normalized);
+    for (year, leaf_map) in years {
+        let mut leaf_nodes: Vec<FolderNode> = leaf_map
+            .into_iter()
+            .map(|(full_leaf_path, leaf_images)| {
+                let name = full_leaf_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&full_leaf_path)
+                    .to_owned();
+                let last_mod = leaf_images
+                    .iter()
+                    .map(|image| image.mod_time.clone())
+                    .max()
+                    .unwrap_or_default();
+                FolderNode {
+                    name,
+                    rel_path: full_leaf_path,
+                    count: leaf_images.len(),
+                    last_mod,
+                    children: Vec::new(),
+                }
+            })
+            .collect();
+        leaf_nodes.sort_by(|left, right| {
+            right
+                .last_mod
+                .cmp(&left.last_mod)
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        let count = leaf_nodes.iter().map(|node| node.count).sum();
+        let last_mod = leaf_nodes
+            .iter()
+            .map(|node| node.last_mod.clone())
+            .max()
+            .unwrap_or_default();
+        children.push(FolderNode {
+            name: year,
+            rel_path: String::new(),
+            count,
+            last_mod,
+            children: leaf_nodes,
+        });
+    }
+    children.sort_by(|left, right| {
+        right
+            .last_mod
+            .cmp(&left.last_mod)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    children
+}
+
 /// Builds a nested folder tree for images under `prefix` (empty = root).
 pub fn build_folder_tree(images: &[GalleryImage], prefix: &str) -> Vec<FolderNode> {
     let normalized = normalize_rel_path(prefix);
@@ -841,6 +946,45 @@ mod tests {
             height: 512,
             ..GalleryImage::default()
         }
+    }
+
+    #[test]
+    fn year_grouped_tree_groups_dates_and_keeps_regular_folders() {
+        let images = vec![
+            sample_image(
+                "extras/2026-12-23/a.png",
+                "a.png",
+                "2026-12-23T10:00:00Z",
+                10,
+            ),
+            sample_image(
+                "extras/2026-12-23/b.png",
+                "b.png",
+                "2026-12-23T11:00:00Z",
+                10,
+            ),
+            sample_image(
+                "extras/2025-01-02/c.png",
+                "c.png",
+                "2025-01-02T10:00:00Z",
+                10,
+            ),
+            sample_image("extras/outside/d.png", "d.png", "2026-12-22T10:00:00Z", 10),
+        ];
+        let tree = build_year_grouped_tree(&images, "extras");
+        assert_eq!(tree.len(), 3);
+        let year_2026 = tree.iter().find(|node| node.name == "2026").unwrap();
+        assert!(year_2026.rel_path.is_empty());
+        assert_eq!(year_2026.count, 2);
+        assert_eq!(year_2026.children.len(), 1);
+        assert_eq!(year_2026.children[0].name, "2026-12-23");
+        assert_eq!(year_2026.children[0].rel_path, "extras/2026-12-23");
+        assert_eq!(year_2026.children[0].count, 2);
+        let year_2025 = tree.iter().find(|node| node.name == "2025").unwrap();
+        assert_eq!(year_2025.children[0].name, "2025-01-02");
+        let outside = tree.iter().find(|node| node.name == "outside").unwrap();
+        assert_eq!(outside.rel_path, "extras/outside");
+        assert_eq!(outside.count, 1);
     }
 
     #[test]

@@ -738,23 +738,16 @@ impl PrototypeApp {
             self.paint_icon(
                 ctx,
                 &painter,
-                "Sparkles",
+                "ImageIcon",
                 Rect::from_center_size(logo_rect.center(), Vec2::splat(18.0)),
                 theme.primary_fg(),
             );
             painter.text(
-                logo_rect.right_top() + Vec2::new(10.0, 0.0),
-                Align2::LEFT_TOP,
-                "Comfy Manager",
+                egui::pos2(logo_rect.right() + 10.0, logo_rect.center().y),
+                Align2::LEFT_CENTER,
+                "灵动图库",
                 fonts::bold(14.5),
                 theme.fg(),
-            );
-            painter.text(
-                logo_rect.right_top() + Vec2::new(10.0, 21.0),
-                Align2::LEFT_TOP,
-                "v3.3.1 · Rust 原型",
-                fonts::regular(11.0),
-                theme.muted_fg(),
             );
             let collapse_rect = Rect::from_min_size(
                 egui::pos2(rect.right() - 30.0, rect.top() + 22.0),
