@@ -382,6 +382,7 @@ pub enum CaptureAction {
     SidebarHoverDefault,
     SidebarHoverFavorites,
     SidebarHoverCustom,
+    SidebarCollapsedTags,
 }
 
 pub struct CaptureStep {
@@ -1579,6 +1580,12 @@ impl CaptureConfig {
                         file: "sidebar-hover-custom.png",
                         action: CaptureAction::SidebarHoverCustom,
                     },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "sidebar-collapsed-tags.png",
+                        action: CaptureAction::SidebarCollapsedTags,
+                    },
                 ];
                 return Some((dir, steps));
             }
@@ -1802,6 +1809,8 @@ pub struct PrototypeApp {
     pub sidebar_hover_y: f32,
     pub sidebar_hover_pinned: bool,
     pub sidebar_hover_scroll: f32,
+    pub sidebar_tags_popover_open: bool,
+    pub sidebar_tags_popover_scroll: f32,
     pub expanded_folders: HashSet<String>,
     pub folder_tree_key: String,
     pub default_folder_tree: Vec<FolderNode>,
@@ -2141,6 +2150,8 @@ impl PrototypeApp {
             sidebar_hover_y: 0.0,
             sidebar_hover_pinned: false,
             sidebar_hover_scroll: 0.0,
+            sidebar_tags_popover_open: false,
+            sidebar_tags_popover_scroll: 0.0,
             expanded_folders: HashSet::new(),
             folder_tree_key: String::new(),
             default_folder_tree: Vec::new(),
@@ -4666,6 +4677,14 @@ impl PrototypeApp {
                 self.sidebar_hover_root = Some("收藏夹".to_owned());
                 self.sidebar_hover_y = 188.0;
                 self.sidebar_hover_pinned = true;
+            }
+            CaptureAction::SidebarCollapsedTags => {
+                self.select_default_root(ctx);
+                self.sidebar_collapsed = true;
+                self.sidebar_hover_root = None;
+                self.sidebar_hover_pinned = false;
+                self.sidebar_tags_popover_open = true;
+                self.sidebar_tags_popover_scroll = 0.0;
             }
             CaptureAction::SidebarHoverCustom => {
                 self.select_default_root(ctx);

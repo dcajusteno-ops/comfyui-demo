@@ -437,6 +437,7 @@ impl PrototypeApp {
         }
 
         if !collapsed {
+            self.sidebar_tags_popover_open = false;
             y = self.draw_sidebar_tree(ctx, ui, &painter, rect, y + 2.0);
         } else {
             let mut enabled_roots: Vec<comfy_core::types::CustomRoot> = self
@@ -487,6 +488,43 @@ impl PrototypeApp {
                     self.select_custom_root(ctx, root);
                 }
                 root_y += 38.0;
+            }
+            if !self.tags.is_empty() && root_y + 36.0 <= rect.bottom() - 112.0 {
+                let row = Rect::from_min_size(
+                    egui::pos2(rect.center().x - 18.0, root_y + 4.0),
+                    Vec2::splat(36.0),
+                );
+                let response =
+                    ui.interact(row, Id::unique("sidebar-collapsed-tags"), Sense::click());
+                let active = self.sidebar_tags_popover_open || !self.active_tag_id.is_empty();
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    widgets::fill_rounded(&painter, row, 10.0, theme.accent());
+                } else if active {
+                    widgets::fill_rounded(&painter, row, 10.0, theme.accent().gamma_multiply(0.7));
+                }
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    "Tags",
+                    Rect::from_center_size(row.center(), Vec2::splat(16.0)),
+                    if active {
+                        theme.primary()
+                    } else {
+                        theme.muted_fg()
+                    },
+                );
+                if response.clicked() {
+                    self.sidebar_tags_popover_open = !self.sidebar_tags_popover_open;
+                    self.sidebar_tags_popover_scroll = 0.0;
+                    self.sidebar_hover_root = None;
+                    self.sidebar_hover_pinned = false;
+                }
+                if self.sidebar_tags_popover_open {
+                    self.draw_sidebar_tags_popover(ctx, row);
+                }
+            } else if self.sidebar_tags_popover_open {
+                self.sidebar_tags_popover_open = false;
             }
             if let Some((label, top)) = hovered_root {
                 if self.sidebar_hover_root.as_deref() != Some(label.as_str()) {
