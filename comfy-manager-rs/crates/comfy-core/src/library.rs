@@ -337,6 +337,85 @@ pub fn remove_tag_from_image(data_dir: &Path, rel_path: &str, tag_id: &str) -> R
     Ok(result)
 }
 
+pub fn batch_add_tag(data_dir: &Path, paths: &[String], tag_id: &str) -> Result<usize> {
+    if tag_id.trim().is_empty() {
+        anyhow::bail!("标签无效");
+    }
+    let mut image_tags = load_image_tags(data_dir);
+    let mut processed = 0usize;
+    for path in paths {
+        let rel = normalize_rel_path(path);
+        if rel.is_empty() {
+            continue;
+        }
+        let entry = image_tags.entry(rel).or_default();
+        if !entry.iter().any(|id| id == tag_id) {
+            entry.push(tag_id.to_owned());
+        }
+        processed += 1;
+    }
+    save_image_tags(data_dir, &image_tags)?;
+    Ok(processed)
+}
+
+pub fn batch_remove_tag(data_dir: &Path, paths: &[String], tag_id: &str) -> Result<usize> {
+    if tag_id.trim().is_empty() {
+        anyhow::bail!("标签无效");
+    }
+    let mut image_tags = load_image_tags(data_dir);
+    let mut removed = 0usize;
+    for path in paths {
+        let rel = normalize_rel_path(path);
+        if let Some(entry) = image_tags.get_mut(&rel) {
+            let before = entry.len();
+            entry.retain(|id| id != tag_id);
+            removed += before - entry.len();
+            if entry.is_empty() {
+                image_tags.remove(&rel);
+            }
+        }
+    }
+    save_image_tags(data_dir, &image_tags)?;
+    Ok(removed)
+}
+
+pub fn batch_favorites(data_dir: &Path, paths: &[String], action: &str) -> Result<usize> {
+    match action {
+        "add" => {
+            let mut groups = load_favorite_groups(data_dir);
+            let index = groups
+                .iter()
+                .position(|group| group.id == DEFAULT_FAVORITE_GROUP_ID)
+                .unwrap_or(0);
+            for path in paths {
+                let rel = normalize_rel_path(path);
+                if rel.is_empty() {
+                    continue;
+                }
+                if !groups[index].paths.contains(&rel) {
+                    groups[index].paths.push(rel);
+                }
+            }
+            save_favorite_groups(data_dir, groups)?;
+            Ok(paths.len())
+        }
+        "remove" => {
+            let targets: HashSet<String> = paths
+                .iter()
+                .map(|path| normalize_rel_path(path))
+                .filter(|path| !path.is_empty())
+                .collect();
+            let mut groups = load_favorite_groups(data_dir);
+            for group in &mut groups {
+                group.paths.retain(|path| !targets.contains(path));
+            }
+            save_favorite_groups(data_dir, groups)?;
+            Ok(paths.len())
+        }
+        _ => anyhow::bail!("invalid action"),
+    }
+}
+
 pub fn save_image_notes(data_dir: &Path, notes: &ImageNotesMap) -> Result<()> {
     write_json_atomic(&image_notes_file(data_dir), notes)
 }
@@ -880,6 +959,50 @@ mod tests {
         assert_eq!(rows[2].en, "my tag");
         assert_eq!(rows[2].zh, "");
         assert_eq!(rows[2].category, "我的词条");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_tag_operations_add_and_remove() {
+        let dir = std::env::temp_dir().join(format!("comfy-batch-tag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = vec!["a.png".to_owned(), "sub\\b.png".to_owned()];
+        assert_eq!(batch_add_tag(&dir, &paths, "t1").unwrap(), 2);
+        assert_eq!(batch_add_tag(&dir, &paths, "t1").unwrap(), 2);
+        let image_tags = load_image_tags(&dir);
+        assert_eq!(image_tags.get("a.png").unwrap(), &vec!["t1".to_owned()]);
+        assert_eq!(image_tags.get("sub/b.png").unwrap(), &vec!["t1".to_owned()]);
+        assert_eq!(batch_remove_tag(&dir, &paths, "t1").unwrap(), 2);
+        assert!(load_image_tags(&dir).is_empty());
+        assert!(batch_add_tag(&dir, &paths, " ").is_err());
+    }
+
+    #[test]
+    fn batch_favorites_add_and_remove() {
+        let dir = std::env::temp_dir().join(format!("comfy-batch-fav-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        save_favorite_groups(
+            &dir,
+            vec![
+                default_favorite_group(),
+                FavoriteGroup {
+                    id: "g2".into(),
+                    name: "Landscapes".into(),
+                    paths: vec!["a.png".into()],
+                },
+            ],
+        )
+        .unwrap();
+        let paths = vec!["a.png".to_owned(), "b.png".to_owned()];
+        assert_eq!(batch_favorites(&dir, &paths, "add").unwrap(), 2);
+        let groups = load_favorite_groups(&dir);
+        assert_eq!(groups[0].paths, vec!["a.png", "b.png"]);
+        assert_eq!(batch_favorites(&dir, &paths, "remove").unwrap(), 2);
+        let groups = load_favorite_groups(&dir);
+        assert!(groups.iter().all(|group| group.paths.is_empty()));
+        assert!(batch_favorites(&dir, &paths, "other").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

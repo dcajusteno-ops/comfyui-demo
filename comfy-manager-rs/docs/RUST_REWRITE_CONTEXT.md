@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十一切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24 凌晨，Phase 1 第十切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区（`comfy-core/src/shortcuts.rs`、`utility_menu.rs`；`comfy-platform/src/hotkeys.rs` 全局热键注册；`proto_shortcuts.rs` 菜单排序/显隐、快捷键录制/重复校验/保存/恢复默认）与侧边栏折叠（64px 图标栏）。67 个测试通过（core 55 + media 3 + platform 3 + ui 6）；真实库快捷键设置 PrivateWS 74.3–77.6 MB、工具菜单设置 74.0–77.8 MB。下一步是批量模式、灵动小窗、托盘/单实例等剩余功能面。
+> **最新状态（2026-12-24，Phase 1 第十一切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作（`comfy-core/src/library.rs` 批量标签/收藏、`file_ops.rs` 批量移动/导出；`proto_batch.rs` 选择模式、批量操作条、标签下拉、移动/删除/导出弹窗；`proto_compare.rs` A/B 对比滑块；侧栏批量模式按钮与 `Ctrl+Shift+F7`）。73 个测试通过（core 61 + media 3 + platform 3 + ui 6）；真实库快捷键设置 PrivateWS 74.3–77.6 MB、工具菜单设置 74.0–77.8 MB，批量截图捕获期 RSS 125.0 MB。下一步是壁纸/个人资料、灵动小窗、托盘/单实例、上传/整理/打开位置、提示词扩展等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）与第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）、第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）与第十一切片（批量选择、批量操作、A/B 对比、导出）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,14 +49,19 @@
 
 ## 4. 下一步
 
-Phase 1 第十切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第十一切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 批量选择与批量操作（`Ctrl+Shift+F7` 动作目前仅状态提示占位）
-   - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
-   - 灵动小窗（CompactWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为
-   - 拖拽导入、移动到文件夹 / 导出 / 下载
+   - 壁纸与个人资料外观（Get/Save/Select/ClearWallpaperImage、Get/Save/Select/ClearUserProfileImage）、主题持久化（目前主题仅会话内生效）
+   - 灵动小窗（CompactWindow：ShowCompactWindow / RestoreMainWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为（GetWindowBehaviorSettings / Shutdown）
+   - 拖拽导入与上传（UploadImages）、整理文件（OrganizeFiles）、打开图片位置 / 文件 / 根目录（OpenImageLocation / OpenFile / OpenCurrentRootDirectory / GetRelativePath / GetSubFolders）
+   - 收藏分组重命名与图片分组管理（UpdateFavoriteGroup / SetImageFavoriteGroups / AddImageToFavoriteGroup / RemoveImageFromFavoriteGroup）
+   - 自定义根目录编辑 / 移动 / 置顶（UpdateCustomRoot / MoveCustomRoot / PinCustomRoot）
+   - 回收站批量恢复/删除 UI（BatchRestoreTrash / BatchDeleteTrash，核心函数已有）
+   - 提示词工具链接 / 助手状态 / 文本导入 / 模板更新删除 / 自定义词条删除（PromptToolLinks、PromptAssistantState、ImportCustomPromptsFromText、Update/DeletePromptTemplate、DeleteCustomPromptEntry、ClearExternalImports）
+   - 灯箱批次概览（BatchOverview）
    - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
+   - JPEG/WebP 元数据解析
 2. **真实数据后续**：真实图库验证与后台元数据预热已完成（见 §6 第五、六条）；仍需与 Go 版逐屏对比、验证 JPEG/WebP 元数据与大图峰值。
 3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
 4. 不要改动现有 Go/Vue 代码（`desktop-source/`），只动 `comfy-manager-rs/` 与文档。
@@ -395,6 +400,29 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/settings-toolmenu.jpg`、`settings-shortcuts.jpg`、`toolmenu-flow-saved.jpg`、`toolmenu-flow-menu.jpg`、`shortcuts-flow-capture.jpg`、`shortcuts-flow-duplicate.jpg`、`shortcuts-flow-saved.jpg`、`shortcuts-flow-reset.jpg`、`sidebar-collapsed.jpg`、`sidebar-collapsed-light.jpg`。
 - 测试 67 个（core 55 / media 3 / platform 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第十一切片：批量选择 + 批量操作 + A/B 对比 + 导出）
+
+**核心（comfy-core/src/library.rs、file_ops.rs）**
+- `library.rs` 新增 `batch_add_tag(data_dir, paths, tag_id)`（去重追加，返回处理路径数）、`batch_remove_tag`（返回移除次数，空条目清理）、`batch_favorites(data_dir, paths, action)`（`add` 加入默认收藏分组、`remove` 从所有分组移除）；2 个单测。
+- 新增 `file_ops.rs`：`batch_move(root_dir, data_dir, paths, target_folder)`（相对路径规范化并限制在 root 内、绝对路径需位于 root 内、非法字符拒绝、`..` 逃逸拒绝；逐张调用 `move_managed_image_to_folder` 重映射标签/备注/收藏/缓存；返回成功数）、`export_images(root_dir, paths, target_dir, move_files)`（复制或移动选中图片到目标目录，缺失源跳过，不重映射元数据）；4 个单测。
+
+**界面（comfy-app/src/proto_batch.rs、proto_compare.rs、proto_gallery.rs、proto_common.rs、proto_modal.rs、proto_shortcuts.rs、main.rs）**
+- 状态：`selection_mode` / `selected_paths` / `batch_tag_menu` / `batch_tag_scroll`；`compare_open` / `compare_a_rel` / `compare_b_rel` / `compare_a` / `compare_b` / `compare_pending` / `compare_slider`。
+- 侧栏底部新增「批量模式」按钮（位于工具菜单下方；激活时主色高亮并显示「退出批量模式」；折叠态仅图标）；切换时清空已选；`Ctrl+Shift+F7` 动作改为调用 `toggle_selection_mode`。
+- 图库选择模式：卡片左上角圆形勾选框（选中主色填充 + Check 图标，未选中黑底白边）、选中卡片主色描边 + accent 背景、点击卡片切换选中、隐藏悬停操作与收藏心形；头部筛选行显示「批量模式：请点击选择图片 / 已选 N 张」胶囊（已选时带「导出」按钮）；底部浮动批量操作条（全选本页 / 清空 / 添加标签 / 移除标签 / 移动到文件夹 / 批量收藏 / A/B 对比（仅选中 2 张）/ 删除选中 (N)），未选中时除全选外禁用。
+- 标签下拉弹层：Foreground Area + `fade_in(false)`，锚定按钮上方，可滚动（最多 256px），点击标签执行批量添加/移除并刷新标签计数与图库。
+- 移动弹窗 `Modal::BatchMove`：标题「移动图片」、说明、目标文件夹输入、错误提示、相对/绝对路径与非法字符说明、取消/确认移动；成功后清空已选并重新扫描。
+- 批量删除弹窗 `Modal::BatchDelete`：显示选中数量，确认后逐张移入回收站、清理内存索引、退出批量模式并刷新。
+- 导出弹窗 `Modal::Export`：目标路径输入、移动文件复选框、移动模式警告与二次确认（首次点击变为「确认导出」）、错误提示；成功后清空已选，移动模式重新扫描。
+- A/B 对比 `proto_compare.rs`：全屏黑色遮罩、左上 A 名称胶囊（蓝点）、右上 B 名称胶囊（粉点）+ 关闭按钮、两张预览按比例 contain 居中、A 图按滑块位置裁剪、可点击/拖动分割线、白色圆形手柄 + ArrowLeftRight 图标、Esc/X 关闭；预览通过 worker 按需加载并在关闭时释放。
+- 截图模式：`--shots-batch`（明暗选择态、标签下拉、移动弹窗、批量删除确认、A/B 对比、导出弹窗、导出移动警告共 8 张）；`--shots-batch-flow`（批量添加标签 → 移除标签 → 批量收藏 → 导出复制 → 移动到文件夹 → 批量删除共 6 张）。
+
+**验证**
+- 合成夹具 `--shots-batch` 8 张截图目视检查通过；`--shots-batch-flow`（`target/batch-flow-data` + `target/batch-flow-root` 副本）验证：添加标签后精选计数 1→2；移除后 2→0 且保留原有 t-night；批量收藏默认分组加入 2 张；导出复制 2 张到临时目录；移动到 `精选集` 后文件实际移动、标签/收藏路径重映射、图库刷新为 4 张；批量删除 2 张后移入回收站、退出批量模式、图库剩 2 张；流程后 `image-tags.json` / `favorites.json` / `.trash` 与预期一致。
+- 真实库副本（`target/real-user-data`，14,020 张）`--shots-batch` 8 张截图通过，`COMFY_DIAG` 捕获期 RSS 125.0 MB（含 2 张 1600px 预览与截图缓冲），稳态图库仍 80–91 MB。
+- 截图：`screenshots/batch-selection.jpg`、`batch-selection-light.jpg`、`batch-tag-menu.jpg`、`batch-move-modal.jpg`、`batch-delete-modal.jpg`、`batch-compare.jpg`、`batch-export-modal.jpg`、`batch-export-move.jpg`、`batch-flow-tag-added.jpg`、`batch-flow-tag-removed.jpg`、`batch-flow-favorited.jpg`、`batch-flow-exported.jpg`、`batch-flow-moved.jpg`、`batch-flow-deleted.jpg`、`batch-real.jpg`。
+- 测试 73 个（core 61 / media 3 / platform 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -421,13 +449,15 @@ cargo run --release -p comfy-app -- --shots-launcher-flow shots-launcher-flow
 cargo run --release -p comfy-app -- --shots-toolmenu-flow shots-toolmenu-flow
 cargo run --release -p comfy-app -- --shots-shortcuts-flow shots-shortcuts-flow
 cargo run --release -p comfy-app -- --shots-sidebar shots-sidebar
+cargo run --release -p comfy-app -- --shots-batch shots-batch
+cargo run --release -p comfy-app -- --shots-batch-flow shots-batch-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 67 个测试
+cargo test --workspace                                 # 73 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

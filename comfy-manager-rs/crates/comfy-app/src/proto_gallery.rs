@@ -249,6 +249,7 @@ impl PrototypeApp {
             }
             chip_x += width + 8.0;
         }
+        self.draw_selection_pill(ctx, ui, &painter, right - 64.0, chips_y, &theme);
         painter.text(
             egui::pos2(right, chips_y + 13.0),
             Align2::RIGHT_CENTER,
@@ -350,6 +351,8 @@ impl PrototypeApp {
             let scale = 1.0 + 0.025 * hover_t;
             let draw_rect = Rect::from_center_size(card_rect.center(), card_rect.size() * scale);
 
+            let selecting = self.selection_mode;
+            let selected = selecting && self.selected_paths.contains(&item.rel_path);
             let favorite = self.is_favorite(&item.rel_path);
             let mut action_clicked = false;
 
@@ -359,17 +362,24 @@ impl PrototypeApp {
             }
 
             // card background
-            widgets::fill_rounded(&grid_painter, draw_rect, tokens::RADIUS_XL, theme.card());
+            let card_bg = if selected {
+                theme.accent()
+            } else {
+                theme.card()
+            };
+            widgets::fill_rounded(&grid_painter, draw_rect, tokens::RADIUS_XL, card_bg);
             widgets::stroke_rounded(
                 &grid_painter,
                 draw_rect,
                 tokens::RADIUS_XL,
-                if hover_t > 0.5 {
+                if selected {
+                    theme.primary()
+                } else if hover_t > 0.5 {
                     theme.control_border()
                 } else {
                     theme.border()
                 },
-                1.0,
+                if selected { 2.0 } else { 1.0 },
             );
 
             // image (rounded top corners)
@@ -413,7 +423,7 @@ impl PrototypeApp {
                 egui::pos2(draw_rect.left(), draw_rect.bottom() - footer_h),
                 draw_rect.max,
             );
-            widgets::fill_rounded(&grid_painter, footer_rect, tokens::RADIUS_XL, theme.card());
+            widgets::fill_rounded(&grid_painter, footer_rect, tokens::RADIUS_XL, card_bg);
 
             // filename + meta
             let name_galley = widgets::single_line(
@@ -464,7 +474,7 @@ impl PrototypeApp {
             );
 
             // favorite heart indicator on the card corner (clickable)
-            if favorite || hover_t > 0.3 {
+            if !selecting && (favorite || hover_t > 0.3) {
                 let heart_rect = Rect::from_min_size(
                     egui::pos2(image_rect.left() + 12.0, image_rect.top() + 12.0),
                     Vec2::splat(26.0),
@@ -503,7 +513,7 @@ impl PrototypeApp {
             }
 
             // hover actions (right column of round buttons)
-            if hover_t > 0.02 {
+            if !selecting && hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
                 let actions = ["Heart", "Copy", "Info", "Trash2"];
                 for (action_index, icon) in actions.iter().enumerate() {
@@ -583,9 +593,47 @@ impl PrototypeApp {
                 }
             }
 
+            if selecting {
+                let center = egui::pos2(image_rect.left() + 24.0, image_rect.top() + 24.0);
+                let radius = if selected { 13.0 } else { 12.0 };
+                if selected {
+                    grid_painter.circle_filled(center, radius, theme.primary());
+                    grid_painter.circle_stroke(center, radius, Stroke::new(2.0, theme.primary()));
+                    self.paint_icon(
+                        ctx,
+                        &grid_painter,
+                        "Check",
+                        Rect::from_center_size(center, Vec2::splat(14.0)),
+                        theme.primary_fg(),
+                    );
+                } else {
+                    grid_painter.circle_filled(center, radius, Color32::from_black_alpha(102));
+                    grid_painter.circle_stroke(
+                        center,
+                        radius,
+                        Stroke::new(2.0, Color32::from_white_alpha(204)),
+                    );
+                }
+            }
+
+            if selected {
+                widgets::stroke_rounded(
+                    &grid_painter,
+                    draw_rect.expand(1.0),
+                    tokens::RADIUS_XL + 1.0,
+                    theme.primary(),
+                    2.0,
+                );
+            }
+
             if (response.clicked() || (hovered && click)) && !action_clicked {
-                self.open_lightbox(ctx, &item.rel_path);
-                return;
+                if selecting {
+                    self.toggle_selected(&item.rel_path);
+                    ctx.request_repaint();
+                } else {
+                    self.open_lightbox(ctx, &item.rel_path);
+                    return;
+                }
             }
         }
 
@@ -672,5 +720,6 @@ impl PrototypeApp {
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
+        self.draw_batch_bar(ctx, ui, area);
     }
 }

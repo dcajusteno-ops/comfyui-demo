@@ -344,6 +344,7 @@ impl PrototypeApp {
                 self.utility_menu_open = false;
                 match item.label {
                     "收藏夹" => {
+                        self.reset_selection();
                         self.favorites_only = true;
                         self.active_tag_id.clear();
                         self.model_filter.clear();
@@ -357,6 +358,7 @@ impl PrototypeApp {
                         self.refresh_page(ctx);
                     }
                     "默认目录" => {
+                        self.reset_selection();
                         self.favorites_only = false;
                         self.active_tag_id.clear();
                         self.model_filter.clear();
@@ -505,7 +507,7 @@ impl PrototypeApp {
                     )
                 })
                 .collect();
-            let tag_limit_y = rect.bottom() - 96.0;
+            let tag_limit_y = rect.bottom() - 108.0;
             if tag_rows.is_empty() {
                 painter.text(
                     egui::pos2(rect.left() + 18.0, y + 4.0),
@@ -578,7 +580,7 @@ impl PrototypeApp {
 
         // footer
         let utility_rect = Rect::from_min_size(
-            egui::pos2(rect.left() + 10.0, rect.bottom() - 58.0),
+            egui::pos2(rect.left() + 10.0, rect.bottom() - 100.0),
             Vec2::new(rect.width() - 20.0, 34.0),
         );
         let utility_response = ui.interact(
@@ -645,6 +647,75 @@ impl PrototypeApp {
         }
         if utility_response.clicked() {
             self.utility_menu_open = !self.utility_menu_open;
+        }
+        let batch_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, rect.bottom() - 58.0),
+            Vec2::new(rect.width() - 20.0, 34.0),
+        );
+        let batch_response =
+            ui.interact(batch_rect, Id::unique("sidebar-batch-mode"), Sense::click());
+        if batch_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let batch_active = self.selection_mode;
+        let batch_fill = if batch_active {
+            theme.primary()
+        } else if batch_response.hovered() {
+            theme.accent()
+        } else {
+            theme.secondary()
+        };
+        let batch_fg = if batch_active {
+            theme.primary_fg()
+        } else {
+            theme.fg()
+        };
+        widgets::fill_rounded(&painter, batch_rect, 10.0, batch_fill);
+        widgets::stroke_rounded(
+            &painter,
+            batch_rect,
+            10.0,
+            if batch_active {
+                theme.primary()
+            } else {
+                theme.tokens.input.to_color32()
+            },
+            1.0,
+        );
+        if collapsed {
+            self.paint_icon(
+                ctx,
+                &painter,
+                "CheckSquare",
+                Rect::from_center_size(batch_rect.center(), Vec2::splat(16.0)),
+                batch_fg,
+            );
+        } else {
+            self.paint_icon(
+                ctx,
+                &painter,
+                "CheckSquare",
+                Rect::from_center_size(
+                    egui::pos2(batch_rect.left() + 18.0, batch_rect.center().y),
+                    Vec2::splat(15.0),
+                ),
+                batch_fg,
+            );
+            painter.text(
+                egui::pos2(batch_rect.left() + 34.0, batch_rect.center().y),
+                Align2::LEFT_CENTER,
+                if batch_active {
+                    "退出批量模式"
+                } else {
+                    "批量模式"
+                },
+                fonts::bold(12.5),
+                batch_fg,
+            );
+        }
+        if batch_response.clicked() {
+            self.utility_menu_open = false;
+            self.toggle_selection_mode();
         }
         if !collapsed {
             painter.text(

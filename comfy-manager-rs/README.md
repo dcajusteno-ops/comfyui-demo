@@ -7,9 +7,9 @@ Comfy Manager 的 Rust 原生 UI 重构工程（B 方案）。目标：**UI 布�
 完整方案与阶段计划见：[docs/RUST_REWRITE_PLAN.md](docs/RUST_REWRITE_PLAN.md)
 交接记录（新会话 / 其他 AI 快速恢复）见：[docs/RUST_REWRITE_CONTEXT.md](docs/RUST_REWRITE_CONTEXT.md)
 
-## 当前状态：Phase 1 第十切片（真实数据 + 后台预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠）
+## 当前状态：Phase 1 第十一切片（真实数据 + 后台预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出）
 
-Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具备回收站 / 标签备注 / 模板词条 / 自定义根目录 / 设置中心（8 分区）/ 自动规则 / 工作台总览 / 内置文档 / 日期工作台 / 标签管理 / 外部工具启动器 / 工具菜单 / 全局快捷键 / 侧边栏折叠等管理功能的版本，界面布局保持原样：
+Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具备回收站 / 标签备注 / 模板词条 / 自定义根目录 / 设置中心（8 分区）/ 自动规则 / 工作台总览 / 内置文档 / 日期工作台 / 标签管理 / 外部工具启动器 / 工具菜单 / 全局快捷键 / 侧边栏折叠 / 批量选择与批量操作 / A-B 对比 / 导出等管理功能的版本，界面布局保持原样：
 
 - **Cargo workspace**：`comfy-core` / `comfy-media` / `comfy-platform` / `comfy-ui` / `comfy-app`
 - **渲染后端**：**eframe + glow（OpenGL）**。实测 wgpu 的 DX12/Vulkan 后端在初始化阶段枚举适配器就会占用 400–600 MB，已放弃。
@@ -19,7 +19,7 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
   - `paths.rs`：相对路径规范化、根目录约束、图片扩展名、跳过目录（node_modules/.git/.trash/comfy-manager*）、managed roots 扫描
   - `settings.rs` / `binding.rs`：绑定 ComfyUI `output` 目录（根目录 = 其父目录），写回 settings.json（`outputConfigured=true`、`pathVersion=2`）；`galleryPerformance*` 字段（mode auto/standard/performance、initialBatchSize 60、pageSize 50、thumbPreferred、backgroundVariantWarmup、metadataLazy）通过 extra 读写并保留未知字段；`update_settings` 原子更新
   - `cache.rs`：`data/image-meta-cache.json` 读写（modTime 采用 Go RFC3339Nano 同格式）
-  - `library.rs`：favorites（兼容旧版字符串数组 + 分组对象，支持新建分组/删除非默认分组）、tags / image-tags / image-notes（标签增删改、批量删除、批量设置分类、图片打标签/取消、备注读写；标签 CRUD/批量操作有单测）、custom-roots（version 3，内置日期归档根目录规范化且锁定；支持新增/删除/启用禁用，允许 rootDir 外的绝对路径）、提示词库 `prompt-library/all_prompts_merged.cleaned.json` 与 `custom-prompt-entries.json`
+  - `library.rs`：favorites（兼容旧版字符串数组 + 分组对象，支持新建分组/删除非默认分组）、tags / image-tags / image-notes（标签增删改、批量删除、批量设置分类、图片打标签/取消、备注读写；标签 CRUD/批量操作有单测）、批量打标签/移除标签/批量收藏（`batch_add_tag` / `batch_remove_tag` / `batch_favorites`，含单测）、custom-roots（version 3，内置日期归档根目录规范化且锁定；支持新增/删除/启用禁用，允许 rootDir 外的绝对路径）、提示词库 `prompt-library/all_prompts_merged.cleaned.json` 与 `custom-prompt-entries.json`
   - `trash.rs`：`app_dir/.trash/` + `data/trash-metadata.json`；移入回收站（重名追加时间戳）、列表（按删除时间倒序，自动核对缺失文件）、恢复（恢复至 root_dir + originalPath，冲突加时间后缀）、永久删除、批量恢复/删除、清空、按 `trashRetentionDays` 清理过期项
   - `prompt_extra.rs`：`prompt-templates.json` 模板增删查、`custom-prompt-entries.json` 自定义词条（与系统词库及我的词库判重，来源固定“我的词库”）、从 `.json` / `.csv` / `.txt` 导入词条（来源“外部导入”）
   - `health.rs`：目录与缓存健康统计（图片总数、空文件夹、失效标签/收藏引用、缩略图/预览缓存大小）、清理预览缓存、清理空文件夹、清理失效标签/收藏引用
@@ -29,12 +29,14 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
   - `launcher.rs`：`launcher-tools.json` 读写（字段与 Go `LauncherTool` 对齐：id/name/path/icon/args）、新增（生成 id 追加）、更新（按 id 更新名称/路径/图标/参数，缺失报错）、删除、启动（校验路径非空/存在，参数按空白拆分；`.bat/.cmd/.html/.htm/.url` 走 `cmd.exe /c start "" target args...`，其余直接 `Command::new(target).args(args)`，工作目录为目标父目录，仅 spawn）、`extract_icon`（PowerShell `System.Drawing` 提取 `.exe` 关联图标到 `data/icons/<md5(path)>.png` 并返回 PNG data URL）、`decode_icon_data_url`；5 个单测（CRUD、缺失更新、损坏文件、启动错误、data URL 解码）
   - `shortcuts.rs`：9 个快捷键动作目录（切换总览/图库/收藏/文档、刷新图库、切换侧边栏、切换批量模式、自动规则、日期产出；默认 `Ctrl+Shift+F1..F9`）、`ShortcutSettings`（enabled + bindings，读写 `settings.json` 的 `shortcutSettings` 字段并保留未知字段）、加速键规范化（Ctrl/Alt/Shift/Win 顺序 + 大写主键）、旧版默认键迁移（Ctrl+Alt+1..4/R/B/M → 新默认）、缺失动作补齐、重复/未知/缺失校验、`duplicate_accelerators`、`format_shortcut_label`；5 个单测
   - `utility_menu.rs`：13 项工具菜单目录与 `UtilityMenuState`（items: id/visible/order，读写 `settings.json` 的 `utilityMenu` 字段）、默认顺序（设置/回收站/文档/统计/外部工具/提示词提示器/提示词模板/自动规则/小窗/置顶/打开 output/切换 output/自定义目录）、缺失补齐/未知忽略/排序重编号；3 个单测
+  - `file_ops.rs`：`batch_move`（目标路径校验：相对路径规范化并限制在 root 内、绝对路径需位于 root 内、非法字符拒绝；逐张调用 `move_managed_image_to_folder` 重映射标签/备注/收藏/缓存；返回成功数）、`export_images`（复制或移动选中图片到任意目标目录，缺失源跳过，不重映射元数据）；4 个单测
 - `comfy-media`：`image-variants/thumb`（最长边 640）/ `preview`（最长边 1600）按 Go 相同 `md5("{kind}:{relPath}").png` 命名生成与复用、RGBA 解码
 - `comfy-platform`：进程内存读取、`rfd` 原生文件夹选择框（`pick_folder`）与文件选择框（`pick_file`）、`open_path`（资源管理器/默认程序打开文件或目录）、`hotkeys`（Windows `RegisterHotKey` 专用消息循环线程，支持应用/回滚/注销快捷键，`PeekMessageW` 捕获 `WM_HOTKEY` 并通过 channel 通知 UI；加速键解析与 3 个单测）
 - `comfy-app`：
   - 首次运行显示「选择 ComfyUI output 文件夹」绑定页（真实原生对话框）；绑定成功后写回 `settings.json` 并开始扫描
   - 后台 worker 线程：扫描 → 解析 PNG 元数据 → 生成缩略图/预览 → 写回 `image-meta-cache.json`（600ms 防抖），UI 线程只做上传纹理与绘制；启动时清理过期回收站；缩略图按可见卡片懒请求
   - **图库卡片**：真实图片/缩略图（cover 裁切不变形）、真实模型/采样器/体积、真实标签侧栏（名称/颜色/计数，点击切换标签筛选，当前标签显示为可清除 chip）、收藏心形（读写 favorites.json）、模型/LoRA 下拉切换、4 种排序、最近 7 天/今天/仅收藏筛选、搜索框、真实分页（每页数量读取性能设置）、卡片悬停操作（收藏/复制/信息/移入回收站，删除前弹确认框）
+  - **批量模式与批量操作**：侧栏底部「批量模式」按钮（激活时主色高亮，文案「退出批量模式」）与 `Ctrl+Shift+F7` 切换；选择模式下卡片左上角显示圆形勾选框、选中卡片主色描边 + accent 背景、点击卡片切换选中、隐藏悬停操作；头部筛选行显示「批量模式：请点击选择图片 / 已选 N 张」胶囊（已选时带「导出」按钮）；底部浮动批量操作条（全选本页 / 清空 / 添加标签 / 移除标签 / 移动到文件夹 / 批量收藏 / A/B 对比（选中 2 张时）/ 删除选中 (N)）；标签下拉弹层可滚动选择标签；移动弹窗校验目标文件夹并显示错误；删除弹窗二次确认；导出弹窗支持复制/移动（移动需二次确认）；A/B 对比全屏滑块（左右两张预览、可拖动分割线、Esc/X 关闭）；操作后刷新标签/收藏/图库并显示状态消息。
   - **灯箱**：真实预览图（按原图比例）、真实 HUD 参数（模型/LoRA/采样器/调度器/种子/步数/CFG）、正反向提示词、胶片条、收藏/复制/信息/移入回收站按钮、「用此提示词」回填提示词编辑器；「标签与备注」卡片标签 chips 支持两行换行（真实 3 个标签全部可见，超出显示 +N）、点击添加/移除当前图片标签、单行编辑备注并自动保存到 `image-notes.json`
   - **提示词助手**：词库在首次进入该页面时按需加载（只解析展示所需的英文/中文/分类字段，24,038 条实测 PrivateWS 稳定在 ~75 MB），分类计数、搜索、分页、点击插入、复制/清空；提示词模板列表读写 `prompt-templates.json`，「存为模板」弹窗保存当前编辑器内容，点击模板回填编辑器；「新建词条」弹窗写入自定义词条；「导入词库」用原生文件选择框导入 `.json` / `.csv` / `.txt`（未绑定演示模式含内置 3 个模板）
   - **个人中心（设置中心，8 个分区）**：
@@ -43,10 +45,10 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
     - 性能：图库性能模式 / 每页数量 / 初始批量大小循环切换与 3 个开关，全部写入 settings.json 的 `galleryPerformance*` 字段；`pageSize` 与 `metadataLazy` 已实际生效（延迟元数据关闭后扫描完主动补齐全部元数据），`thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小暂仅持久化，尚未接入 worker 变体策略
     - 回收站：保留天数 ±（写回 `trashRetentionDays`）、刷新、清空（确认弹窗）、逐项恢复/永久删除
     - 收藏夹：分组列表、新建分组弹窗、删除非默认分组
-    - 快捷键：启用全局快捷键开关、9 个动作列表（名称/说明/默认键位/当前键位）、录制（按下组合键捕获，Esc 取消）、单条恢复默认、单条清空、恢复全部默认、重复键位红色提示与禁用保存、保存前先注册全局热键（失败回滚旧热键且不落盘）并写回 `settings.json` 的 `shortcutSettings`；应用启动时自动注册已启用快捷键，触发后执行对应动作（切换总览/图库/收藏/文档/自动规则/日期产出、刷新图库、切换侧边栏；批量模式动作暂以状态提示占位）
+    - 快捷键：启用全局快捷键开关、9 个动作列表（名称/说明/默认键位/当前键位）、录制（按下组合键捕获，Esc 取消）、单条恢复默认、单条清空、恢复全部默认、重复键位红色提示与禁用保存、保存前先注册全局热键（失败回滚旧热键且不落盘）并写回 `settings.json` 的 `shortcutSettings`；应用启动时自动注册已启用快捷键，触发后执行对应动作（切换总览/图库/收藏/文档/自动规则/日期产出、刷新图库、切换侧边栏、切换批量模式）
     - 文件夹：当前绑定目录展示与重新选择、自定义根目录列表（启用开关、删除、原生文件夹选择框新增；内置日期归档根目录锁定不可删）
     - 缓存与健康：6 项统计卡片、清理预览缓存 / 清理空文件夹 / 清理失效标签引用 / 清理失效收藏引用 / 重新扫描 / 刷新健康检查、健康提示列表
-  - **通用弹窗层**：移入回收站确认、清空回收站确认、存为模板、新建词条、新建收藏分组、删除自动规则确认、新建 / 编辑自动规则、标签管理、外部工具启动器
+  - **通用弹窗层**：移入回收站确认、清空回收站确认、存为模板、新建词条、新建收藏分组、删除自动规则确认、新建 / 编辑自动规则、标签管理、外部工具启动器、移动图片、批量删除确认、导出图片
   - **外部工具启动器**：侧栏底部「工具菜单」→「外部工具」或 `COMFY_START_SCREEN=launcher` 打开 920×620 弹窗；左侧「已配置工具」列表（图标/名称/路径，行内启动/编辑/删除按钮，双击启动，空状态提示，滚轮滚动 + 滚动条）；右侧添加/编辑表单（名称、目标路径、启动参数、图标预览、`.exe` 路径显示「提取程序图标」、使用默认、239 个内置图标 7 列网格可滚动选择）；保存校验名称/路径非空，新增/更新/删除写回 `launcher-tools.json`；删除前弹确认卡片（仅移除配置不删原文件）；启动失败在列表底部显示错误；支持 Go 版 `data:image/png;base64,...` 图标解码显示；`--shots-launcher` / `--shots-launcher-flow` 覆盖明暗弹窗、添加/编辑/删除确认与增改删/启动失败流程。
   - **工具菜单**：侧栏底部「工具菜单」按钮弹出 13 项菜单（设置、回收站管理、使用文档、数据视界、外部工具、提示词提示器、提示词模板、自动规则引擎、右下角小窗、置顶窗口/取消窗口置顶、打开当前 output、切换 output 位置、管理自定义目录），顺序与可见性读取 `settings.json` 的 `utilityMenu`（设置固定显示）；置顶项读写 `settings.json` 的 `alwaysOnTop` 并下发 viewport 命令；打开当前 output 调用 `open_path`；切换 output 复用原生目录选择框；`--shots-utility` 可截明暗菜单。
   - **侧边栏折叠**：品牌行右侧新增折叠按钮（PanelLeftClose），折叠后侧栏宽 64px 仅显示图标（顶部 PanelLeftOpen 展开、导航图标、底部工具菜单图标），主内容区自适应扩展；`Ctrl+Shift+F6` 快捷键与按钮均可切换；`--shots-sidebar` 可截明暗折叠态。
@@ -59,12 +61,12 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
   - **数据视界**：侧栏「数据视界」进入统计页，包含今日新增 / 作品总量 / 活跃天数 / 存储占用卡片、最近作品缩略图与预览/在图库查看、最长连更 / 当前节奏 / 活跃日均产出 / 统计范围、按年/按月/按日的产出趋势图、标签分布条；`comfy-core/src/statistics.rs` 提供聚合与连更计算（2 个单测），`--shots-stats` 可截明暗两张图。
   - 顶部栏：主题切换、RSS / 纹理占用 / 字体数，状态消息超长自动省略不遮挡中间标签；未绑定且非截图模式时只显示绑定页
 - `comfy-ui`：令牌 / 239 个 Lucide 图标 / mmap 系统字体 / 主题 / 绘制工具（沿用 Phase 0）
-- `screenshots/`：Phase 0 样张 5 张 + Phase 1 真实数据截图 `gallery-real.jpg` / `lightbox-real.jpg` / `prompt-real.jpg` / `binding-dark.jpg`，以及第二切片 `settings-appearance.jpg` / `settings-performance.jpg` / `settings-trash.jpg` / `flow-trash-after-delete.jpg` / `settings-favorites.jpg` / `settings-folders.jpg` / `settings-cache.jpg` / `modal-delete.jpg` / `modal-template.jpg` / `modal-new-entry.jpg`，第三切片 `stats-real.jpg`，第四切片 `rules-real.jpg` / `rules-run.jpg` / `modal-rule-editor.jpg`，第五切片 `home-real.jpg`，第六切片 `docs.jpg`，第七切片 `date-real.jpg`，第八切片 `tags.jpg`，第九切片 `utility-menu.jpg` / `launcher.jpg` / `launcher-light.jpg` / `launcher-add.jpg` / `launcher-edit.jpg` / `launcher-delete.jpg` / `launcher-flow-add.jpg` / `launcher-flow-edit.jpg` / `launcher-flow-delete.jpg` / `launcher-flow-error.jpg`，第十切片 `settings-toolmenu.jpg` / `settings-shortcuts.jpg` / `toolmenu-flow-saved.jpg` / `toolmenu-flow-menu.jpg` / `shortcuts-flow-capture.jpg` / `shortcuts-flow-duplicate.jpg` / `shortcuts-flow-saved.jpg` / `shortcuts-flow-reset.jpg` / `sidebar-collapsed.jpg` / `sidebar-collapsed-light.jpg`
+- `screenshots/`：Phase 0 样张 5 张 + Phase 1 真实数据截图 `gallery-real.jpg` / `lightbox-real.jpg` / `prompt-real.jpg` / `binding-dark.jpg`，以及第二切片 `settings-appearance.jpg` / `settings-performance.jpg` / `settings-trash.jpg` / `flow-trash-after-delete.jpg` / `settings-favorites.jpg` / `settings-folders.jpg` / `settings-cache.jpg` / `modal-delete.jpg` / `modal-template.jpg` / `modal-new-entry.jpg`，第三切片 `stats-real.jpg`，第四切片 `rules-real.jpg` / `rules-run.jpg` / `modal-rule-editor.jpg`，第五切片 `home-real.jpg`，第六切片 `docs.jpg`，第七切片 `date-real.jpg`，第八切片 `tags.jpg`，第九切片 `utility-menu.jpg` / `launcher.jpg` / `launcher-light.jpg` / `launcher-add.jpg` / `launcher-edit.jpg` / `launcher-delete.jpg` / `launcher-flow-add.jpg` / `launcher-flow-edit.jpg` / `launcher-flow-delete.jpg` / `launcher-flow-error.jpg`，第十切片 `settings-toolmenu.jpg` / `settings-shortcuts.jpg` / `toolmenu-flow-saved.jpg` / `toolmenu-flow-menu.jpg` / `shortcuts-flow-capture.jpg` / `shortcuts-flow-duplicate.jpg` / `shortcuts-flow-saved.jpg` / `shortcuts-flow-reset.jpg` / `sidebar-collapsed.jpg` / `sidebar-collapsed-light.jpg`，第十一切片 `batch-selection.jpg` / `batch-selection-light.jpg` / `batch-tag-menu.jpg` / `batch-move-modal.jpg` / `batch-delete-modal.jpg` / `batch-compare.jpg` / `batch-export-modal.jpg` / `batch-export-move.jpg` / `batch-flow-tag-added.jpg` / `batch-flow-tag-removed.jpg` / `batch-flow-favorited.jpg` / `batch-flow-exported.jpg` / `batch-flow-moved.jpg` / `batch-flow-deleted.jpg` / `batch-real.jpg`
 - CI：`.github/workflows/rust-ci.yml`（fmt / clippy -D warnings / test / build）
 
 ### 尚未移植（后续切片）
 
-批量选择与批量操作（`Ctrl+Shift+F7` 动作暂以状态提示占位）、壁纸与个人资料外观、灵动小窗（CompactWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为、拖拽导入、移动到文件夹 / 导出 / 下载、主题持久化、更多图片动作。Go/Vue 源码 `desktop-source/` 未做任何改动。
+壁纸与个人资料外观（Get/Save/Select/ClearWallpaperImage、Get/Save/Select/ClearUserProfileImage）、主题持久化、灵动小窗（CompactWindow：ShowCompactWindow / RestoreMainWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为（GetWindowBehaviorSettings / Shutdown）、拖拽导入与上传（UploadImages）、整理文件（OrganizeFiles）、打开图片位置 / 文件 / 根目录（OpenImageLocation / OpenFile / OpenCurrentRootDirectory / GetRelativePath / GetSubFolders）、收藏分组重命名与图片分组管理（UpdateFavoriteGroup / SetImageFavoriteGroups / AddImageToFavoriteGroup / RemoveImageFromFavoriteGroup）、自定义根目录编辑 / 移动 / 置顶（UpdateCustomRoot / MoveCustomRoot / PinCustomRoot）、回收站批量恢复/删除 UI（BatchRestoreTrash / BatchDeleteTrash，核心函数已有）、提示词工具链接 / 助手状态 / 文本导入 / 模板更新删除 / 自定义词条删除（PromptToolLinks、PromptAssistantState、ImportCustomPromptsFromText、Update/DeletePromptTemplate、DeleteCustomPromptEntry、ClearExternalImports）、灯箱批次概览（BatchOverview）、性能开关实际生效（thumbPreferred / backgroundVariantWarmup / initialBatchSize）、JPEG/WebP 元数据解析。Go/Vue 源码 `desktop-source/` 未做任何改动。
 
 ## 实测内存（Windows 11，1440×900 逻辑窗口 @200% 缩放）
 
@@ -107,6 +109,7 @@ Phase 0 的视觉 Gate 原型已升级为可读取真实 ComfyUI 数据、并具
 - **标签管理验证**：合成夹具（`target/tags-data` 副本）`--shots-tags-flow`：创建「测试标签」（3 个标签）→ 编辑为「测试标签改」红色 → 批量模式选中 → 删除（回到 2 个标签）→ 清理无效关联；`tags.json` / `image-tags.json` 与初始一致；明暗弹窗与编辑态截图目视检查通过；`comfy-core` 新增标签 CRUD / 批量删除 / 批量分类单测。
 - **外部工具启动器 / 工具菜单验证**：合成夹具（`target/launcher-data` 副本，3 个示例工具）`--shots-launcher` 明暗弹窗、添加表单、编辑表单、删除确认卡片均目视检查通过；`--shots-launcher-flow`（`target/launcher-flow-data` 副本）新增 `Flow Tool` → 编辑为 `Flow Tool Edited` / 图标 Wrench / 参数 `--new` → 删除 → 启动缺失路径报错「启动失败：目标文件不存在」，流程结束后 `launcher-tools.json` 恢复为初始 3 个工具；`data:image/png;base64,...` 图标（notepad.exe 提取）在列表中正确解码显示；`--shots-utility` 明暗菜单 13 项目视检查通过；真实库副本（`target/launcher-user-data`，14,020 张）实测 WS 157.1–163.8 MB / PrivateWS 81.2–88.1 MB / Commit 126.7–139.1 MB（稳态 81.5 MB）。
 - **工具菜单设置 / 快捷键设置 / 侧边栏折叠验证**：合成夹具 `--shots-settings` 新增 `settings-toolmenu.png` / `settings-shortcuts.png` 目视检查通过；`--shots-toolmenu-flow`（`target/toolmenu-flow-data` 副本）隐藏「数据视界」并把「外部工具」上移一位后保存，`settings.json` 写入 `utilityMenu`（statistics visible=false / order 5，launcher order 4），随后工具菜单截图显示 12 项且顺序生效，`customFieldFromGo` 等未知字段保留；`--shots-shortcuts-flow`（`target/shortcuts-flow-data` 副本）录制态、重复键位红色提示、清空全部并保存（`shortcutSettings` 写入且 enabled=true）、恢复全部默认 4 步截图通过；默认 `Ctrl+Shift+F1..F9` 在启动时注册成功（`COMFY_DIAG` 无 hotkey 报错）；`--shots-sidebar` 明暗折叠态截图通过（侧栏 64px、图库扩展为 4 列）；真实库副本实测快捷键设置 WS 146.4–153.5 MB / PrivateWS 74.3–77.6 MB / Commit 106.1–109.4 MB，工具菜单设置 WS 149.9–153.9 MB / PrivateWS 74.0–77.8 MB / Commit 106.6–110.8 MB。
+- **批量模式 / 批量操作 / A-B 对比 / 导出验证**：合成夹具 `--shots-batch` 8 张截图（明暗选择态、标签下拉、移动弹窗、批量删除确认、A/B 对比、导出弹窗、导出移动警告）目视检查通过；`--shots-batch-flow`（`target/batch-flow-data` + `target/batch-flow-root` 副本）依次验证批量添加标签（精选 1→2）→ 移除标签（2→0，保留原有 t-night）→ 批量收藏（默认分组加入 2 张）→ 导出复制 2 张到临时目录 → 移动到 `精选集`（文件实际移动、标签/收藏路径重映射、图库刷新为 4 张）→ 批量删除 2 张（移入回收站、退出批量模式、图库剩 2 张），流程后 `image-tags.json` / `favorites.json` / `.trash` 与预期一致；真实库副本（`target/real-user-data`，14,020 张）`--shots-batch` 8 张截图通过，`COMFY_DIAG` 捕获期 RSS 125.0 MB（含 2 张 1600px 预览与截图缓冲），稳态图库仍 80–91 MB。
 
 ## 运行
 
@@ -153,6 +156,8 @@ cargo run --release -p comfy-app -- --shots-launcher-flow shots-launcher-flow # 
 cargo run --release -p comfy-app -- --shots-toolmenu-flow shots-toolmenu-flow # 隐藏/排序/保存并验证菜单，请指向夹具副本
 cargo run --release -p comfy-app -- --shots-shortcuts-flow shots-shortcuts-flow # 录制/重复/保存/恢复默认，请指向夹具副本
 cargo run --release -p comfy-app -- --shots-sidebar shots-sidebar
+cargo run --release -p comfy-app -- --shots-batch shots-batch
+cargo run --release -p comfy-app -- --shots-batch-flow shots-batch-flow # 批量标签/收藏/导出/移动/删除流程，请指向夹具副本
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run   # 运行自动规则（会写入标签/收藏，请指向夹具副本）
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow # 新建/编辑/删除/错误提示流程
@@ -190,7 +195,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-当前共 67 个测试：`comfy-core` 55（store / binding / cache / paths / metadata / gallery / library / settings / trash / prompt_extra / health / statistics / auto_rules / launcher / shortcuts / utility_menu）、`comfy-media` 3（命名、缩放、变体缓存）、`comfy-platform` 3（快捷键解析与空绑定应用）、`comfy-ui` 6。
+当前共 73 个测试：`comfy-core` 61（store / binding / cache / paths / metadata / gallery / library / file_ops / settings / trash / prompt_extra / health / statistics / auto_rules / launcher / shortcuts / utility_menu）、`comfy-media` 3（命名、缩放、变体缓存）、`comfy-platform` 3（快捷键解析与空绑定应用）、`comfy-ui` 6。
 
 ## 记录内存基线
 

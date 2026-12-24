@@ -3,6 +3,7 @@
 pub mod auto_rules;
 pub mod binding;
 pub mod cache;
+pub mod file_ops;
 pub mod gallery;
 pub mod health;
 pub mod launcher;

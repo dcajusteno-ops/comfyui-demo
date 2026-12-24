@@ -1,5 +1,7 @@
 mod app_paths;
+mod proto_batch;
 mod proto_common;
+mod proto_compare;
 mod proto_date;
 mod proto_docs;
 mod proto_gallery;
@@ -124,6 +126,19 @@ pub enum Modal {
         tag_scroll: f32,
         error: Option<String>,
     },
+    BatchMove {
+        target_folder: String,
+        error: Option<String>,
+    },
+    BatchDelete {
+        paths: Vec<String>,
+    },
+    Export {
+        target_dir: String,
+        move_files: bool,
+        confirm_move: bool,
+        error: Option<String>,
+    },
     Launcher {
         tools: Vec<comfy_core::launcher::LauncherTool>,
         editing_id: Option<String>,
@@ -206,6 +221,19 @@ pub enum CaptureAction {
     ShortcutSaveFlow,
     ShortcutResetFlow,
     SidebarCollapsed,
+    BatchSelectTwo,
+    BatchTagMenuOpen,
+    BatchMoveModal,
+    BatchDeleteModal,
+    BatchFlowAddTag,
+    BatchFlowRemoveTag,
+    BatchFlowFavorite,
+    BatchFlowMove,
+    BatchFlowDelete,
+    BatchCompareOpen,
+    BatchExportModal,
+    BatchExportMoveModal,
+    BatchFlowExport,
 }
 
 pub struct CaptureStep {
@@ -820,6 +848,102 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-batch" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-selection-dark.png",
+                        action: CaptureAction::BatchSelectTwo,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "batch-selection-light.png",
+                        action: CaptureAction::BatchSelectTwo,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-tag-menu-dark.png",
+                        action: CaptureAction::BatchTagMenuOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-move-modal-dark.png",
+                        action: CaptureAction::BatchMoveModal,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-delete-modal-dark.png",
+                        action: CaptureAction::BatchDeleteModal,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-compare-dark.png",
+                        action: CaptureAction::BatchCompareOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-export-modal-dark.png",
+                        action: CaptureAction::BatchExportModal,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-export-move-dark.png",
+                        action: CaptureAction::BatchExportMoveModal,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-batch-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-flow-tag-added.png",
+                        action: CaptureAction::BatchFlowAddTag,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-flow-tag-removed.png",
+                        action: CaptureAction::BatchFlowRemoveTag,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-flow-favorited.png",
+                        action: CaptureAction::BatchFlowFavorite,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-flow-exported.png",
+                        action: CaptureAction::BatchFlowExport,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-flow-moved.png",
+                        action: CaptureAction::BatchFlowMove,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "batch-flow-deleted.png",
+                        action: CaptureAction::BatchFlowDelete,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -959,6 +1083,17 @@ pub struct PrototypeApp {
     pub shortcut_error: Option<String>,
     pub hotkey_manager: Option<HotkeyManager>,
     pub sidebar_collapsed: bool,
+    pub selection_mode: bool,
+    pub selected_paths: HashSet<String>,
+    pub batch_tag_menu: Option<proto_batch::BatchTagMenu>,
+    pub batch_tag_scroll: f32,
+    pub compare_open: bool,
+    pub compare_a_rel: String,
+    pub compare_b_rel: String,
+    pub compare_a: Option<PreviewTexture>,
+    pub compare_b: Option<PreviewTexture>,
+    pub compare_pending: HashSet<String>,
+    pub compare_slider: f32,
     pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
     pub settings_section: SettingsSection,
@@ -1186,6 +1321,17 @@ impl PrototypeApp {
             shortcut_error: None,
             hotkey_manager: None,
             sidebar_collapsed: false,
+            selection_mode: false,
+            selected_paths: HashSet::new(),
+            batch_tag_menu: None,
+            batch_tag_scroll: 0.0,
+            compare_open: false,
+            compare_a_rel: String::new(),
+            compare_b_rel: String::new(),
+            compare_a: None,
+            compare_b: None,
+            compare_pending: HashSet::new(),
+            compare_slider: 0.5,
             launcher_icon_textures: HashMap::new(),
             trash_retention_days,
             settings_section: SettingsSection::Appearance,
@@ -1656,6 +1802,30 @@ impl PrototypeApp {
                 if self.preview_request.as_deref() == Some(rel_path.as_str()) {
                     self.preview_request = None;
                 }
+                if self.compare_pending.remove(&rel_path)
+                    && self.compare_open
+                    && (self.compare_a_rel == rel_path || self.compare_b_rel == rel_path)
+                {
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [width as usize, height as usize],
+                        &rgba,
+                    );
+                    let handle = ctx.load_texture(
+                        format!("compare:{rel_path}"),
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    let preview = PreviewTexture {
+                        rel_path: rel_path.clone(),
+                        handle,
+                    };
+                    if self.compare_a_rel == rel_path {
+                        self.compare_a = Some(preview);
+                    } else {
+                        self.compare_b = Some(preview);
+                    }
+                    ctx.request_repaint();
+                }
                 let is_current = self.current_lightbox_rel().as_deref() == Some(rel_path.as_str());
                 if !is_current {
                     return;
@@ -1676,6 +1846,7 @@ impl PrototypeApp {
                 if self.preview_request.as_deref() == Some(rel_path.as_str()) {
                     self.preview_request = None;
                 }
+                self.compare_pending.remove(&rel_path);
                 self.preview_failed.insert(rel_path.clone());
                 if self.diag {
                     eprintln!("[diag] preview failed {rel_path}: {error}");
@@ -1867,6 +2038,11 @@ impl PrototypeApp {
         self.utility_menu_open = false;
         self.shortcut_capturing = None;
         self.sidebar_collapsed = false;
+        self.selection_mode = false;
+        self.selected_paths.clear();
+        self.batch_tag_menu = None;
+        self.batch_tag_scroll = 0.0;
+        self.close_compare();
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -2369,6 +2545,90 @@ impl PrototypeApp {
                 self.gate = GateScreen::Gallery;
                 self.sidebar_collapsed = true;
             }
+            CaptureAction::BatchSelectTwo => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+            }
+            CaptureAction::BatchTagMenuOpen => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                self.batch_tag_menu = Some(proto_batch::BatchTagMenu::Add);
+            }
+            CaptureAction::BatchMoveModal => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                self.modal = Some(Modal::BatchMove {
+                    target_folder: "2026-01/精选集".to_owned(),
+                    error: None,
+                });
+            }
+            CaptureAction::BatchDeleteModal => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                self.modal = Some(Modal::BatchDelete {
+                    paths: self.selected_paths_sorted(),
+                });
+            }
+            CaptureAction::BatchFlowAddTag => {
+                self.gate = GateScreen::Gallery;
+                let tag_id = self.ensure_capture_tag();
+                self.select_first_two();
+                let _ = self.batch_add_tag_now(ctx, &tag_id);
+            }
+            CaptureAction::BatchFlowRemoveTag => {
+                self.gate = GateScreen::Gallery;
+                let tag_id = self.ensure_capture_tag();
+                self.select_first_two();
+                let _ = self.batch_remove_tag_now(ctx, &tag_id);
+            }
+            CaptureAction::BatchFlowFavorite => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                let _ = self.batch_favorite_now(ctx);
+            }
+            CaptureAction::BatchFlowMove => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                let _ = self.batch_move_now(ctx, "精选集");
+            }
+            CaptureAction::BatchFlowDelete => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                let paths = self.selected_paths_sorted();
+                self.batch_delete_now(ctx, &paths);
+            }
+            CaptureAction::BatchCompareOpen => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                self.open_compare(ctx);
+            }
+            CaptureAction::BatchExportModal => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                self.modal = Some(Modal::Export {
+                    target_dir: "D:/图片/导出".to_owned(),
+                    move_files: false,
+                    confirm_move: false,
+                    error: None,
+                });
+            }
+            CaptureAction::BatchExportMoveModal => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                self.modal = Some(Modal::Export {
+                    target_dir: "D:/图片/导出".to_owned(),
+                    move_files: true,
+                    confirm_move: false,
+                    error: None,
+                });
+            }
+            CaptureAction::BatchFlowExport => {
+                self.gate = GateScreen::Gallery;
+                self.select_first_two();
+                let target = std::env::temp_dir().join("comfy-manager-batch-export");
+                let _ = std::fs::remove_dir_all(&target);
+                let _ = self.export_images_now(ctx, &target.to_string_lossy(), false);
+            }
             CaptureAction::DocsScroll(value) => {
                 self.gate = GateScreen::Documentation;
                 self.doc_scroll = value;
@@ -2488,6 +2748,7 @@ impl PrototypeApp {
             || !self.thumb_requests.is_empty()
             || !self.metadata_requests.is_empty()
             || self.preview_request.is_some()
+            || !self.compare_pending.is_empty()
             || (self.gate == GateScreen::Prompt && self.prompt_requested && !self.prompt_loaded)
     }
 
@@ -2809,6 +3070,7 @@ impl eframe::App for PrototypeApp {
             }
         }
         self.draw_modal(&ctx, ui);
+        self.draw_compare(&ctx, ui);
         self.finish_capture_frame(&ctx);
         if self.diag && self.diag_frames < 900 {
             self.diag_frames += 1;

@@ -1087,7 +1087,7 @@ impl PrototypeApp {
                 self.sidebar_collapsed = !self.sidebar_collapsed;
             }
             "toggle_selection_mode" => {
-                self.set_status("批量模式将在后续版本提供");
+                self.toggle_selection_mode();
             }
             "switch_auto_rules" => {
                 self.gate = GateScreen::AutoRules;

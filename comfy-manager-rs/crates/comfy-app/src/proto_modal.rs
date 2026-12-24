@@ -265,6 +265,60 @@ impl PrototypeApp {
                     }
                 }
             }
+            Modal::BatchMove {
+                target_folder,
+                error: _,
+            } => {
+                if target_folder.trim().is_empty() {
+                    self.modal = Some(Modal::BatchMove {
+                        target_folder,
+                        error: Some("请输入目标文件夹".to_owned()),
+                    });
+                    return;
+                }
+                if let Err(message) = self.batch_move_now(ctx, &target_folder) {
+                    self.modal = Some(Modal::BatchMove {
+                        target_folder,
+                        error: Some(message),
+                    });
+                }
+            }
+            Modal::BatchDelete { paths } => {
+                self.batch_delete_now(ctx, &paths);
+            }
+            Modal::Export {
+                target_dir,
+                move_files,
+                confirm_move,
+                error: _,
+            } => {
+                if target_dir.trim().is_empty() {
+                    self.modal = Some(Modal::Export {
+                        target_dir,
+                        move_files,
+                        confirm_move,
+                        error: Some("请输入目标路径".to_owned()),
+                    });
+                    return;
+                }
+                if move_files && !confirm_move {
+                    self.modal = Some(Modal::Export {
+                        target_dir,
+                        move_files,
+                        confirm_move: true,
+                        error: None,
+                    });
+                    return;
+                }
+                if let Err(message) = self.export_images_now(ctx, &target_dir, move_files) {
+                    self.modal = Some(Modal::Export {
+                        target_dir,
+                        move_files,
+                        confirm_move,
+                        error: Some(message),
+                    });
+                }
+            }
             Modal::TagManager { .. } => {}
             Modal::Launcher { .. } => {}
         }
@@ -295,6 +349,9 @@ impl PrototypeApp {
             Modal::NewFavoriteGroup { .. } => 236.0,
             Modal::ConfirmDeleteRule { .. } => 206.0,
             Modal::AutoRuleEditor { .. } => 430.0,
+            Modal::BatchMove { .. } => 310.0,
+            Modal::BatchDelete { .. } => 206.0,
+            Modal::Export { .. } => 310.0,
             Modal::TagManager { .. } => 620.0,
             Modal::Launcher { .. } => 620.0,
         };
@@ -320,6 +377,9 @@ impl PrototypeApp {
                     "新建自动规则"
                 }
             }
+            Modal::BatchMove { .. } => "移动图片",
+            Modal::BatchDelete { .. } => "移到回收站",
+            Modal::Export { .. } => "导出图片",
             Modal::TagManager { .. } => "标签管理",
             Modal::Launcher { .. } => "外部工具启动器",
         };
@@ -604,6 +664,177 @@ impl PrototypeApp {
                     );
                 }
             }
+            Modal::BatchMove {
+                target_folder,
+                error,
+            } => {
+                let count = self.selected_paths.len();
+                painter.text(
+                    egui::pos2(x, card.top() + 64.0),
+                    Align2::LEFT_CENTER,
+                    format!("将选中的 {count} 张图片移动到新的位置"),
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                );
+                painter.text(
+                    egui::pos2(x, card.top() + 96.0),
+                    Align2::LEFT_CENTER,
+                    "目标文件夹路径",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let input_rect = Rect::from_min_size(
+                    egui::pos2(x, card.top() + 110.0),
+                    Vec2::new(right - x, 36.0),
+                );
+                self.modal_input(
+                    ui,
+                    input_rect,
+                    target_folder,
+                    "例如: 2026-01/精选集",
+                    "batch-move-target",
+                );
+                if let Some(message) = error {
+                    painter.text(
+                        egui::pos2(x, card.top() + 158.0),
+                        Align2::LEFT_CENTER,
+                        message,
+                        fonts::regular(11.0),
+                        Color32::from_rgb(248, 113, 113),
+                    );
+                }
+                let info_rect = Rect::from_min_size(
+                    egui::pos2(x, card.top() + 174.0),
+                    Vec2::new(right - x, 62.0),
+                );
+                widgets::fill_rounded(&painter, info_rect, 8.0, theme.secondary());
+                widgets::stroke_rounded(&painter, info_rect, 8.0, theme.border(), 1.0);
+                let info_text = "支持相对路径（如 new_folder）或绝对路径（如 H:\\Backup）。\n不支持字符: < > \" | ? *";
+                let info_galley = widgets::wrapped(
+                    &painter,
+                    info_text,
+                    fonts::regular(10.5),
+                    theme.muted_fg(),
+                    info_rect.width() - 20.0,
+                    3,
+                );
+                painter.galley(
+                    egui::pos2(info_rect.left() + 10.0, info_rect.top() + 8.0),
+                    info_galley,
+                    theme.muted_fg(),
+                );
+            }
+            Modal::BatchDelete { paths } => {
+                let message = format!(
+                    "确定将选中的 {} 张图片移至回收站吗？可在 个人中心 → 回收站 恢复。",
+                    paths.len()
+                );
+                let galley = widgets::wrapped(
+                    &painter,
+                    &message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::Export {
+                target_dir,
+                move_files,
+                confirm_move,
+                error,
+            } => {
+                let count = self.selected_paths.len();
+                painter.text(
+                    egui::pos2(x, card.top() + 64.0),
+                    Align2::LEFT_CENTER,
+                    format!("将选中的 {count} 张图片导出到指定文件夹。"),
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                );
+                painter.text(
+                    egui::pos2(x, card.top() + 100.0),
+                    Align2::LEFT_CENTER,
+                    "目标路径",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+                let input_rect = Rect::from_min_size(
+                    egui::pos2(x, card.top() + 114.0),
+                    Vec2::new(right - x, 36.0),
+                );
+                self.modal_input(
+                    ui,
+                    input_rect,
+                    target_dir,
+                    "例如：D:/图片/导出",
+                    "export-target",
+                );
+                let checkbox_rect =
+                    Rect::from_min_size(egui::pos2(x, card.top() + 166.0), Vec2::splat(18.0));
+                let checkbox_response = ui.interact(
+                    checkbox_rect,
+                    Id::unique("export-move-checkbox"),
+                    Sense::click(),
+                );
+                if checkbox_response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if *move_files {
+                    widgets::fill_rounded(&painter, checkbox_rect, 4.0, theme.primary());
+                    self.paint_icon(
+                        ctx,
+                        &painter,
+                        "Check",
+                        Rect::from_center_size(checkbox_rect.center(), Vec2::splat(12.0)),
+                        theme.primary_fg(),
+                    );
+                } else {
+                    widgets::fill_rounded(&painter, checkbox_rect, 4.0, theme.background());
+                    widgets::stroke_rounded(
+                        &painter,
+                        checkbox_rect,
+                        4.0,
+                        theme.tokens.input.to_color32(),
+                        1.0,
+                    );
+                }
+                painter.text(
+                    egui::pos2(x + 26.0, checkbox_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    "移动文件而不是复制",
+                    fonts::regular(12.0),
+                    theme.fg(),
+                );
+                if checkbox_response.clicked() {
+                    *move_files = !*move_files;
+                    *confirm_move = false;
+                }
+                if *move_files {
+                    let warning = if *confirm_move {
+                        "再次点击「确认导出」继续，移动后原文件将被删除。"
+                    } else {
+                        "移动模式会从原目录删除文件，此操作不可撤销。"
+                    };
+                    painter.text(
+                        egui::pos2(x, card.top() + 202.0),
+                        Align2::LEFT_CENTER,
+                        warning,
+                        fonts::regular(11.0),
+                        Color32::from_rgb(245, 158, 11),
+                    );
+                }
+                if let Some(message) = error {
+                    painter.text(
+                        egui::pos2(x, card.top() + 230.0),
+                        Align2::LEFT_CENTER,
+                        message,
+                        fonts::regular(11.0),
+                        Color32::from_rgb(248, 113, 113),
+                    );
+                }
+            }
             Modal::TagManager { .. } => {}
             Modal::Launcher { .. } => {}
         }
@@ -616,6 +847,19 @@ impl PrototypeApp {
             Modal::NewFavoriteGroup { .. } => ("创建", true, false),
             Modal::ConfirmDeleteRule { .. } => ("删除", false, true),
             Modal::AutoRuleEditor { .. } => ("保存", true, false),
+            Modal::BatchMove { .. } => ("确认移动", true, false),
+            Modal::BatchDelete { .. } => ("移到回收站", false, true),
+            Modal::Export {
+                move_files,
+                confirm_move,
+                ..
+            } => {
+                if *move_files && *confirm_move {
+                    ("确认导出", true, false)
+                } else {
+                    ("开始导出", true, false)
+                }
+            }
             Modal::TagManager { .. } => ("关闭", false, false),
             Modal::Launcher { .. } => ("关闭", false, false),
         };
