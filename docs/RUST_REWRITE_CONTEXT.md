@@ -458,6 +458,31 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/appearance-dark.jpg`、`appearance-light.jpg`、`appearance-flow-wallpaper.jpg`、`appearance-flow-blur.jpg`、`appearance-flow-profile.jpg`、`appearance-flow-light.jpg`、`appearance-flow-reset.jpg`、`appearance-flow-cleared.jpg`、`appearance-persisted.jpg`、`appearance-gallery-wallpaper.jpg`；并更新 `settings-appearance.jpg`。
 - 测试 86 个（core 71 / media 4 / platform 3 / ui 8），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第十四切片：收藏分组管理 + 自定义目录编辑/排序/置顶 + 回收站批量操作）
+
+**核心（comfy-core/src/library.rs）**
+- 收藏分组：新增 `update_favorite_group(data_dir, id, name)`（去空白、空名报错 `group name is required`、缺失报错 `group not found`）、`delete_favorite_group`（默认分组拒绝删除 `default group cannot be deleted`）、`set_image_favorite_groups(data_dir, rel_path, group_ids)`（规范化路径、过滤有效分组、先移除再按目标分组追加）、`add_image_to_favorite_group`（空分组回退 `default`）、`remove_image_from_favorite_group`；2 个单测覆盖更新/删除/分配/增删与错误分支。
+- 自定义目录：`add_custom_root` 增加 `icon` 参数（空值回退 `FolderSymlink`）；新增 `update_custom_root`（内置/锁定拒绝修改、空名回退目录名、空图标回退默认）、`move_custom_root`（`up`/`down` 交换相邻 `order`，越界无操作，非法方向报错 `unsupported move direction`）、`pin_custom_root`（置顶时其他目录 `order+1` 并设 `order=1`；取消置顶时 `order=len+1`）；1 个单测覆盖新增/更新/移动/置顶/内置保护。
+- 回收站批量能力复用已有 `batch_restore_trash` / `batch_delete_trash`。
+
+**界面（comfy-app/src/proto_manage.rs、proto_settings.rs、proto_lightbox.rs、proto_gallery.rs、proto_modal.rs、main.rs）**
+- 新增 `proto_manage.rs`：
+  - `Modal::FavoriteGroups`（560×660）：当前图片与分组勾选列表（可滚动）、新建分组输入+新建按钮（创建后自动加入当前图片分组）、已有分组列表（重命名内联输入/保存/取消、删除内联确认、默认分组不可删除）、底部关闭/保存当前图片分组；支持明暗主题。
+  - `Modal::CustomRootEditor`（560×560）：添加/编辑自定义目录；添加模式通过系统文件夹选择并转换为工作根目录相对路径（越界提示），显示名称输入，239 个内置图标 7 列可滚动选择器（选中高亮、滚动条），底部取消/保存修改或添加目录。
+- 灯箱工具栏与图库卡片悬停操作新增 `FolderOpen`「收藏分组」入口，打开当前图片的 `FavoriteGroups` 弹窗；原有心形快捷收藏保留。
+- 设置中心「收藏夹」：每行新增「重命名」按钮（内联输入+保存/取消，调用 `update_favorite_group`）与「删除」确认弹窗 `Modal::ConfirmDeleteFavoriteGroup`（默认分组仅显示「默认分组」）。
+- 设置中心「文件夹」：自定义目录行新增上移/下移/置顶/编辑/删除图标按钮与启用开关；内置目录显示锁图标且不可编辑/删除；置顶目录显示「（置顶）」并高亮置顶按钮；「添加自定义目录」改为打开 `CustomRootEditor`。
+- 设置中心「回收站」：新增批量操作栏（全选/取消全选、已选择 N 项、批量还原、批量删除），每行新增复选框；批量还原调用 `batch_restore_trash` 并重新扫描，批量删除调用 `batch_delete_trash`；`reload_trash` 自动清理失效选择。
+- 截图模式：`--shots-manage`（收藏分组弹窗明暗、收藏夹内联重命名、自定义目录编辑弹窗、回收站批量选择共 5 张）；`--shots-manage-flow`（创建/分配/重命名/删除收藏分组、添加/编辑/移动/置顶自定义目录、批量还原 2 项、批量删除 2 项共 4 张）。
+
+**验证**
+- 合成夹具副本（`target/manage-data` + `target/manage-root`、`target/manage-flow-data` + `target/manage-flow-root`）：
+  - `--shots-manage` 5 张截图目视检查通过；修复了回收站批量栏与标题行重叠、复选框边框对比度、自定义目录弹窗错误提示与分隔线重叠等问题。
+  - `--shots-manage-flow` 验证：`favorites.json` 写入 `Flow Fav Renamed` 并同时加入默认分组与自定义分组，临时分组创建后删除；`custom-roots.json` 写入 `Flow Root Edited`（`icon=ImageIcon`、`pinned=true`、`order=1`），原 `extras` 与内置日期归档目录顺序正确；回收站批量还原 2 项后剩 1 项、批量删除 2 项后清空，`trash-metadata.json` 为 `{}`，文件实际恢复/删除。
+  - 重新生成 `settings-trash.jpg`、`settings-favorites.jpg`、`settings-folders.jpg`、`flow-trash-after-delete.jpg`，布局无错位。
+- 截图：`screenshots/manage-favorite-groups.jpg`、`manage-favorite-groups-light.jpg`、`manage-favorites-settings.jpg`、`manage-custom-root-editor.jpg`、`manage-trash-batch.jpg`、`manage-flow-favorite-groups.jpg`、`manage-flow-custom-roots.jpg`、`manage-flow-trash-restored.jpg`、`manage-flow-trash-deleted.jpg`。
+- 测试 88 个（core 73 / media 4 / platform 3 / ui 8），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -491,13 +516,15 @@ cargo run --release -p comfy-app -- --shots-fileops-flow shots-fileops-flow
 cargo run --release -p comfy-app -- --shots-appearance shots-appearance
 cargo run --release -p comfy-app -- --shots-appearance-flow shots-appearance-flow
 cargo run --release -p comfy-app -- --shots-appearance-persisted shots-appearance-persisted
+cargo run --release -p comfy-app -- --shots-manage shots-manage
+cargo run --release -p comfy-app -- --shots-manage-flow shots-manage-flow
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 86 个测试
+cargo test --workspace                                 # 88 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

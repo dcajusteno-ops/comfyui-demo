@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, Ui, Vec2};
 
 use comfy_core::health::{
@@ -5,11 +7,15 @@ use comfy_core::health::{
     cleanup_tag_references, clear_preview_cache,
 };
 use comfy_core::library::{
-    add_custom_root, delete_custom_root, generated_id, load_custom_roots, load_favorite_groups,
-    load_image_tags, normalize_favorite_groups, save_favorite_groups, set_custom_root_enabled,
+    delete_custom_root, generated_id, load_custom_roots, load_favorite_groups, load_image_tags,
+    move_custom_root, normalize_favorite_groups, pin_custom_root, save_favorite_groups,
+    set_custom_root_enabled, update_favorite_group,
 };
 use comfy_core::settings::update_settings;
-use comfy_core::trash::{delete_trash_item, list_trash, restore_trash, TrashItem};
+use comfy_core::trash::{
+    batch_delete_trash, batch_restore_trash, delete_trash_item, list_trash, restore_trash,
+    TrashItem,
+};
 use comfy_core::types::{FavoriteGroup, DEFAULT_FAVORITE_GROUP_ID};
 use comfy_ui::fonts;
 use comfy_ui::theme::Theme;
@@ -76,6 +82,12 @@ impl PrototypeApp {
 
     pub fn reload_trash(&mut self) {
         self.trash_items = list_trash(&self.app_paths.app_dir, &self.data_dir);
+        let existing: HashSet<String> = self
+            .trash_items
+            .iter()
+            .map(|item| item.filename.clone())
+            .collect();
+        self.trash_selected.retain(|name| existing.contains(name));
     }
 
     pub(crate) fn restore_trash_item(&mut self, filename: &str) {
@@ -207,6 +219,88 @@ impl PrototypeApp {
                 theme.muted_fg()
             },
         );
+        response.clicked()
+    }
+
+    pub(crate) fn settings_icon_button(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        icon: &str,
+        enabled: bool,
+        active: bool,
+    ) -> bool {
+        let theme = self.theme.clone();
+        let response = if enabled {
+            let response = ui.interact(
+                rect,
+                Id::unique(("settings-icon", icon, rect.left() as i32, rect.top() as i32)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            Some(response)
+        } else {
+            None
+        };
+        let hovered = response.as_ref().map(|r| r.hovered()).unwrap_or(false);
+        let painter = ui.painter().clone();
+        if hovered {
+            widgets::fill_rounded(&painter, rect, 7.0, theme.accent());
+        } else if active {
+            widgets::fill_rounded(&painter, rect, 7.0, theme.primary().gamma_multiply(0.18));
+        }
+        let color = if !enabled {
+            theme.muted_fg().gamma_multiply(0.45)
+        } else if active {
+            theme.primary()
+        } else if hovered {
+            theme.fg()
+        } else {
+            theme.muted_fg()
+        };
+        self.paint_icon(
+            ctx,
+            &painter,
+            icon,
+            Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
+            color,
+        );
+        response.map(|r| r.clicked()).unwrap_or(false)
+    }
+
+    pub(crate) fn settings_checkbox(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        checked: bool,
+    ) -> bool {
+        let theme = self.theme.clone();
+        let response = ui.interact(
+            rect,
+            Id::unique(("settings-check", rect.left() as i32, rect.top() as i32)),
+            Sense::click(),
+        );
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let painter = ui.painter().clone();
+        if checked {
+            widgets::fill_rounded(&painter, rect, 5.0, theme.primary());
+            self.paint_icon(
+                ctx,
+                &painter,
+                "Check",
+                Rect::from_center_size(rect.center(), Vec2::splat(13.0)),
+                theme.primary_fg(),
+            );
+        } else {
+            widgets::fill_rounded(&painter, rect, 5.0, theme.background());
+            widgets::stroke_rounded(&painter, rect, 5.0, theme.control_border(), 1.0);
+        }
         response.clicked()
     }
 
@@ -551,7 +645,7 @@ impl PrototypeApp {
         {
             self.modal = Some(Modal::ConfirmEmptyTrash);
         }
-        y += 26.0;
+        y += 40.0;
 
         if items.is_empty() {
             painter.text(
@@ -563,6 +657,89 @@ impl PrototypeApp {
             );
             return;
         }
+
+        let all_selected = items
+            .iter()
+            .all(|item| self.trash_selected.contains(&item.filename));
+        let select_all_rect = Rect::from_min_size(egui::pos2(x, y - 14.0), Vec2::new(84.0, 28.0));
+        if self.settings_button(
+            ctx,
+            ui,
+            select_all_rect,
+            if all_selected {
+                "取消全选"
+            } else {
+                "全选"
+            },
+            false,
+            false,
+        ) {
+            if all_selected {
+                self.trash_selected.clear();
+            } else {
+                self.trash_selected = items.iter().map(|item| item.filename.clone()).collect();
+            }
+        }
+        let selected_count = items
+            .iter()
+            .filter(|item| self.trash_selected.contains(&item.filename))
+            .count();
+        painter.text(
+            egui::pos2(x + 96.0, y),
+            Align2::LEFT_CENTER,
+            format!("已选择 {selected_count} 项"),
+            fonts::regular(11.5),
+            theme.muted_fg(),
+        );
+        if selected_count > 0 {
+            let batch_restore_rect =
+                Rect::from_min_size(egui::pos2(right - 176.0, y - 14.0), Vec2::new(84.0, 28.0));
+            let batch_delete_rect =
+                Rect::from_min_size(egui::pos2(right - 84.0, y - 14.0), Vec2::new(84.0, 28.0));
+            if self.settings_button(ctx, ui, batch_restore_rect, "批量还原", false, false) {
+                let filenames: Vec<String> = items
+                    .iter()
+                    .filter(|item| self.trash_selected.contains(&item.filename))
+                    .map(|item| item.filename.clone())
+                    .collect();
+                if let Some(root) = self.root_dir.clone() {
+                    let count = batch_restore_trash(
+                        &self.app_paths.app_dir,
+                        &self.data_dir,
+                        &root,
+                        &filenames,
+                    );
+                    self.trash_selected.clear();
+                    self.reload_trash();
+                    if count > 0 {
+                        self.start_scan();
+                    }
+                    self.set_status(format!("成功还原 {count} 个文件"));
+                } else {
+                    self.set_status("恢复失败：尚未绑定输出目录");
+                }
+            }
+            if self.settings_button(ctx, ui, batch_delete_rect, "批量删除", false, true) {
+                let filenames: Vec<String> = items
+                    .iter()
+                    .filter(|item| self.trash_selected.contains(&item.filename))
+                    .map(|item| item.filename.clone())
+                    .collect();
+                let count = batch_delete_trash(&self.app_paths.app_dir, &self.data_dir, &filenames);
+                self.trash_selected.clear();
+                self.reload_trash();
+                self.set_status(format!("永久删除 {count} 个文件"));
+            }
+        } else {
+            painter.text(
+                egui::pos2(right, y),
+                Align2::RIGHT_CENTER,
+                "勾选文件后可批量还原或删除",
+                fonts::regular(10.5),
+                theme.muted_fg(),
+            );
+        }
+        y += 34.0;
 
         let row_h = 46.0;
         let max_rows = (((card.bottom() - 16.0 - y) / row_h).floor().max(0.0)) as usize;
@@ -577,22 +754,31 @@ impl PrototypeApp {
                     Stroke::new(1.0, theme.border().gamma_multiply(0.6)),
                 );
             }
+            let checkbox_rect =
+                Rect::from_min_size(egui::pos2(x, row_top + 13.0), Vec2::splat(20.0));
+            let checked = self.trash_selected.contains(&item.filename);
+            if self.settings_checkbox(ctx, ui, checkbox_rect, checked)
+                && !self.trash_selected.remove(&item.filename)
+            {
+                self.trash_selected.insert(item.filename.clone());
+            }
+            let text_x = x + 30.0;
             let name_galley = widgets::single_line(
                 &painter,
                 &item.filename,
                 fonts::bold(12.0),
                 theme.fg(),
-                right - x - 200.0,
+                right - text_x - 150.0,
             );
-            painter.galley(egui::pos2(x, row_top + 8.0), name_galley, theme.fg());
+            painter.galley(egui::pos2(text_x, row_top + 8.0), name_galley, theme.fg());
             let sub = widgets::single_line(
                 &painter,
                 &format!("{} · {}", item.original_path, item.deleted_at),
                 fonts::regular(10.5),
                 theme.muted_fg(),
-                right - x - 200.0,
+                right - text_x - 150.0,
             );
-            painter.galley(egui::pos2(x, row_top + 26.0), sub, theme.muted_fg());
+            painter.galley(egui::pos2(text_x, row_top + 26.0), sub, theme.muted_fg());
 
             let restore_rect = Rect::from_min_size(
                 egui::pos2(right - 132.0, row_top + 9.0),
@@ -603,9 +789,11 @@ impl PrototypeApp {
                 Vec2::new(60.0, 28.0),
             );
             if self.settings_button(ctx, ui, restore_rect, "恢复", false, false) {
+                self.trash_selected.remove(&item.filename);
                 self.restore_trash_item(&item.filename);
             }
             if self.settings_button(ctx, ui, delete_rect, "删除", false, true) {
+                self.trash_selected.remove(&item.filename);
                 match delete_trash_item(&self.app_paths.app_dir, &self.data_dir, &item.filename) {
                     Ok(()) => self.set_status(format!("已永久删除：{}", item.filename)),
                     Err(error) => self.set_status(format!("删除失败：{error}")),
@@ -659,45 +847,88 @@ impl PrototypeApp {
                     Stroke::new(1.0, theme.border()),
                 );
             }
-            painter.text(
-                egui::pos2(x, y),
-                Align2::LEFT_CENTER,
-                &group.name,
-                fonts::bold(13.0),
-                theme.fg(),
-            );
-            painter.text(
-                egui::pos2(x, y + 20.0),
-                Align2::LEFT_CENTER,
-                format!("{} 个收藏路径", group.paths.len()),
-                fonts::regular(11.0),
-                theme.muted_fg(),
-            );
-            if group.id != DEFAULT_FAVORITE_GROUP_ID {
-                let delete_rect =
-                    Rect::from_min_size(egui::pos2(right - 66.0, y - 14.0), Vec2::new(66.0, 30.0));
-                if self.settings_button(ctx, ui, delete_rect, "删除", false, true) {
-                    let mut next = load_favorite_groups(&self.data_dir);
-                    next.retain(|entry| entry.id != group.id);
-                    match save_favorite_groups(&self.data_dir, normalize_favorite_groups(next)) {
-                        Ok(()) => {
+            let editing = self.favorite_rename_id.as_deref() == Some(group.id.as_str());
+            if editing {
+                let input_rect = Rect::from_min_size(
+                    egui::pos2(x, y - 17.0),
+                    Vec2::new((right - x - 140.0).max(120.0), 34.0),
+                );
+                let mut rename_name = self.favorite_rename_name.clone();
+                self.modal_input(
+                    ui,
+                    input_rect,
+                    &mut rename_name,
+                    "输入分组名称",
+                    "fav-rename",
+                );
+                self.favorite_rename_name = rename_name;
+                let save_rect =
+                    Rect::from_min_size(egui::pos2(right - 132.0, y - 16.0), Vec2::new(60.0, 32.0));
+                let cancel_rect =
+                    Rect::from_min_size(egui::pos2(right - 66.0, y - 16.0), Vec2::new(60.0, 32.0));
+                if self.settings_button(ctx, ui, save_rect, "保存", true, false) {
+                    match update_favorite_group(
+                        &self.data_dir,
+                        &group.id,
+                        &self.favorite_rename_name,
+                    ) {
+                        Ok(updated) => {
                             self.favorites = load_favorite_groups(&self.data_dir);
-                            self.set_status(format!("已删除分组：{}", group.name));
+                            self.favorite_rename_id = None;
+                            self.favorite_rename_name.clear();
+                            self.set_status(format!("分组名称已更新：{}", updated.name));
                             if self.gate == crate::GateScreen::Gallery {
                                 self.refresh_page(ctx);
                             }
                         }
-                        Err(error) => self.set_status(format!("删除分组失败：{error}")),
+                        Err(error) => self.set_status(format!("更新分组失败：{error}")),
                     }
+                }
+                if self.settings_button(ctx, ui, cancel_rect, "取消", false, false) {
+                    self.favorite_rename_id = None;
+                    self.favorite_rename_name.clear();
                 }
             } else {
                 painter.text(
-                    egui::pos2(right, y),
-                    Align2::RIGHT_CENTER,
-                    "默认分组",
+                    egui::pos2(x, y),
+                    Align2::LEFT_CENTER,
+                    &group.name,
+                    fonts::bold(13.0),
+                    theme.fg(),
+                );
+                painter.text(
+                    egui::pos2(x, y + 20.0),
+                    Align2::LEFT_CENTER,
+                    format!("{} 个收藏路径", group.paths.len()),
                     fonts::regular(11.0),
                     theme.muted_fg(),
                 );
+                let rename_rect =
+                    Rect::from_min_size(egui::pos2(right - 136.0, y - 15.0), Vec2::new(66.0, 30.0));
+                if self.settings_button(ctx, ui, rename_rect, "重命名", false, false) {
+                    self.favorite_rename_id = Some(group.id.clone());
+                    self.favorite_rename_name = group.name.clone();
+                }
+                if group.id != DEFAULT_FAVORITE_GROUP_ID {
+                    let delete_rect = Rect::from_min_size(
+                        egui::pos2(right - 66.0, y - 15.0),
+                        Vec2::new(60.0, 30.0),
+                    );
+                    if self.settings_button(ctx, ui, delete_rect, "删除", false, true) {
+                        self.modal = Some(Modal::ConfirmDeleteFavoriteGroup {
+                            id: group.id.clone(),
+                            name: group.name.clone(),
+                        });
+                    }
+                } else {
+                    painter.text(
+                        egui::pos2(right, y),
+                        Align2::RIGHT_CENTER,
+                        "默认分组",
+                        fonts::regular(11.0),
+                        theme.muted_fg(),
+                    );
+                }
             }
             y += row_h;
             if y > card.bottom() - 30.0 {
@@ -764,22 +995,7 @@ impl PrototypeApp {
         let add_rect =
             Rect::from_min_size(egui::pos2(right - 136.0, y - 15.0), Vec2::new(136.0, 30.0));
         if self.settings_button(ctx, ui, add_rect, "添加自定义目录", true, false) {
-            if let Some(root_dir) = self.root_dir.clone() {
-                if let Some(picked) = comfy_platform::pick_folder("选择自定义根目录") {
-                    match add_custom_root(&self.data_dir, &root_dir, &picked.to_string_lossy(), "")
-                    {
-                        Ok(root) => {
-                            self.set_status(format!("已添加自定义目录：{}", root.name));
-                            self.custom_roots = load_custom_roots(&self.data_dir);
-                            self.start_scan();
-                            self.health = None;
-                        }
-                        Err(error) => self.set_status(format!("添加目录失败：{error}")),
-                    }
-                }
-            } else {
-                self.set_status("请先绑定 output 目录");
-            }
+            self.open_custom_root_editor(None);
         }
         y += 30.0;
 
@@ -801,6 +1017,8 @@ impl PrototypeApp {
             }
             let name = if root.is_builtin {
                 format!("{}（内置）", root.name)
+            } else if root.pinned {
+                format!("{}（置顶）", root.name)
             } else {
                 root.name.clone()
             };
@@ -809,7 +1027,7 @@ impl PrototypeApp {
                 &name,
                 fonts::bold(12.0),
                 theme.fg(),
-                right - x - 180.0,
+                right - x - 230.0,
             );
             painter.galley(egui::pos2(x, row_top + 7.0), name_galley, theme.fg());
             let sub = widgets::single_line(
@@ -817,12 +1035,12 @@ impl PrototypeApp {
                 &format!("路径：{}", root.path),
                 fonts::regular(10.5),
                 theme.muted_fg(),
-                right - x - 180.0,
+                right - x - 230.0,
             );
             painter.galley(egui::pos2(x, row_top + 25.0), sub, theme.muted_fg());
 
             let toggle_rect = Rect::from_min_size(
-                egui::pos2(right - 122.0, row_top + 10.0),
+                egui::pos2(right - 208.0, row_top + 10.0),
                 Vec2::new(44.0, 24.0),
             );
             if self.settings_toggle(ctx, ui, toggle_rect, root.enabled) {
@@ -844,12 +1062,69 @@ impl PrototypeApp {
                     Err(error) => self.set_status(format!("更新目录失败：{error}")),
                 }
             }
-            if !root.locked && !root.is_builtin {
-                let delete_rect = Rect::from_min_size(
-                    egui::pos2(right - 66.0, row_top + 8.0),
-                    Vec2::new(66.0, 28.0),
-                );
-                if self.settings_button(ctx, ui, delete_rect, "删除", false, true) {
+
+            let up_rect = Rect::from_min_size(
+                egui::pos2(right - 158.0, row_top + 8.0),
+                Vec2::new(28.0, 28.0),
+            );
+            let down_rect = Rect::from_min_size(
+                egui::pos2(right - 126.0, row_top + 8.0),
+                Vec2::new(28.0, 28.0),
+            );
+            let pin_rect = Rect::from_min_size(
+                egui::pos2(right - 94.0, row_top + 8.0),
+                Vec2::new(28.0, 28.0),
+            );
+            let edit_rect = Rect::from_min_size(
+                egui::pos2(right - 62.0, row_top + 8.0),
+                Vec2::new(28.0, 28.0),
+            );
+            let delete_rect = Rect::from_min_size(
+                egui::pos2(right - 30.0, row_top + 8.0),
+                Vec2::new(28.0, 28.0),
+            );
+            let can_move_up = index > 0;
+            let can_move_down = index + 1 < roots.len();
+            if self.settings_icon_button(ctx, ui, up_rect, "ArrowUp", can_move_up, false) {
+                match move_custom_root(&self.data_dir, &root.id, "up") {
+                    Ok(()) => {
+                        self.custom_roots = load_custom_roots(&self.data_dir);
+                        self.health = None;
+                        self.set_status("已调整目录顺序");
+                    }
+                    Err(error) => self.set_status(format!("移动目录失败：{error}")),
+                }
+            }
+            if self.settings_icon_button(ctx, ui, down_rect, "ArrowDown", can_move_down, false) {
+                match move_custom_root(&self.data_dir, &root.id, "down") {
+                    Ok(()) => {
+                        self.custom_roots = load_custom_roots(&self.data_dir);
+                        self.health = None;
+                        self.set_status("已调整目录顺序");
+                    }
+                    Err(error) => self.set_status(format!("移动目录失败：{error}")),
+                }
+            }
+            if self.settings_icon_button(ctx, ui, pin_rect, "ChevronsUp", true, root.pinned) {
+                match pin_custom_root(&self.data_dir, &root.id) {
+                    Ok(()) => {
+                        self.custom_roots = load_custom_roots(&self.data_dir);
+                        self.health = None;
+                        self.set_status(if root.pinned {
+                            "已取消置顶"
+                        } else {
+                            "目录已置顶"
+                        });
+                    }
+                    Err(error) => self.set_status(format!("置顶目录失败：{error}")),
+                }
+            }
+            let editable = !root.locked && !root.is_builtin;
+            if editable {
+                if self.settings_icon_button(ctx, ui, edit_rect, "Pencil", true, false) {
+                    self.open_custom_root_editor(Some(root.id.clone()));
+                }
+                if self.settings_icon_button(ctx, ui, delete_rect, "Trash2", true, false) {
                     match delete_custom_root(&self.data_dir, &root.id) {
                         Ok(()) => {
                             self.custom_roots = load_custom_roots(&self.data_dir);
@@ -860,6 +1135,14 @@ impl PrototypeApp {
                         Err(error) => self.set_status(format!("删除目录失败：{error}")),
                     }
                 }
+            } else {
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    "Lock",
+                    Rect::from_center_size(delete_rect.center(), Vec2::splat(14.0)),
+                    theme.muted_fg().gamma_multiply(0.6),
+                );
             }
         }
         let organize_top = card.bottom() - organize_h;

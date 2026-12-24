@@ -517,7 +517,7 @@ impl PrototypeApp {
             // hover actions (right column of round buttons)
             if !selecting && hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
-                let actions = ["Heart", "FileImage", "Copy", "Info", "Trash2"];
+                let actions = ["Heart", "FileImage", "FolderOpen", "Copy", "Info", "Trash2"];
                 for (action_index, icon) in actions.iter().enumerate() {
                     let button_center = egui::pos2(
                         image_rect.right() - 30.0,
@@ -559,6 +559,9 @@ impl PrototypeApp {
                             }
                             "FileImage" => {
                                 self.open_image_location(&item.rel_path);
+                            }
+                            "FolderOpen" => {
+                                self.open_favorite_groups_modal(&item.rel_path, &item.name);
                             }
                             "Copy" => {
                                 if !item.prompt.trim().is_empty() {

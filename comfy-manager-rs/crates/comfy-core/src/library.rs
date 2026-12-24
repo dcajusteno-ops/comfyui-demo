@@ -161,6 +161,89 @@ pub fn save_favorite_groups(data_dir: &Path, groups: Vec<FavoriteGroup>) -> Resu
     write_json_atomic(&favorites_file(data_dir), &store)
 }
 
+pub fn update_favorite_group(data_dir: &Path, id: &str, name: &str) -> Result<FavoriteGroup> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("group name is required");
+    }
+    let mut groups = load_favorite_groups(data_dir);
+    let Some(group) = groups.iter_mut().find(|group| group.id == id) else {
+        anyhow::bail!("group not found");
+    };
+    group.name = trimmed.to_owned();
+    save_favorite_groups(data_dir, groups)?;
+    load_favorite_groups(data_dir)
+        .into_iter()
+        .find(|group| group.id == id)
+        .ok_or_else(|| anyhow::anyhow!("group not found"))
+}
+
+pub fn delete_favorite_group(data_dir: &Path, id: &str) -> Result<()> {
+    if id == DEFAULT_FAVORITE_GROUP_ID {
+        anyhow::bail!("default group cannot be deleted");
+    }
+    let mut groups = load_favorite_groups(data_dir);
+    let before = groups.len();
+    groups.retain(|group| group.id != id);
+    if groups.len() == before {
+        anyhow::bail!("group not found");
+    }
+    save_favorite_groups(data_dir, groups)
+}
+
+pub fn set_image_favorite_groups(
+    data_dir: &Path,
+    rel_path: &str,
+    group_ids: &[String],
+) -> Result<()> {
+    let normalized = normalize_rel_path(rel_path);
+    let mut groups = load_favorite_groups(data_dir);
+    let valid_ids: HashSet<String> = groups.iter().map(|group| group.id.clone()).collect();
+    let target_ids: HashSet<String> = group_ids
+        .iter()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty() && valid_ids.contains(id))
+        .collect();
+    for group in &mut groups {
+        group.paths.retain(|path| path != &normalized);
+        if !normalized.is_empty() && target_ids.contains(&group.id) {
+            group.paths.push(normalized.clone());
+        }
+    }
+    save_favorite_groups(data_dir, groups)
+}
+
+pub fn add_image_to_favorite_group(data_dir: &Path, rel_path: &str, group_id: &str) -> Result<()> {
+    let normalized = normalize_rel_path(rel_path);
+    let target_id = if group_id.trim().is_empty() {
+        DEFAULT_FAVORITE_GROUP_ID
+    } else {
+        group_id.trim()
+    };
+    let mut groups = load_favorite_groups(data_dir);
+    let Some(group) = groups.iter_mut().find(|group| group.id == target_id) else {
+        anyhow::bail!("group not found");
+    };
+    if !normalized.is_empty() && !group.paths.contains(&normalized) {
+        group.paths.push(normalized);
+    }
+    save_favorite_groups(data_dir, groups)
+}
+
+pub fn remove_image_from_favorite_group(
+    data_dir: &Path,
+    rel_path: &str,
+    group_id: &str,
+) -> Result<()> {
+    let normalized = normalize_rel_path(rel_path);
+    let mut groups = load_favorite_groups(data_dir);
+    let Some(group) = groups.iter_mut().find(|group| group.id == group_id) else {
+        anyhow::bail!("group not found");
+    };
+    group.paths.retain(|path| path != &normalized);
+    save_favorite_groups(data_dir, groups)
+}
+
 // ---------------------------------------------------------------------------
 // Tags / image tags / notes
 // ---------------------------------------------------------------------------
@@ -606,6 +689,7 @@ pub fn add_custom_root(
     root_dir: &Path,
     path_input: &str,
     name: &str,
+    icon: &str,
 ) -> Result<CustomRoot> {
     let cleaned = path_input.trim();
     if cleaned.is_empty() {
@@ -640,12 +724,17 @@ pub fn add_custom_root(
     } else {
         name.trim().to_owned()
     };
+    let icon = if icon.trim().is_empty() {
+        "FolderSymlink".to_owned()
+    } else {
+        icon.trim().to_owned()
+    };
     let temporary_id = generated_id("root");
     roots.push(CustomRoot {
         id: temporary_id.clone(),
         name: display,
         path: stored_path,
-        icon: "FolderSymlink".to_owned(),
+        icon,
         order: roots.len() as i32,
         pinned: false,
         enabled: true,
@@ -685,6 +774,74 @@ pub fn set_custom_root_enabled(data_dir: &Path, id: &str, enabled: bool) -> Resu
         anyhow::bail!("未找到要更新的自定义根目录");
     };
     root.enabled = enabled;
+    save_custom_roots(data_dir, roots)
+}
+
+pub fn update_custom_root(data_dir: &Path, id: &str, name: &str, icon: &str) -> Result<()> {
+    let mut roots = load_custom_roots(data_dir);
+    let Some(root) = roots.iter_mut().find(|root| root.id == id) else {
+        anyhow::bail!("未找到要更新的自定义根目录");
+    };
+    if root.locked || root.is_builtin {
+        anyhow::bail!("内置根目录不允许修改");
+    }
+    let display_name = if name.trim().is_empty() {
+        normalize_root_display_name(&root.path, "")
+    } else {
+        name.trim().to_owned()
+    };
+    let icon = if icon.trim().is_empty() {
+        "FolderSymlink".to_owned()
+    } else {
+        icon.trim().to_owned()
+    };
+    root.name = display_name;
+    root.icon = icon;
+    save_custom_roots(data_dir, roots)
+}
+
+pub fn move_custom_root(data_dir: &Path, id: &str, direction: &str) -> Result<()> {
+    let mut roots = load_custom_roots(data_dir);
+    let Some(index) = roots.iter().position(|root| root.id == id) else {
+        anyhow::bail!("未找到要移动的自定义根目录");
+    };
+    let target = match direction.trim().to_ascii_lowercase().as_str() {
+        "up" => index.checked_sub(1),
+        "down" => {
+            if index + 1 < roots.len() {
+                Some(index + 1)
+            } else {
+                None
+            }
+        }
+        _ => anyhow::bail!("unsupported move direction"),
+    };
+    let Some(target) = target else {
+        return Ok(());
+    };
+    let current_order = roots[index].order;
+    roots[index].order = roots[target].order;
+    roots[target].order = current_order;
+    save_custom_roots(data_dir, roots)
+}
+
+pub fn pin_custom_root(data_dir: &Path, id: &str) -> Result<()> {
+    let mut roots = load_custom_roots(data_dir);
+    let Some(index) = roots.iter().position(|root| root.id == id) else {
+        anyhow::bail!("未找到要置顶的自定义根目录");
+    };
+    if roots[index].pinned {
+        roots[index].pinned = false;
+        roots[index].order = roots.len() as i32 + 1;
+    } else {
+        for (other_index, root) in roots.iter_mut().enumerate() {
+            if other_index != index {
+                root.order += 1;
+            }
+        }
+        roots[index].pinned = true;
+        roots[index].order = 1;
+    }
     save_custom_roots(data_dir, roots)
 }
 
@@ -1004,5 +1161,120 @@ mod tests {
         assert!(groups.iter().all(|group| group.paths.is_empty()));
         assert!(batch_favorites(&dir, &paths, "other").is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn favorite_group_update_delete_and_image_assignment() {
+        let dir = std::env::temp_dir().join(format!("comfy-fav-manage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        save_favorite_groups(
+            &dir,
+            vec![
+                default_favorite_group(),
+                FavoriteGroup {
+                    id: "g2".into(),
+                    name: "Landscapes".into(),
+                    paths: Vec::new(),
+                },
+            ],
+        )
+        .unwrap();
+        let updated = update_favorite_group(&dir, "g2", "  精选  ").unwrap();
+        assert_eq!(updated.name, "精选");
+        assert!(update_favorite_group(&dir, "g2", "   ").is_err());
+        assert!(update_favorite_group(&dir, "missing", "x").is_err());
+
+        set_image_favorite_groups(
+            &dir,
+            "sub\\a.png",
+            &["default".to_owned(), "g2".to_owned(), "missing".to_owned()],
+        )
+        .unwrap();
+        let groups = load_favorite_groups(&dir);
+        assert_eq!(groups[0].paths, vec!["sub/a.png"]);
+        assert_eq!(groups[1].paths, vec!["sub/a.png"]);
+
+        set_image_favorite_groups(&dir, "sub/a.png", &["g2".to_owned()]).unwrap();
+        let groups = load_favorite_groups(&dir);
+        assert!(groups[0].paths.is_empty());
+        assert_eq!(groups[1].paths, vec!["sub/a.png"]);
+
+        add_image_to_favorite_group(&dir, "b.png", "").unwrap();
+        add_image_to_favorite_group(&dir, "b.png", "default").unwrap();
+        let groups = load_favorite_groups(&dir);
+        assert_eq!(groups[0].paths, vec!["b.png"]);
+        assert!(add_image_to_favorite_group(&dir, "b.png", "missing").is_err());
+
+        remove_image_from_favorite_group(&dir, "b.png", "default").unwrap();
+        let groups = load_favorite_groups(&dir);
+        assert!(groups[0].paths.is_empty());
+        assert!(remove_image_from_favorite_group(&dir, "b.png", "missing").is_err());
+
+        assert!(delete_favorite_group(&dir, DEFAULT_FAVORITE_GROUP_ID).is_err());
+        assert!(delete_favorite_group(&dir, "missing").is_err());
+        delete_favorite_group(&dir, "g2").unwrap();
+        let groups = load_favorite_groups(&dir);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, DEFAULT_FAVORITE_GROUP_ID);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_root_add_update_move_and_pin() {
+        let base = std::env::temp_dir().join(format!("comfy-root-manage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root_dir = base.join("root");
+        let data_dir = base.join("data");
+        std::fs::create_dir_all(root_dir.join("alpha")).unwrap();
+        std::fs::create_dir_all(root_dir.join("beta")).unwrap();
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let alpha = add_custom_root(&data_dir, &root_dir, "alpha", "Alpha", "FolderOpen").unwrap();
+        assert_eq!(alpha.icon, "FolderOpen");
+        assert_eq!(alpha.path, "alpha");
+        let beta = add_custom_root(&data_dir, &root_dir, "beta", "", "").unwrap();
+        assert_eq!(beta.name, "beta");
+        assert_eq!(beta.icon, "FolderSymlink");
+        assert!(add_custom_root(&data_dir, &root_dir, "alpha", "Dup", "").is_err());
+
+        update_custom_root(&data_dir, &alpha.id, "Alpha Renamed", "ImageIcon").unwrap();
+        let roots = load_custom_roots(&data_dir);
+        let alpha_after = roots.iter().find(|root| root.id == alpha.id).unwrap();
+        assert_eq!(alpha_after.name, "Alpha Renamed");
+        assert_eq!(alpha_after.icon, "ImageIcon");
+        assert!(update_custom_root(&data_dir, BUILTIN_DATE_ARCHIVE_ROOT_ID, "x", "").is_err());
+        assert!(update_custom_root(&data_dir, "missing", "x", "").is_err());
+
+        let before: Vec<String> = load_custom_roots(&data_dir)
+            .into_iter()
+            .map(|root| root.id)
+            .collect();
+        move_custom_root(&data_dir, &beta.id, "up").unwrap();
+        let after: Vec<String> = load_custom_roots(&data_dir)
+            .into_iter()
+            .map(|root| root.id)
+            .collect();
+        assert_eq!(after[0], beta.id);
+        assert_eq!(after[1], alpha.id);
+        assert_eq!(before.len(), after.len());
+        assert!(move_custom_root(&data_dir, &beta.id, "left").is_err());
+        move_custom_root(&data_dir, &beta.id, "up").unwrap();
+
+        pin_custom_root(&data_dir, &alpha.id).unwrap();
+        let roots = load_custom_roots(&data_dir);
+        assert!(roots[0].pinned);
+        assert_eq!(roots[0].id, alpha.id);
+        pin_custom_root(&data_dir, &alpha.id).unwrap();
+        let roots = load_custom_roots(&data_dir);
+        assert!(
+            !roots
+                .iter()
+                .find(|root| root.id == alpha.id)
+                .unwrap()
+                .pinned
+        );
+        assert!(pin_custom_root(&data_dir, "missing").is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

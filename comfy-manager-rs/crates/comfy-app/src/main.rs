@@ -10,6 +10,7 @@ mod proto_gallery;
 mod proto_home;
 mod proto_launcher;
 mod proto_lightbox;
+mod proto_manage;
 mod proto_modal;
 mod proto_prompt;
 mod proto_rules;
@@ -41,14 +42,16 @@ use comfy_core::gallery::{
 };
 use comfy_core::health::DirectoryHealthSummary;
 use comfy_core::library::{
-    load_favorite_groups, load_image_notes, load_image_tags, load_tags, save_favorite_groups,
+    add_custom_root, delete_favorite_group, load_custom_roots, load_favorite_groups,
+    load_image_notes, load_image_tags, load_tags, move_custom_root, pin_custom_root,
+    save_favorite_groups, set_image_favorite_groups, update_custom_root, update_favorite_group,
     PromptDisplayRow,
 };
 use comfy_core::prompt_extra::{load_prompt_templates, PromptTemplate};
 use comfy_core::settings::{load_settings, GalleryPerformanceSettings};
 use comfy_core::shortcuts::{load_shortcut_settings, ShortcutBinding, ShortcutSettings};
 use comfy_core::statistics::StatisticsSummary;
-use comfy_core::trash::{clean_expired_trash, TrashItem};
+use comfy_core::trash::{batch_delete_trash, batch_restore_trash, clean_expired_trash, TrashItem};
 use comfy_core::types::{
     CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetaCacheEntry, ImageMetadata, ImageNotesMap,
     ImageTagsMap, Tag,
@@ -64,7 +67,7 @@ use comfy_ui::widgets;
 
 use app_paths::{discover as discover_paths, AppPaths};
 use proto_prompt::{demo_prompt_rows, demo_templates, PromptRow};
-use proto_settings::SettingsSection;
+use proto_settings::{create_favorite_group, SettingsSection};
 use samples::{build_demo, make_image, seed_from_key, DEMO_PREFIX};
 use worker::{spawn as spawn_worker, WorkerEvent, WorkerRequest};
 
@@ -101,6 +104,30 @@ pub enum Modal {
     },
     NewFavoriteGroup {
         name: String,
+        error: Option<String>,
+    },
+    ConfirmDeleteFavoriteGroup {
+        id: String,
+        name: String,
+    },
+    FavoriteGroups {
+        image_rel: String,
+        image_name: String,
+        new_name: String,
+        editing_id: Option<String>,
+        editing_name: String,
+        selected: HashSet<String>,
+        delete_id: Option<String>,
+        error: Option<String>,
+        select_scroll: f32,
+        list_scroll: f32,
+    },
+    CustomRootEditor {
+        editing_id: Option<String>,
+        name: String,
+        path: String,
+        icon: String,
+        icon_scroll: f32,
         error: Option<String>,
     },
     ConfirmDeleteRule {
@@ -253,6 +280,14 @@ pub enum CaptureAction {
     AppearanceThemeFlow,
     AppearanceResetFlow,
     AppearanceClearFlow,
+    FavoriteGroupsModal,
+    FavoriteGroupsFlow,
+    FavoriteRenameFlow,
+    CustomRootEditorOpen,
+    CustomRootFlow,
+    TrashBatchSelect,
+    TrashBatchRestoreFlow,
+    TrashBatchDeleteFlow,
 }
 
 pub struct CaptureStep {
@@ -1081,6 +1116,72 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-manage" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-favorite-groups.png",
+                        action: CaptureAction::FavoriteGroupsModal,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "manage-favorite-groups-light.png",
+                        action: CaptureAction::FavoriteGroupsModal,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-favorites-settings.png",
+                        action: CaptureAction::FavoriteRenameFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-custom-root-editor.png",
+                        action: CaptureAction::CustomRootEditorOpen,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-trash-batch.png",
+                        action: CaptureAction::TrashBatchSelect,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-manage-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-flow-favorite-groups.png",
+                        action: CaptureAction::FavoriteGroupsFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-flow-custom-roots.png",
+                        action: CaptureAction::CustomRootFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-flow-trash-restored.png",
+                        action: CaptureAction::TrashBatchRestoreFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "manage-flow-trash-deleted.png",
+                        action: CaptureAction::TrashBatchDeleteFlow,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1244,6 +1345,9 @@ pub struct PrototypeApp {
     pub profile_avatar_key: String,
     pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
+    pub trash_selected: HashSet<String>,
+    pub favorite_rename_id: Option<String>,
+    pub favorite_rename_name: String,
     pub settings_section: SettingsSection,
     pub modal: Option<Modal>,
     pub status: Option<(String, std::time::Instant)>,
@@ -1506,6 +1610,9 @@ impl PrototypeApp {
             profile_avatar_key: String::new(),
             launcher_icon_textures: HashMap::new(),
             trash_retention_days,
+            trash_selected: HashSet::new(),
+            favorite_rename_id: None,
+            favorite_rename_name: String::new(),
             settings_section: SettingsSection::Appearance,
             modal: None,
             status: None,
@@ -2218,6 +2325,9 @@ impl PrototypeApp {
         self.batch_tag_scroll = 0.0;
         self.close_compare();
         self.drag_overlay_preview = false;
+        self.trash_selected.clear();
+        self.favorite_rename_id = None;
+        self.favorite_rename_name.clear();
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -2935,6 +3045,231 @@ impl PrototypeApp {
                 self.settings_section = SettingsSection::Appearance;
                 self.set_theme_mode(ctx, ThemeMode::Dark);
                 self.clear_wallpaper_now(ctx);
+            }
+            CaptureAction::FavoriteGroupsModal => {
+                self.gate = GateScreen::Gallery;
+                self.refresh_page(ctx);
+                if let Some(item) = self.filtered_images().first().cloned() {
+                    self.open_favorite_groups_modal(&item.rel_path, &item.name);
+                }
+            }
+            CaptureAction::FavoriteGroupsFlow => {
+                self.gate = GateScreen::Gallery;
+                self.refresh_page(ctx);
+                let groups = load_favorite_groups(&self.data_dir);
+                let group_id = if let Some(group) = groups
+                    .iter()
+                    .find(|group| group.name == "Flow Fav" || group.name == "Flow Fav Renamed")
+                {
+                    group.id.clone()
+                } else {
+                    match create_favorite_group(&self.data_dir, "Flow Fav") {
+                        Ok(group) => group.id,
+                        Err(_) => String::new(),
+                    }
+                };
+                if !group_id.is_empty() {
+                    let _ = update_favorite_group(&self.data_dir, &group_id, "Flow Fav Renamed");
+                }
+                if let Some(temp) = load_favorite_groups(&self.data_dir)
+                    .into_iter()
+                    .find(|group| group.name == "Temp Group")
+                {
+                    let _ = delete_favorite_group(&self.data_dir, &temp.id);
+                }
+                if let Ok(temp) = create_favorite_group(&self.data_dir, "Temp Group") {
+                    let _ = delete_favorite_group(&self.data_dir, &temp.id);
+                }
+                if let Some(item) = self.filtered_images().first().cloned() {
+                    let mut selected =
+                        vec![comfy_core::types::DEFAULT_FAVORITE_GROUP_ID.to_owned()];
+                    if !group_id.is_empty() {
+                        selected.push(group_id);
+                    }
+                    let _ = set_image_favorite_groups(&self.data_dir, &item.rel_path, &selected);
+                    self.favorites = load_favorite_groups(&self.data_dir);
+                    self.open_favorite_groups_modal(&item.rel_path, &item.name);
+                    self.set_status("收藏分组已更新");
+                }
+            }
+            CaptureAction::FavoriteRenameFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Favorites;
+                let groups = load_favorite_groups(&self.data_dir);
+                let group_id = if let Some(group) = groups
+                    .iter()
+                    .find(|group| group.name == "Rename Target" || group.name == "重命名分组")
+                {
+                    group.id.clone()
+                } else {
+                    match create_favorite_group(&self.data_dir, "Rename Target") {
+                        Ok(group) => group.id,
+                        Err(_) => String::new(),
+                    }
+                };
+                if !group_id.is_empty() {
+                    let _ = update_favorite_group(&self.data_dir, &group_id, "重命名分组");
+                }
+                self.favorites = load_favorite_groups(&self.data_dir);
+                if let Some(group) = self.favorites.iter().find(|group| group.id == group_id) {
+                    self.favorite_rename_id = Some(group.id.clone());
+                    self.favorite_rename_name = group.name.clone();
+                }
+            }
+            CaptureAction::CustomRootEditorOpen => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Folders;
+                let root_id = if let Some(root) = self
+                    .custom_roots
+                    .iter()
+                    .find(|root| !root.is_builtin && !root.locked)
+                {
+                    Some(root.id.clone())
+                } else if let Some(root_dir) = self.root_dir.clone() {
+                    let dir = root_dir.join("custom-root-flow");
+                    let _ = std::fs::create_dir_all(&dir);
+                    match add_custom_root(
+                        &self.data_dir,
+                        &root_dir,
+                        "custom-root-flow",
+                        "Flow Root",
+                        "FolderOpen",
+                    ) {
+                        Ok(root) => {
+                            self.custom_roots = load_custom_roots(&self.data_dir);
+                            Some(root.id)
+                        }
+                        Err(_) => None,
+                    }
+                } else {
+                    None
+                };
+                self.open_custom_root_editor(root_id);
+            }
+            CaptureAction::CustomRootFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Folders;
+                if let Some(root_dir) = self.root_dir.clone() {
+                    let dir = root_dir.join("custom-root-flow");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let existing = load_custom_roots(&self.data_dir)
+                        .into_iter()
+                        .find(|root| root.path == "custom-root-flow");
+                    let root_id = if let Some(root) = existing {
+                        root.id
+                    } else {
+                        match add_custom_root(
+                            &self.data_dir,
+                            &root_dir,
+                            "custom-root-flow",
+                            "Flow Root",
+                            "FolderOpen",
+                        ) {
+                            Ok(root) => root.id,
+                            Err(_) => String::new(),
+                        }
+                    };
+                    if !root_id.is_empty() {
+                        let _ = update_custom_root(
+                            &self.data_dir,
+                            &root_id,
+                            "Flow Root Edited",
+                            "ImageIcon",
+                        );
+                        let _ = move_custom_root(&self.data_dir, &root_id, "down");
+                        let _ = move_custom_root(&self.data_dir, &root_id, "up");
+                        let pinned = load_custom_roots(&self.data_dir)
+                            .iter()
+                            .find(|root| root.id == root_id)
+                            .map(|root| root.pinned)
+                            .unwrap_or(false);
+                        if !pinned {
+                            let _ = pin_custom_root(&self.data_dir, &root_id);
+                        }
+                        self.custom_roots = load_custom_roots(&self.data_dir);
+                        self.health = None;
+                        self.set_status("自定义目录已更新");
+                    }
+                }
+            }
+            CaptureAction::TrashBatchSelect => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Trash;
+                self.reload_trash();
+                let mut guard = 0;
+                while self.trash_items.len() < 2 && guard < 4 {
+                    let Some(item) = self.all_items.first().cloned() else {
+                        break;
+                    };
+                    self.perform_delete(ctx, &item.rel_path);
+                    self.reload_trash();
+                    guard += 1;
+                }
+                self.trash_selected = self
+                    .trash_items
+                    .iter()
+                    .map(|item| item.filename.clone())
+                    .collect();
+            }
+            CaptureAction::TrashBatchRestoreFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Trash;
+                self.reload_trash();
+                let mut guard = 0;
+                while self.trash_items.len() < 3 && guard < 5 {
+                    let Some(item) = self.all_items.first().cloned() else {
+                        break;
+                    };
+                    self.perform_delete(ctx, &item.rel_path);
+                    self.reload_trash();
+                    guard += 1;
+                }
+                let filenames: Vec<String> = self
+                    .trash_items
+                    .iter()
+                    .take(2)
+                    .map(|item| item.filename.clone())
+                    .collect();
+                if let Some(root) = self.root_dir.clone() {
+                    let count = batch_restore_trash(
+                        &self.app_paths.app_dir,
+                        &self.data_dir,
+                        &root,
+                        &filenames,
+                    );
+                    self.trash_selected.clear();
+                    self.reload_trash();
+                    if count > 0 {
+                        self.start_scan();
+                    }
+                    self.set_status(format!("成功还原 {count} 个文件"));
+                } else {
+                    self.set_status("恢复失败：尚未绑定输出目录");
+                }
+            }
+            CaptureAction::TrashBatchDeleteFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Trash;
+                self.reload_trash();
+                let mut guard = 0;
+                while self.trash_items.len() < 2 && guard < 4 {
+                    let Some(item) = self.all_items.first().cloned() else {
+                        break;
+                    };
+                    self.perform_delete(ctx, &item.rel_path);
+                    self.reload_trash();
+                    guard += 1;
+                }
+                let filenames: Vec<String> = self
+                    .trash_items
+                    .iter()
+                    .take(2)
+                    .map(|item| item.filename.clone())
+                    .collect();
+                let count = batch_delete_trash(&self.app_paths.app_dir, &self.data_dir, &filenames);
+                self.trash_selected.clear();
+                self.reload_trash();
+                self.set_status(format!("永久删除 {count} 个文件"));
             }
             CaptureAction::BatchExportMoveModal => {
                 self.gate = GateScreen::Gallery;

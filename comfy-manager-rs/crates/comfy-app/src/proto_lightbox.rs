@@ -183,7 +183,7 @@ impl PrototypeApp {
         );
 
         let favorite = self.is_favorite(&item.rel_path);
-        let toolbar_icons = ["Heart", "FileImage", "Copy", "Info", "Trash2"];
+        let toolbar_icons = ["Heart", "FileImage", "FolderOpen", "Copy", "Info", "Trash2"];
         let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
             let center = egui::pos2(
@@ -223,6 +223,9 @@ impl PrototypeApp {
             }
             Some("FileImage") => {
                 self.open_image_location(&item.rel_path);
+            }
+            Some("FolderOpen") => {
+                self.open_favorite_groups_modal(&item.rel_path, &item.name);
             }
             Some("Copy") => {
                 if !positive.starts_with('（') {

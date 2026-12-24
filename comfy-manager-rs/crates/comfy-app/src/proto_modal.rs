@@ -1,7 +1,7 @@
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
 use comfy_core::auto_rules::{create_auto_rule, update_auto_rule};
-use comfy_core::library::load_favorite_groups;
+use comfy_core::library::{delete_favorite_group, load_favorite_groups};
 use comfy_core::prompt_extra::{
     add_custom_prompt_entry, add_prompt_template, load_prompt_templates,
 };
@@ -58,7 +58,7 @@ impl PrototypeApp {
         }
     }
 
-    fn modal_input(
+    pub(crate) fn modal_input(
         &self,
         ui: &mut Ui,
         rect: Rect,
@@ -84,7 +84,7 @@ impl PrototypeApp {
         );
     }
 
-    fn modal_button(
+    pub(crate) fn modal_button(
         &self,
         ctx: &Context,
         ui: &mut Ui,
@@ -207,6 +207,20 @@ impl PrototypeApp {
                     }
                 }
             }
+            Modal::ConfirmDeleteFavoriteGroup { id, .. } => {
+                match delete_favorite_group(&self.data_dir, &id) {
+                    Ok(()) => {
+                        self.favorites = load_favorite_groups(&self.data_dir);
+                        self.set_status("收藏分组已删除");
+                        if self.gate == GateScreen::Gallery {
+                            self.refresh_page(ctx);
+                        }
+                    }
+                    Err(error) => self.set_status(format!("删除分组失败：{error}")),
+                }
+            }
+            Modal::FavoriteGroups { .. } => {}
+            Modal::CustomRootEditor { .. } => {}
             Modal::ConfirmDeleteRule { id, .. } => {
                 self.delete_rule_by_id(&id);
             }
@@ -339,6 +353,14 @@ impl PrototypeApp {
             self.draw_launcher_modal(ctx, ui, ui.max_rect(), modal);
             return;
         }
+        if matches!(modal, Modal::FavoriteGroups { .. }) {
+            self.draw_favorite_groups_modal(ctx, ui, ui.max_rect(), modal);
+            return;
+        }
+        if matches!(modal, Modal::CustomRootEditor { .. }) {
+            self.draw_custom_root_editor_modal(ctx, ui, ui.max_rect(), modal);
+            return;
+        }
         let theme = self.theme.clone();
         let full = ui.max_rect();
         ui.painter()
@@ -350,6 +372,9 @@ impl PrototypeApp {
             Modal::SaveTemplate { .. } => 276.0,
             Modal::NewPromptEntry { .. } => 386.0,
             Modal::NewFavoriteGroup { .. } => 236.0,
+            Modal::ConfirmDeleteFavoriteGroup { .. } => 206.0,
+            Modal::FavoriteGroups { .. } => 0.0,
+            Modal::CustomRootEditor { .. } => 0.0,
             Modal::ConfirmDeleteRule { .. } => 206.0,
             Modal::AutoRuleEditor { .. } => 430.0,
             Modal::BatchMove { .. } => 310.0,
@@ -373,6 +398,9 @@ impl PrototypeApp {
             Modal::SaveTemplate { .. } => "存为模板",
             Modal::NewPromptEntry { .. } => "新建词条",
             Modal::NewFavoriteGroup { .. } => "新建收藏分组",
+            Modal::ConfirmDeleteFavoriteGroup { .. } => "删除收藏分组",
+            Modal::FavoriteGroups { .. } => "收藏夹分组",
+            Modal::CustomRootEditor { .. } => "自定义目录",
             Modal::ConfirmDeleteRule { .. } => "删除自动规则",
             Modal::AutoRuleEditor { id, .. } => {
                 if id.is_some() {
@@ -528,6 +556,22 @@ impl PrototypeApp {
                     );
                 }
             }
+            Modal::ConfirmDeleteFavoriteGroup { name, .. } => {
+                let message = format!(
+                    "确定删除收藏分组「{name}」吗？删除后不会删除图片，只会移除这个分组本身。"
+                );
+                let galley = widgets::wrapped(
+                    &painter,
+                    &message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::FavoriteGroups { .. } => {}
+            Modal::CustomRootEditor { .. } => {}
             Modal::ConfirmDeleteRule { name, .. } => {
                 let message =
                     format!("确定删除规则「{name}」吗？已执行的标签、收藏或移动结果不会撤销。");
@@ -863,6 +907,9 @@ impl PrototypeApp {
             Modal::SaveTemplate { .. } => ("保存", true, false),
             Modal::NewPromptEntry { .. } => ("添加", true, false),
             Modal::NewFavoriteGroup { .. } => ("创建", true, false),
+            Modal::ConfirmDeleteFavoriteGroup { .. } => ("删除", false, true),
+            Modal::FavoriteGroups { .. } => ("关闭", false, false),
+            Modal::CustomRootEditor { .. } => ("保存", true, false),
             Modal::ConfirmDeleteRule { .. } => ("删除", false, true),
             Modal::AutoRuleEditor { .. } => ("保存", true, false),
             Modal::BatchMove { .. } => ("确认移动", true, false),
