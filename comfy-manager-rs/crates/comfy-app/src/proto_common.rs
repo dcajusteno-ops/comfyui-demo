@@ -226,6 +226,14 @@ impl PrototypeApp {
         );
     }
 
+    pub fn sidebar_width(&self) -> f32 {
+        if self.sidebar_collapsed {
+            64.0
+        } else {
+            240.0
+        }
+    }
+
     pub fn draw_sidebar(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect, active_label: &str) {
         let theme: Theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(rect);
@@ -234,31 +242,88 @@ impl PrototypeApp {
             [rect.right_top(), rect.right_bottom()],
             Stroke::new(1.0, theme.tokens.sidebar_border.to_color32()),
         );
+        let collapsed = self.sidebar_collapsed;
 
         // brand row
-        let logo_rect = Rect::from_min_size(rect.min + Vec2::new(16.0, 18.0), Vec2::splat(36.0));
-        widgets::fill_rounded(&painter, logo_rect, 12.0, theme.primary());
-        self.paint_icon(
-            ctx,
-            &painter,
-            "Sparkles",
-            Rect::from_center_size(logo_rect.center(), Vec2::splat(18.0)),
-            theme.primary_fg(),
-        );
-        painter.text(
-            logo_rect.right_top() + Vec2::new(10.0, 0.0),
-            Align2::LEFT_TOP,
-            "Comfy Manager",
-            fonts::bold(14.5),
-            theme.fg(),
-        );
-        painter.text(
-            logo_rect.right_top() + Vec2::new(10.0, 21.0),
-            Align2::LEFT_TOP,
-            "v3.3.1 · Rust 原型",
-            fonts::regular(11.0),
-            theme.muted_fg(),
-        );
+        if collapsed {
+            let expand_rect = Rect::from_min_size(
+                egui::pos2(rect.center().x - 18.0, rect.top() + 18.0),
+                Vec2::splat(36.0),
+            );
+            let response = ui.interact(expand_rect, Id::unique("sidebar-expand"), Sense::click());
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                widgets::fill_rounded(&painter, expand_rect, 10.0, theme.accent());
+            }
+            self.paint_icon(
+                ctx,
+                &painter,
+                "PanelLeftOpen",
+                Rect::from_center_size(expand_rect.center(), Vec2::splat(18.0)),
+                if response.hovered() {
+                    theme.fg()
+                } else {
+                    theme.muted_fg()
+                },
+            );
+            if response.clicked() {
+                self.sidebar_collapsed = false;
+                self.utility_menu_open = false;
+            }
+        } else {
+            let logo_rect =
+                Rect::from_min_size(rect.min + Vec2::new(16.0, 18.0), Vec2::splat(36.0));
+            widgets::fill_rounded(&painter, logo_rect, 12.0, theme.primary());
+            self.paint_icon(
+                ctx,
+                &painter,
+                "Sparkles",
+                Rect::from_center_size(logo_rect.center(), Vec2::splat(18.0)),
+                theme.primary_fg(),
+            );
+            painter.text(
+                logo_rect.right_top() + Vec2::new(10.0, 0.0),
+                Align2::LEFT_TOP,
+                "Comfy Manager",
+                fonts::bold(14.5),
+                theme.fg(),
+            );
+            painter.text(
+                logo_rect.right_top() + Vec2::new(10.0, 21.0),
+                Align2::LEFT_TOP,
+                "v3.3.1 · Rust 原型",
+                fonts::regular(11.0),
+                theme.muted_fg(),
+            );
+            let collapse_rect = Rect::from_min_size(
+                egui::pos2(rect.right() - 30.0, rect.top() + 22.0),
+                Vec2::splat(28.0),
+            );
+            let response = ui.interact(
+                collapse_rect,
+                Id::unique("sidebar-collapse"),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                widgets::fill_rounded(&painter, collapse_rect, 8.0, theme.accent());
+            }
+            self.paint_icon(
+                ctx,
+                &painter,
+                "PanelLeftClose",
+                Rect::from_center_size(collapse_rect.center(), Vec2::splat(16.0)),
+                if response.hovered() {
+                    theme.fg()
+                } else {
+                    theme.muted_fg()
+                },
+            );
+            if response.clicked() {
+                self.sidebar_collapsed = true;
+                self.utility_menu_open = false;
+            }
+        }
 
         // navigation
         let mut y = rect.min.y + 74.0;
@@ -276,6 +341,7 @@ impl PrototypeApp {
             let is_active = item.label == active_label;
             let hovered = response.hovered();
             if response.clicked() {
+                self.utility_menu_open = false;
                 match item.label {
                     "收藏夹" => {
                         self.favorites_only = true;
@@ -346,161 +412,168 @@ impl PrototypeApp {
             } else {
                 theme.muted_fg()
             };
+            let icon_center = if collapsed {
+                item_rect.center()
+            } else {
+                egui::pos2(item_rect.left() + 18.0, item_rect.center().y)
+            };
             self.paint_icon(
                 ctx,
                 &painter,
                 item.icon,
-                Rect::from_center_size(
-                    egui::pos2(item_rect.left() + 18.0, item_rect.center().y),
-                    Vec2::splat(16.0),
-                ),
+                Rect::from_center_size(icon_center, Vec2::splat(16.0)),
                 fg,
             );
-            painter.text(
-                egui::pos2(item_rect.left() + 34.0, item_rect.center().y),
-                Align2::LEFT_CENTER,
-                item.label,
-                if is_active {
-                    fonts::bold(13.0)
-                } else {
-                    fonts::regular(13.0)
-                },
-                fg,
-            );
+            if !collapsed {
+                painter.text(
+                    egui::pos2(item_rect.left() + 34.0, item_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    item.label,
+                    if is_active {
+                        fonts::bold(13.0)
+                    } else {
+                        fonts::regular(13.0)
+                    },
+                    fg,
+                );
+            }
             y += item_h + 2.0;
         }
 
         // tags section
-        y += 14.0;
-        painter.line_segment(
-            [
-                egui::pos2(rect.left() + 16.0, y),
-                egui::pos2(rect.right() - 16.0, y),
-            ],
-            Stroke::new(1.0, theme.tokens.sidebar_border.to_color32()),
-        );
-        y += 14.0;
-        painter.text(
-            egui::pos2(rect.left() + 18.0, y),
-            Align2::LEFT_CENTER,
-            "标签",
-            fonts::bold(11.0),
-            theme.muted_fg(),
-        );
-        let manage_rect = Rect::from_min_size(
-            egui::pos2(rect.right() - 18.0 - 44.0, y - 10.0),
-            Vec2::new(44.0, 20.0),
-        );
-        let manage_response = ui.interact(
-            manage_rect,
-            Id::unique("sidebar-tag-manage"),
-            Sense::click(),
-        );
-        if manage_response.hovered() {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if manage_response.hovered() {
-            widgets::fill_rounded(&painter, manage_rect, 6.0, theme.accent());
-        }
-        painter.text(
-            manage_rect.center(),
-            Align2::CENTER_CENTER,
-            "管理",
-            fonts::regular(10.5),
-            if manage_response.hovered() {
-                theme.fg()
-            } else {
-                theme.muted_fg()
-            },
-        );
-        if manage_response.clicked() {
-            self.modal = Some(crate::proto_tags::default_tag_manager_modal());
-        }
-        y += 20.0;
-        let tag_rows: Vec<(String, String, Color32, usize)> = self
-            .tags
-            .iter()
-            .map(|tag| {
-                let count = self
-                    .image_tags
-                    .values()
-                    .filter(|ids| ids.iter().any(|id| id == &tag.id))
-                    .count();
-                (
-                    tag.id.clone(),
-                    tag.name.clone(),
-                    parse_tag_color(&tag.color),
-                    count,
-                )
-            })
-            .collect();
-        let tag_limit_y = rect.bottom() - 96.0;
-        if tag_rows.is_empty() {
+        if !collapsed {
+            y += 14.0;
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + 16.0, y),
+                    egui::pos2(rect.right() - 16.0, y),
+                ],
+                Stroke::new(1.0, theme.tokens.sidebar_border.to_color32()),
+            );
+            y += 14.0;
             painter.text(
-                egui::pos2(rect.left() + 18.0, y + 4.0),
+                egui::pos2(rect.left() + 18.0, y),
                 Align2::LEFT_CENTER,
-                "暂无标签",
-                fonts::regular(11.5),
+                "标签",
+                fonts::bold(11.0),
                 theme.muted_fg(),
             );
-        }
-        let mut tag_toggled = false;
-        for (tag_id, name, dot, count) in tag_rows {
-            if y + 30.0 > tag_limit_y {
-                break;
-            }
-            let row = Rect::from_min_size(
-                egui::pos2(rect.min.x + 10.0, y),
-                Vec2::new(rect.width() - 20.0, 30.0),
+            let manage_rect = Rect::from_min_size(
+                egui::pos2(rect.right() - 18.0 - 44.0, y - 10.0),
+                Vec2::new(44.0, 20.0),
             );
-            let response = ui.interact(row, Id::unique(("sidebar-tag", &tag_id)), Sense::click());
-            if response.hovered() {
+            let manage_response = ui.interact(
+                manage_rect,
+                Id::unique("sidebar-tag-manage"),
+                Sense::click(),
+            );
+            if manage_response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let active = self.active_tag_id == tag_id;
-            if active {
-                widgets::fill_rounded(&painter, row, 8.0, theme.accent());
-            } else if response.hovered() {
-                widgets::fill_rounded(&painter, row, 8.0, theme.accent().gamma_multiply(0.55));
+            if manage_response.hovered() {
+                widgets::fill_rounded(&painter, manage_rect, 6.0, theme.accent());
             }
-            painter.circle_filled(egui::pos2(row.left() + 14.0, row.center().y), 4.0, dot);
-            let name_galley = widgets::single_line(
-                &painter,
-                &name,
-                if active {
-                    fonts::bold(12.5)
-                } else {
-                    fonts::regular(12.5)
-                },
-                theme.fg(),
-                row.width() - 62.0,
-            );
-            painter.galley(
-                egui::pos2(
-                    row.left() + 26.0,
-                    row.center().y - name_galley.size().y / 2.0,
-                ),
-                name_galley,
-                theme.fg(),
-            );
             painter.text(
-                egui::pos2(row.right() - 10.0, row.center().y),
-                Align2::RIGHT_CENTER,
-                count.to_string(),
-                fonts::mono(11.0),
-                theme.muted_fg(),
+                manage_rect.center(),
+                Align2::CENTER_CENTER,
+                "管理",
+                fonts::regular(10.5),
+                if manage_response.hovered() {
+                    theme.fg()
+                } else {
+                    theme.muted_fg()
+                },
             );
-            if response.clicked() {
-                self.active_tag_id = if active { String::new() } else { tag_id };
-                self.page = 1;
-                self.gallery_scroll = 0.0;
-                self.gate = GateScreen::Gallery;
-                tag_toggled = true;
+            if manage_response.clicked() {
+                self.modal = Some(crate::proto_tags::default_tag_manager_modal());
             }
-            y += 30.0;
-        }
-        if tag_toggled {
-            self.refresh_page(ctx);
+            y += 20.0;
+            let tag_rows: Vec<(String, String, Color32, usize)> = self
+                .tags
+                .iter()
+                .map(|tag| {
+                    let count = self
+                        .image_tags
+                        .values()
+                        .filter(|ids| ids.iter().any(|id| id == &tag.id))
+                        .count();
+                    (
+                        tag.id.clone(),
+                        tag.name.clone(),
+                        parse_tag_color(&tag.color),
+                        count,
+                    )
+                })
+                .collect();
+            let tag_limit_y = rect.bottom() - 96.0;
+            if tag_rows.is_empty() {
+                painter.text(
+                    egui::pos2(rect.left() + 18.0, y + 4.0),
+                    Align2::LEFT_CENTER,
+                    "暂无标签",
+                    fonts::regular(11.5),
+                    theme.muted_fg(),
+                );
+            }
+            let mut tag_toggled = false;
+            for (tag_id, name, dot, count) in tag_rows {
+                if y + 30.0 > tag_limit_y {
+                    break;
+                }
+                let row = Rect::from_min_size(
+                    egui::pos2(rect.min.x + 10.0, y),
+                    Vec2::new(rect.width() - 20.0, 30.0),
+                );
+                let response =
+                    ui.interact(row, Id::unique(("sidebar-tag", &tag_id)), Sense::click());
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let active = self.active_tag_id == tag_id;
+                if active {
+                    widgets::fill_rounded(&painter, row, 8.0, theme.accent());
+                } else if response.hovered() {
+                    widgets::fill_rounded(&painter, row, 8.0, theme.accent().gamma_multiply(0.55));
+                }
+                painter.circle_filled(egui::pos2(row.left() + 14.0, row.center().y), 4.0, dot);
+                let name_galley = widgets::single_line(
+                    &painter,
+                    &name,
+                    if active {
+                        fonts::bold(12.5)
+                    } else {
+                        fonts::regular(12.5)
+                    },
+                    theme.fg(),
+                    row.width() - 62.0,
+                );
+                painter.galley(
+                    egui::pos2(
+                        row.left() + 26.0,
+                        row.center().y - name_galley.size().y / 2.0,
+                    ),
+                    name_galley,
+                    theme.fg(),
+                );
+                painter.text(
+                    egui::pos2(row.right() - 10.0, row.center().y),
+                    Align2::RIGHT_CENTER,
+                    count.to_string(),
+                    fonts::mono(11.0),
+                    theme.muted_fg(),
+                );
+                if response.clicked() {
+                    self.active_tag_id = if active { String::new() } else { tag_id };
+                    self.page = 1;
+                    self.gallery_scroll = 0.0;
+                    self.gate = GateScreen::Gallery;
+                    tag_toggled = true;
+                }
+                y += 30.0;
+            }
+            if tag_toggled {
+                self.refresh_page(ctx);
+            }
         }
 
         // footer
@@ -533,43 +606,55 @@ impl PrototypeApp {
             theme.tokens.input.to_color32(),
             1.0,
         );
-        self.paint_icon(
-            ctx,
-            &painter,
-            "Settings2",
-            Rect::from_center_size(
-                egui::pos2(utility_rect.left() + 18.0, utility_rect.center().y),
-                Vec2::splat(15.0),
-            ),
-            theme.muted_fg(),
-        );
-        painter.text(
-            egui::pos2(utility_rect.left() + 34.0, utility_rect.center().y),
-            Align2::LEFT_CENTER,
-            "工具菜单",
-            fonts::bold(12.5),
-            theme.fg(),
-        );
-        self.paint_icon(
-            ctx,
-            &painter,
-            "ChevronRight",
-            Rect::from_center_size(
-                egui::pos2(utility_rect.right() - 16.0, utility_rect.center().y),
-                Vec2::splat(14.0),
-            ),
-            theme.muted_fg(),
-        );
+        if collapsed {
+            self.paint_icon(
+                ctx,
+                &painter,
+                "Settings2",
+                Rect::from_center_size(utility_rect.center(), Vec2::splat(16.0)),
+                theme.muted_fg(),
+            );
+        } else {
+            self.paint_icon(
+                ctx,
+                &painter,
+                "Settings2",
+                Rect::from_center_size(
+                    egui::pos2(utility_rect.left() + 18.0, utility_rect.center().y),
+                    Vec2::splat(15.0),
+                ),
+                theme.muted_fg(),
+            );
+            painter.text(
+                egui::pos2(utility_rect.left() + 34.0, utility_rect.center().y),
+                Align2::LEFT_CENTER,
+                "工具菜单",
+                fonts::bold(12.5),
+                theme.fg(),
+            );
+            self.paint_icon(
+                ctx,
+                &painter,
+                "ChevronRight",
+                Rect::from_center_size(
+                    egui::pos2(utility_rect.right() - 16.0, utility_rect.center().y),
+                    Vec2::splat(14.0),
+                ),
+                theme.muted_fg(),
+            );
+        }
         if utility_response.clicked() {
             self.utility_menu_open = !self.utility_menu_open;
         }
-        painter.text(
-            egui::pos2(rect.center().x, rect.bottom() - 14.0),
-            Align2::CENTER_CENTER,
-            "内存目标：空载 ≤ 60 MB",
-            fonts::regular(10.5),
-            theme.muted_fg(),
-        );
+        if !collapsed {
+            painter.text(
+                egui::pos2(rect.center().x, rect.bottom() - 14.0),
+                Align2::CENTER_CENTER,
+                "内存目标：空载 ≤ 60 MB",
+                fonts::regular(10.5),
+                theme.muted_fg(),
+            );
+        }
         if self.utility_menu_open {
             self.draw_utility_menu(ctx, ui, rect, utility_rect);
         }

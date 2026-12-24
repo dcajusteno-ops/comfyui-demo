@@ -198,7 +198,8 @@ impl PrototypeApp {
         let bg_painter = ui.painter().with_clip_rect(area);
         bg_painter.rect_filled(area, 0.0, theme.background());
 
-        let sidebar_rect = Rect::from_min_size(area.min, Vec2::new(240.0, area.height()));
+        let sidebar_rect =
+            Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));
         let main_rect = Rect::from_min_max(egui::pos2(sidebar_rect.right(), area.top()), area.max);
         self.draw_sidebar(ctx, ui, sidebar_rect, "提示词助手");
 

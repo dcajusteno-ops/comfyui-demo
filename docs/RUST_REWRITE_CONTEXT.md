@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第九切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24 凌晨，Phase 1 第九切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单（`comfy-core/src/launcher.rs`：`launcher-tools.json` CRUD、启动、PowerShell 图标提取与 data URL 解码；`proto_launcher.rs`：920×620 启动器弹窗、工具列表/表单/239 内置图标选择/删除确认、13 项工具菜单与置顶/打开 output 等动作）。56 个测试通过（core 47 + media 3 + ui 6）；真实库启动器 PrivateWS 81.2–88.1 MB（稳态 81.5 MB）。下一步是快捷键设置、灵动小窗、托盘/单实例等剩余功能面。
+> **最新状态（2026-12-24 凌晨，Phase 1 第十切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区（`comfy-core/src/shortcuts.rs`、`utility_menu.rs`；`comfy-platform/src/hotkeys.rs` 全局热键注册；`proto_shortcuts.rs` 菜单排序/显隐、快捷键录制/重复校验/保存/恢复默认）与侧边栏折叠（64px 图标栏）。67 个测试通过（core 55 + media 3 + platform 3 + ui 6）；真实库快捷键设置 PrivateWS 74.3–77.6 MB、工具菜单设置 74.0–77.8 MB。下一步是批量模式、灵动小窗、托盘/单实例等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）与第九切片（外部工具启动器、工具菜单）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）与第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,13 +49,13 @@
 
 ## 4. 下一步
 
-Phase 1 第九切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第十切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 设置中心剩余分区：toolmenu、shortcuts（9 个快捷键动作与自定义绑定）
+   - 批量选择与批量操作（`Ctrl+Shift+F7` 动作目前仅状态提示占位）
    - 壁纸与个人资料外观、主题持久化（目前主题仅会话内生效）
    - 灵动小窗（CompactWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为
-   - 拖拽导入、移动到文件夹 / 导出 / 下载、批量选择与批量操作
+   - 拖拽导入、移动到文件夹 / 导出 / 下载
    - 性能设置中 `thumbPreferred` / `backgroundVariantWarmup` / 初始批量大小的实际生效（目前仅落盘）
 2. **真实数据后续**：真实图库验证与后台元数据预热已完成（见 §6 第五、六条）；仍需与 Go 版逐屏对比、验证 JPEG/WebP 元数据与大图峰值。
 3. **IGate 遗留**：中文 IME 人工验证（提示词助手输入框）仍由用户确认。
@@ -373,6 +373,28 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/utility-menu.jpg`、`launcher.jpg`、`launcher-light.jpg`、`launcher-add.jpg`、`launcher-edit.jpg`、`launcher-delete.jpg`、`launcher-flow-add.jpg`、`launcher-flow-edit.jpg`、`launcher-flow-delete.jpg`、`launcher-flow-error.jpg`。
 - 测试 56 个（core 47 / media 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第十切片：工具菜单设置 + 快捷键设置 + 全局热键 + 侧边栏折叠）
+
+**核心（comfy-core/src/shortcuts.rs、utility_menu.rs）**
+- `shortcuts.rs`：9 个快捷键动作目录（前端 `shortcuts.js` 文案与默认 `Ctrl+Shift+F1..F9`）、`ShortcutBinding` / `ShortcutSettings`（读写 `settings.json` 的 `shortcutSettings`，保留未知字段）、`normalize_accelerator`（Ctrl/Alt/Shift/Win 顺序 + 大写主键）、旧版默认键迁移（Ctrl+Alt+1..4/R/F5/B/M → 新默认）、`normalize_shortcut_settings`（缺失补齐/未知忽略/空 bindings 回默认）、`validate_shortcut_bindings`（重复/未知/缺失/空动作校验）、`duplicate_accelerators`、`format_shortcut_label`；5 个单测。
+- `utility_menu.rs`：13 项工具菜单目录（顺序与 Go 后端 `utilityMenuCatalog` 一致：settings/trash/documentation/statistics/launcher/prompt-assistant/prompt-templates/auto-rules/compact-window/always-on-top/open-output/switch-output/custom-roots）、`UtilityMenuItem` / `UtilityMenuState`（读写 `settings.json` 的 `utilityMenu`）、默认状态、缺失补齐/未知忽略/排序重编号；3 个单测。
+- `comfy-platform/src/hotkeys.rs`：Windows `RegisterHotKey` 专用消息循环线程（`PeekMessageW` 捕获 `WM_HOTKEY`，channel 通知 UI）；`HotkeyManager::apply` 支持注册失败回滚旧绑定；`parse_windows_accelerator` 支持 Ctrl/Alt/Shift/Win + A-Z/0-9/F1-F12/Space/Enter/Escape/Tab/Delete/Backspace/Insert/Home/End/PageUp/PageDown/方向键；3 个单测；非 Windows 提供空实现。`windows-sys` 新增 `Win32_UI_Input_KeyboardAndMouse` / `Win32_UI_WindowsAndMessaging` 特性。
+
+**界面（comfy-app/src/proto_shortcuts.rs + proto_settings.rs + proto_common.rs + proto_launcher.rs + main.rs）**
+- 设置中心扩展为 8 个分区：工具菜单、外观、性能、回收站、收藏夹、快捷键、文件夹、缓存与健康。
+- 工具菜单设置：顶部说明卡 + 「保存工具菜单设置」；列表显示 13 项（固定/显示中/已隐藏徽标、说明、上移/下移、隐藏/显示），设置项锁定；保存写回 `utilityMenu` 并立即更新侧栏工具菜单；`--shots-toolmenu-flow` 验证隐藏「数据视界」+ 上移「外部工具」+ 保存 + 菜单截图。
+- 快捷键设置：启用开关、9 行动作（名称/说明/默认键位/当前键位/录制/恢复默认/清空）、录制态「请按下组合键...」+「取消录制」、重复键位红色提示与禁用保存、错误横幅、恢复全部默认、保存；保存前先调用 `HotkeyManager::apply`（失败回滚且不落盘），再写 `shortcutSettings`；启动时自动注册已启用快捷键；`poll_hotkeys` 每帧消费动作并执行（切换总览/图库/收藏/文档/自动规则/日期产出、刷新图库、切换侧边栏；批量模式动作暂以状态提示占位）。
+- 侧边栏折叠：品牌行右侧 PanelLeftClose 按钮，折叠后 64px 仅图标（顶部 PanelLeftOpen 展开、导航图标、底部工具菜单图标），8 个页面侧栏宽度改为 `self.sidebar_width()` 自适应；`Ctrl+Shift+F6` 可切换；`--shots-sidebar` 截明暗折叠态。
+- 工具菜单改为读取 `utility_menu` 状态（顺序/可见性），设置固定显示；`COMFY_START_SCREEN` 新增 `toolmenu` / `shortcuts`。
+- 截图模式：`--shots-settings` 新增 `settings-toolmenu.png` / `settings-shortcuts.png`；新增 `--shots-toolmenu-flow`、`--shots-shortcuts-flow`、`--shots-sidebar`。
+
+**验证**
+- 合成夹具：`--shots-settings` 8 分区截图目视检查通过；`--shots-toolmenu-flow`（`target/toolmenu-flow-data` 副本）保存后 `settings.json` 写入 `utilityMenu`（statistics visible=false/order 5，launcher order 4），菜单截图 12 项且顺序生效，`customFieldFromGo` 保留；`--shots-shortcuts-flow`（`target/shortcuts-flow-data` 副本）录制态、重复键位、清空全部保存（`shortcutSettings` 写入）、恢复全部默认 4 步截图通过；`--shots-sidebar` 明暗折叠态截图通过（侧栏 64px、图库 4 列）。
+- 默认 `Ctrl+Shift+F1..F9` 启动注册成功（`COMFY_DIAG` 无 hotkey 报错）；`HotkeyManager::apply(&[])` 单测通过。
+- 真实库副本（`target/real-user-data`，14,020 张）：`probe-screen-mem.ps1 -Screen shortcuts` 实测 WS 146.4–153.5 MB / PrivateWS 74.3–77.6 MB / Commit 106.1–109.4 MB；`-Screen toolmenu` 实测 WS 149.9–153.9 MB / PrivateWS 74.0–77.8 MB / Commit 106.6–110.8 MB。
+- 截图：`screenshots/settings-toolmenu.jpg`、`settings-shortcuts.jpg`、`toolmenu-flow-saved.jpg`、`toolmenu-flow-menu.jpg`、`shortcuts-flow-capture.jpg`、`shortcuts-flow-duplicate.jpg`、`shortcuts-flow-saved.jpg`、`shortcuts-flow-reset.jpg`、`sidebar-collapsed.jpg`、`sidebar-collapsed-light.jpg`。
+- 测试 67 个（core 55 / media 3 / platform 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -396,13 +418,16 @@ cargo run --release -p comfy-app -- --shots-tags-flow shots-tags-flow
 cargo run --release -p comfy-app -- --shots-utility shots-utility
 cargo run --release -p comfy-app -- --shots-launcher shots-launcher
 cargo run --release -p comfy-app -- --shots-launcher-flow shots-launcher-flow
+cargo run --release -p comfy-app -- --shots-toolmenu-flow shots-toolmenu-flow
+cargo run --release -p comfy-app -- --shots-shortcuts-flow shots-shortcuts-flow
+cargo run --release -p comfy-app -- --shots-sidebar shots-sidebar
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 56 个测试
+cargo test --workspace                                 # 67 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

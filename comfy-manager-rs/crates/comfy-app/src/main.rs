@@ -10,6 +10,7 @@ mod proto_modal;
 mod proto_prompt;
 mod proto_rules;
 mod proto_settings;
+mod proto_shortcuts;
 mod proto_stats;
 mod proto_tags;
 mod samples;
@@ -37,13 +38,16 @@ use comfy_core::library::{
 };
 use comfy_core::prompt_extra::{load_prompt_templates, PromptTemplate};
 use comfy_core::settings::{load_settings, GalleryPerformanceSettings};
+use comfy_core::shortcuts::{load_shortcut_settings, ShortcutBinding, ShortcutSettings};
 use comfy_core::statistics::StatisticsSummary;
 use comfy_core::trash::{clean_expired_trash, TrashItem};
 use comfy_core::types::{
     CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetaCacheEntry, ImageMetadata, ImageNotesMap,
     ImageTagsMap, Tag,
 };
+use comfy_core::utility_menu::{load_utility_menu_settings, UtilityMenuState};
 use comfy_platform::current_rss_bytes;
+use comfy_platform::hotkeys::HotkeyManager;
 use comfy_ui::fonts;
 use comfy_ui::icons::IconCache;
 use comfy_ui::theme::Theme;
@@ -195,6 +199,13 @@ pub enum CaptureAction {
     LauncherFlowEdit,
     LauncherFlowDelete,
     LauncherRunError,
+    ToolMenuFlow,
+    ToolMenuMenuOpen,
+    ShortcutCaptureFlow,
+    ShortcutDuplicateFlow,
+    ShortcutSaveFlow,
+    ShortcutResetFlow,
+    SidebarCollapsed,
 }
 
 pub struct CaptureStep {
@@ -241,6 +252,12 @@ impl CaptureConfig {
                     CaptureStep {
                         screen: GateScreen::Settings,
                         theme: CaptureTheme::Dark,
+                        file: "settings-toolmenu.png",
+                        action: CaptureAction::Settings(SettingsSection::ToolMenu),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
                         file: "settings-appearance.png",
                         action: CaptureAction::Settings(SettingsSection::Appearance),
                     },
@@ -261,6 +278,12 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "settings-favorites.png",
                         action: CaptureAction::Settings(SettingsSection::Favorites),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "settings-shortcuts.png",
+                        action: CaptureAction::Settings(SettingsSection::Shortcuts),
                     },
                     CaptureStep {
                         screen: GateScreen::Settings,
@@ -731,6 +754,72 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-toolmenu-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "toolmenu-flow-saved.png",
+                        action: CaptureAction::ToolMenuFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "toolmenu-flow-menu.png",
+                        action: CaptureAction::ToolMenuMenuOpen,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-shortcuts-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "shortcuts-flow-capture.png",
+                        action: CaptureAction::ShortcutCaptureFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "shortcuts-flow-duplicate.png",
+                        action: CaptureAction::ShortcutDuplicateFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "shortcuts-flow-saved.png",
+                        action: CaptureAction::ShortcutSaveFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "shortcuts-flow-reset.png",
+                        action: CaptureAction::ShortcutResetFlow,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-sidebar" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "sidebar-collapsed-dark.png",
+                        action: CaptureAction::SidebarCollapsed,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "sidebar-collapsed-light.png",
+                        action: CaptureAction::SidebarCollapsed,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -859,6 +948,17 @@ pub struct PrototypeApp {
     pub perf: GalleryPerformanceSettings,
     pub always_on_top: bool,
     pub utility_menu_open: bool,
+    pub utility_menu: UtilityMenuState,
+    pub toolmenu_draft: UtilityMenuState,
+    pub toolmenu_scroll: f32,
+    pub shortcut_settings: ShortcutSettings,
+    pub shortcut_draft_enabled: bool,
+    pub shortcut_draft_bindings: Vec<ShortcutBinding>,
+    pub shortcut_capturing: Option<String>,
+    pub shortcut_scroll: f32,
+    pub shortcut_error: Option<String>,
+    pub hotkey_manager: Option<HotkeyManager>,
+    pub sidebar_collapsed: bool,
     pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
     pub settings_section: SettingsSection,
@@ -943,6 +1043,10 @@ impl PrototypeApp {
         let trash_retention_days = settings.trash_retention_days;
         let prompt_templates = load_prompt_templates(&data_dir);
         let auto_rules = load_auto_rules_store(&data_dir);
+        let utility_menu = load_utility_menu_settings(&data_dir);
+        let shortcut_settings = load_shortcut_settings(&data_dir);
+        let shortcut_draft_enabled = shortcut_settings.enabled;
+        let shortcut_draft_bindings = shortcut_settings.bindings.clone();
         let mut binding = binding_from_settings(&settings);
         if binding.configured
             && (!PathBuf::from(&binding.root_dir).is_dir()
@@ -1071,6 +1175,17 @@ impl PrototypeApp {
             perf,
             always_on_top,
             utility_menu_open: false,
+            utility_menu: utility_menu.clone(),
+            toolmenu_draft: utility_menu,
+            toolmenu_scroll: 0.0,
+            shortcut_settings,
+            shortcut_draft_enabled,
+            shortcut_draft_bindings,
+            shortcut_capturing: None,
+            shortcut_scroll: 0.0,
+            shortcut_error: None,
+            hotkey_manager: None,
+            sidebar_collapsed: false,
             launcher_icon_textures: HashMap::new(),
             trash_retention_days,
             settings_section: SettingsSection::Appearance,
@@ -1121,7 +1236,18 @@ impl PrototypeApp {
             if key == "launcher" {
                 app.open_launcher_modal();
             }
+            if key == "toolmenu" {
+                app.gate = GateScreen::Settings;
+                app.settings_section = SettingsSection::ToolMenu;
+                app.reset_toolmenu_draft();
+            }
+            if key == "shortcuts" {
+                app.gate = GateScreen::Settings;
+                app.settings_section = SettingsSection::Shortcuts;
+                app.reset_shortcut_draft();
+            }
         }
+        app.apply_shortcuts_on_startup();
         if app.always_on_top {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
                 egui::WindowLevel::AlwaysOnTop,
@@ -1739,6 +1865,8 @@ impl PrototypeApp {
         config.started = true;
         self.modal = None;
         self.utility_menu_open = false;
+        self.shortcut_capturing = None;
+        self.sidebar_collapsed = false;
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -1747,6 +1875,13 @@ impl PrototypeApp {
             CaptureAction::None => {}
             CaptureAction::Settings(section) => {
                 self.settings_section = section;
+                if section == SettingsSection::ToolMenu {
+                    self.reset_toolmenu_draft();
+                }
+                if section == SettingsSection::Shortcuts {
+                    self.reset_shortcut_draft();
+                    self.shortcut_scroll = 0.0;
+                }
                 if section == SettingsSection::Trash {
                     self.reload_trash();
                 }
@@ -2145,6 +2280,95 @@ impl PrototypeApp {
                     *error = message;
                 }
             }
+            CaptureAction::ToolMenuFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::ToolMenu;
+                self.reset_toolmenu_draft();
+                if let Some(item) = self
+                    .toolmenu_draft
+                    .items
+                    .iter_mut()
+                    .find(|item| item.id == "statistics")
+                {
+                    item.visible = false;
+                }
+                self.move_toolmenu_item("launcher", -1);
+                match comfy_core::utility_menu::save_utility_menu_settings(
+                    &self.data_dir,
+                    &self.toolmenu_draft,
+                ) {
+                    Ok(saved) => {
+                        self.utility_menu = saved.clone();
+                        self.toolmenu_draft = saved;
+                        self.set_status("工具菜单设置已保存");
+                    }
+                    Err(error) => {
+                        self.set_status(format!("保存工具菜单设置失败：{error}"));
+                    }
+                }
+            }
+            CaptureAction::ToolMenuMenuOpen => {
+                self.gate = GateScreen::Gallery;
+                self.utility_menu_open = true;
+            }
+            CaptureAction::ShortcutCaptureFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Shortcuts;
+                self.reset_shortcut_draft();
+                self.shortcut_scroll = 0.0;
+                self.shortcut_capturing = Some("switch_dashboard".to_owned());
+            }
+            CaptureAction::ShortcutDuplicateFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Shortcuts;
+                self.reset_shortcut_draft();
+                self.shortcut_scroll = 0.0;
+                let dashboard = self
+                    .shortcut_draft_bindings
+                    .iter()
+                    .find(|binding| binding.action == "switch_dashboard")
+                    .map(|binding| binding.accelerator.clone())
+                    .unwrap_or_else(|| "Ctrl+Shift+F1".to_owned());
+                if let Some(binding) = self
+                    .shortcut_draft_bindings
+                    .iter_mut()
+                    .find(|binding| binding.action == "switch_gallery")
+                {
+                    binding.accelerator = dashboard;
+                }
+                self.shortcut_capturing = None;
+                self.shortcut_error = None;
+            }
+            CaptureAction::ShortcutSaveFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Shortcuts;
+                self.reset_shortcut_draft();
+                self.shortcut_scroll = 0.0;
+                self.shortcut_draft_enabled = true;
+                for binding in &mut self.shortcut_draft_bindings {
+                    binding.accelerator.clear();
+                }
+                if let Err(error) = self.save_shortcut_settings_now(ctx) {
+                    self.shortcut_error = Some(error.clone());
+                    self.set_status(format!("保存快捷键设置失败：{error}"));
+                }
+            }
+            CaptureAction::ShortcutResetFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Shortcuts;
+                self.reset_shortcut_draft();
+                self.shortcut_scroll = 0.0;
+                let defaults = comfy_core::shortcuts::default_shortcut_settings();
+                self.shortcut_draft_enabled = defaults.enabled;
+                self.shortcut_draft_bindings = defaults.bindings;
+                self.shortcut_capturing = None;
+                self.shortcut_error = None;
+                self.set_status("已恢复默认快捷键");
+            }
+            CaptureAction::SidebarCollapsed => {
+                self.gate = GateScreen::Gallery;
+                self.sidebar_collapsed = true;
+            }
             CaptureAction::DocsScroll(value) => {
                 self.gate = GateScreen::Documentation;
                 self.doc_scroll = value;
@@ -2539,6 +2763,7 @@ impl eframe::App for PrototypeApp {
         let ctx = ui.ctx().clone();
         self.poll_memory(&ctx);
         self.poll_worker(&ctx);
+        self.poll_hotkeys(&ctx);
         if self.warmup_dirty && self.last_warmup_refresh.elapsed() >= Duration::from_millis(400) {
             self.warmup_dirty = false;
             self.last_warmup_refresh = Instant::now();

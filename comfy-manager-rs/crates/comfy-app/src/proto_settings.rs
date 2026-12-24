@@ -20,30 +20,36 @@ use crate::{format_size, Modal, PrototypeApp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
+    ToolMenu,
     Appearance,
     Performance,
     Trash,
     Favorites,
+    Shortcuts,
     Folders,
     CacheHealth,
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 6] = [
+    const ALL: [SettingsSection; 8] = [
+        SettingsSection::ToolMenu,
         SettingsSection::Appearance,
         SettingsSection::Performance,
         SettingsSection::Trash,
         SettingsSection::Favorites,
+        SettingsSection::Shortcuts,
         SettingsSection::Folders,
         SettingsSection::CacheHealth,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
+            SettingsSection::ToolMenu => "工具菜单",
             SettingsSection::Appearance => "外观",
             SettingsSection::Performance => "性能",
             SettingsSection::Trash => "回收站",
             SettingsSection::Favorites => "收藏夹",
+            SettingsSection::Shortcuts => "快捷键",
             SettingsSection::Folders => "文件夹",
             SettingsSection::CacheHealth => "缓存与健康",
         }
@@ -113,7 +119,7 @@ impl PrototypeApp {
         }
     }
 
-    fn settings_button(
+    pub(crate) fn settings_button(
         &mut self,
         ctx: &Context,
         ui: &mut Ui,
@@ -163,7 +169,13 @@ impl PrototypeApp {
         response.clicked()
     }
 
-    fn settings_toggle(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect, on: bool) -> bool {
+    pub(crate) fn settings_toggle(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        on: bool,
+    ) -> bool {
         let theme = self.theme.clone();
         let response = ui.interact(
             rect,
@@ -227,7 +239,8 @@ impl PrototypeApp {
         let bg_painter = ui.painter().with_clip_rect(area);
         bg_painter.rect_filled(area, 0.0, theme.background());
 
-        let sidebar_rect = Rect::from_min_size(area.min, Vec2::new(240.0, area.height()));
+        let sidebar_rect =
+            Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));
         let main_rect = Rect::from_min_max(egui::pos2(sidebar_rect.right(), area.top()), area.max);
         self.draw_sidebar(ctx, ui, sidebar_rect, "个人中心");
 
@@ -291,6 +304,13 @@ impl PrototypeApp {
             );
             if response.clicked() {
                 self.settings_section = section;
+                if section == SettingsSection::ToolMenu {
+                    self.reset_toolmenu_draft();
+                }
+                if section == SettingsSection::Shortcuts {
+                    self.reset_shortcut_draft();
+                    self.shortcut_scroll = 0.0;
+                }
                 if section == SettingsSection::Trash {
                     self.reload_trash();
                 }
@@ -309,10 +329,12 @@ impl PrototypeApp {
         widgets::stroke_rounded(&painter, card, tokens::RADIUS_XL, theme.border(), 1.0);
 
         match self.settings_section {
+            SettingsSection::ToolMenu => self.draw_settings_toolmenu(ctx, ui, card, &theme),
             SettingsSection::Appearance => self.draw_settings_appearance(ctx, ui, card, &theme),
             SettingsSection::Performance => self.draw_settings_performance(ctx, ui, card, &theme),
             SettingsSection::Trash => self.draw_settings_trash(ctx, ui, card, &theme),
             SettingsSection::Favorites => self.draw_settings_favorites(ctx, ui, card, &theme),
+            SettingsSection::Shortcuts => self.draw_settings_shortcuts(ctx, ui, card, &theme),
             SettingsSection::Folders => self.draw_settings_folders(ctx, ui, card, &theme),
             SettingsSection::CacheHealth => self.draw_settings_cache(ctx, ui, card, &theme),
         }

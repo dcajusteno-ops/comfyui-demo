@@ -8,6 +8,7 @@ use comfy_core::launcher::{
     load_launcher_tools, run_launcher_tool, update_launcher_tool, LauncherTool,
 };
 use comfy_core::settings::update_settings;
+use comfy_core::utility_menu::UtilityMenuState;
 use comfy_ui::fonts;
 use comfy_ui::icons_data::{lookup as lookup_icon, ICONS};
 use comfy_ui::theme::Theme;
@@ -24,79 +25,133 @@ enum LauncherButtonKind {
     Danger,
 }
 
-struct UtilityEntry {
-    id: &'static str,
-    label: &'static str,
-    icon: &'static str,
+pub(crate) struct UtilityEntry {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub icon: &'static str,
 }
 
-const UTILITY_ENTRIES: &[UtilityEntry] = &[
+pub(crate) const UTILITY_ENTRIES: &[UtilityEntry] = &[
     UtilityEntry {
         id: "settings",
         label: "设置",
+        description: "打开设置中心",
         icon: "Settings2",
     },
     UtilityEntry {
         id: "trash",
         label: "回收站管理",
+        description: "查看已删除图片",
         icon: "Trash2",
     },
     UtilityEntry {
         id: "documentation",
         label: "使用文档",
+        description: "查看内置说明文档",
         icon: "BookOpen",
     },
     UtilityEntry {
         id: "statistics",
         label: "数据视界",
+        description: "查看图像统计面板",
         icon: "BarChart3",
     },
     UtilityEntry {
         id: "launcher",
         label: "外部工具",
+        description: "打开外部工具入口",
         icon: "TerminalSquare",
-    },
-    UtilityEntry {
-        id: "prompt-templates",
-        label: "提示词模板",
-        icon: "Bookmark",
     },
     UtilityEntry {
         id: "prompt-assistant",
         label: "提示词提示器",
+        description: "搜索词库并拼装 Prompt",
         icon: "Search",
+    },
+    UtilityEntry {
+        id: "prompt-templates",
+        label: "提示词模板",
+        description: "管理常用提示词模板",
+        icon: "Bookmark",
     },
     UtilityEntry {
         id: "auto-rules",
         label: "自动规则引擎",
+        description: "执行自动规则处理",
         icon: "Workflow",
     },
     UtilityEntry {
         id: "compact-window",
         label: "右下角小窗",
+        description: "将主界面切换为桌面角落小窗",
         icon: "Minimize2",
     },
     UtilityEntry {
         id: "always-on-top",
         label: "置顶窗口",
+        description: "切换窗口置顶状态",
         icon: "PinOff",
     },
     UtilityEntry {
         id: "open-output",
         label: "打开当前 output",
+        description: "打开当前绑定的输出目录",
         icon: "FolderOpen",
     },
     UtilityEntry {
         id: "switch-output",
         label: "切换 output 位置",
+        description: "重新绑定 ComfyUI output",
         icon: "Link",
     },
     UtilityEntry {
         id: "custom-roots",
         label: "管理自定义目录",
+        description: "维护自定义目录与显示顺序",
         icon: "FolderSymlink",
     },
 ];
+
+pub(crate) struct UtilityMenuRow {
+    pub id: String,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub icon: &'static str,
+    pub locked: bool,
+    pub visible: bool,
+}
+
+pub(crate) fn utility_menu_rows(state: &UtilityMenuState) -> Vec<UtilityMenuRow> {
+    let normalized = comfy_core::utility_menu::normalize_utility_menu_state(state);
+    let mut rows: Vec<(i32, UtilityMenuRow)> = Vec::new();
+    for item in normalized.items {
+        let Some(entry) = UTILITY_ENTRIES.iter().find(|entry| entry.id == item.id) else {
+            continue;
+        };
+        let locked = entry.id == "settings";
+        rows.push((
+            item.order,
+            UtilityMenuRow {
+                id: entry.id.to_owned(),
+                label: entry.label,
+                description: entry.description,
+                icon: entry.icon,
+                locked,
+                visible: if locked { true } else { item.visible },
+            },
+        ));
+    }
+    rows.sort_by(|left, right| {
+        let left_locked = left.1.locked;
+        let right_locked = right.1.locked;
+        right_locked
+            .cmp(&left_locked)
+            .then_with(|| left.0.cmp(&right.0))
+            .then_with(|| left.1.id.cmp(&right.1.id))
+    });
+    rows.into_iter().map(|(_, row)| row).collect()
+}
 
 pub(crate) fn default_launcher_modal(tools: Vec<LauncherTool>) -> Modal {
     Modal::Launcher {
@@ -1320,19 +1375,22 @@ impl PrototypeApp {
         button_rect: Rect,
     ) {
         let theme = self.theme.clone();
+        let rows: Vec<UtilityMenuRow> = utility_menu_rows(&self.utility_menu)
+            .into_iter()
+            .filter(|row| row.visible)
+            .collect();
         let item_h = 34.0;
         let item_gap = 4.0;
         let pad = 8.0;
         let width = 224.0;
-        let height = pad * 2.0
-            + UTILITY_ENTRIES.len() as f32 * item_h
-            + (UTILITY_ENTRIES.len() as f32 - 1.0) * item_gap;
+        let height =
+            pad * 2.0 + rows.len() as f32 * item_h + (rows.len() as f32 - 1.0).max(0.0) * item_gap;
         let screen = ctx.content_rect();
         let left = sidebar_rect.right() + 12.0;
         let bottom = (button_rect.bottom() - 8.0).min(screen.bottom() - 8.0);
         let top = (bottom - height).max(screen.top() + 52.0);
         let popup_rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(width, height));
-        let mut action: Option<&'static str> = None;
+        let mut action: Option<String> = None;
         egui::Area::new(Id::unique("utility-menu-popup"))
             .order(egui::Order::Foreground)
             .fade_in(false)
@@ -1343,7 +1401,7 @@ impl PrototypeApp {
                 widgets::soft_shadow(&painter, rect, 16.0, 0.45);
                 widgets::fill_rounded(&painter, rect, 12.0, theme.popover());
                 widgets::stroke_rounded(&painter, rect, 12.0, theme.border(), 1.0);
-                for (index, entry) in UTILITY_ENTRIES.iter().enumerate() {
+                for (index, entry) in rows.iter().enumerate() {
                     let row = Rect::from_min_size(
                         egui::pos2(
                             rect.left() + pad,
@@ -1351,8 +1409,11 @@ impl PrototypeApp {
                         ),
                         Vec2::new(rect.width() - pad * 2.0, item_h),
                     );
-                    let response =
-                        ui.interact(row, Id::unique(("utility-item", entry.id)), Sense::click());
+                    let response = ui.interact(
+                        row,
+                        Id::unique(("utility-item", entry.id.as_str())),
+                        Sense::click(),
+                    );
                     if response.hovered() {
                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                         widgets::fill_rounded(&painter, row, 8.0, theme.accent());
@@ -1386,7 +1447,7 @@ impl PrototypeApp {
                         theme.fg(),
                     );
                     if response.clicked() {
-                        action = Some(entry.id);
+                        action = Some(entry.id.clone());
                     }
                 }
             });
@@ -1394,7 +1455,7 @@ impl PrototypeApp {
         let pointer_pos = ctx.input(|input| input.pointer.interact_pos());
         if let Some(id) = action {
             self.utility_menu_open = false;
-            self.run_utility_action(ctx, id);
+            self.run_utility_action(ctx, &id);
             return;
         }
         if pointer_clicked {
