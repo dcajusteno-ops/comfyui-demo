@@ -60,6 +60,12 @@ impl PrototypeApp {
         self.preview_request = Some(rel_path.to_owned());
     }
 
+    fn reset_lightbox_zoom(&mut self) {
+        self.lightbox_zoom = 1.0;
+        self.lightbox_zoom_offset = Vec2::ZERO;
+        self.lightbox_zoom_dragging = false;
+    }
+
     fn lightbox_step(&mut self, delta: isize) {
         let len = self.lightbox_items.len();
         if len == 0 {
@@ -68,6 +74,7 @@ impl PrototypeApp {
         let current = self.lightbox_index as isize;
         self.lightbox_index = (current + delta).rem_euclid(len as isize) as usize;
         self.lightbox_stack_index = 0;
+        self.reset_lightbox_zoom();
         self.preview = None;
         self.preview_request = None;
     }
@@ -82,6 +89,7 @@ impl PrototypeApp {
         }
         let current = self.lightbox_stack_index.min(total - 1) as isize;
         self.lightbox_stack_index = (current + delta).rem_euclid(total as isize) as usize;
+        self.reset_lightbox_zoom();
         self.preview = None;
         self.preview_request = None;
     }
@@ -116,6 +124,9 @@ impl PrototypeApp {
         }
         if ctx.input(|input| input.key_pressed(egui::Key::ArrowDown)) {
             self.lightbox_stack_step(1);
+        }
+        if ctx.input(|input| input.key_pressed(egui::Key::Num0) && input.modifiers.ctrl) {
+            self.reset_lightbox_zoom();
         }
         self.lightbox_index %= self.lightbox_items.len();
         self.ensure_preview(ctx);
@@ -213,13 +224,24 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(close_rect.right() + 12.0, close_rect.center().y + 9.0),
             Align2::LEFT_CENTER,
-            format!(
-                "{} / {} · {} · {}",
-                self.lightbox_index + 1,
-                self.lightbox_items.len(),
-                resolution_text,
-                format_size(item.size)
-            ),
+            if (self.lightbox_zoom - 1.0).abs() > 0.001 {
+                format!(
+                    "{} / {} · {} · {} · {:.0}%",
+                    self.lightbox_index + 1,
+                    self.lightbox_items.len(),
+                    resolution_text,
+                    format_size(item.size),
+                    self.lightbox_zoom * 100.0
+                )
+            } else {
+                format!(
+                    "{} / {} · {} · {}",
+                    self.lightbox_index + 1,
+                    self.lightbox_items.len(),
+                    resolution_text,
+                    format_size(item.size)
+                )
+            },
             fonts::regular(11.0),
             Color32::from_gray(150),
         );
@@ -344,6 +366,106 @@ impl PrototypeApp {
         }
         let image_center = egui::pos2(area.center().x - 40.0, usable_top + image_h / 2.0);
         let image_rect = Rect::from_center_size(image_center, Vec2::new(image_w, image_h));
+        let hud_left = image_rect.right() + 44.0;
+        let viewer_rect = Rect::from_min_max(
+            egui::pos2(area.left(), area.top() + 60.0),
+            egui::pos2(area.right(), area.bottom() - filmstrip_h),
+        );
+        let image_clip_rect = Rect::from_min_max(
+            viewer_rect.min,
+            egui::pos2(
+                (hud_left - 12.0).max(image_rect.right() + 24.0),
+                viewer_rect.bottom(),
+            ),
+        );
+        if !self.lightbox_overview_open {
+            if let Some(pointer) = ctx.pointer_hover_pos() {
+                if viewer_rect.contains(pointer) {
+                    let wheel = ctx.input(|input| input.smooth_scroll_delta.y);
+                    if wheel.abs() > 0.0 {
+                        let factor = if wheel > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                        self.lightbox_zoom = (self.lightbox_zoom * factor).clamp(0.5, 10.0);
+                        if self.lightbox_zoom <= 1.0 {
+                            self.lightbox_zoom_offset = Vec2::ZERO;
+                        }
+                    }
+                }
+            }
+            let primary_down = ctx.input(|input| input.pointer.primary_down());
+            let pointer_in_viewer = ctx
+                .pointer_hover_pos()
+                .map(|pointer| viewer_rect.contains(pointer))
+                .unwrap_or(false);
+            if self.lightbox_zoom > 1.0 && primary_down && pointer_in_viewer {
+                let delta = ctx.input(|input| input.pointer.delta());
+                if delta != Vec2::ZERO {
+                    self.lightbox_zoom_offset += delta;
+                }
+                self.lightbox_zoom_dragging = true;
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else {
+                self.lightbox_zoom_dragging = false;
+                if self.lightbox_zoom > 1.0 && pointer_in_viewer {
+                    ctx.set_cursor_icon(egui::CursorIcon::Grab);
+                }
+            }
+        }
+        let draw_rect = Rect::from_center_size(
+            image_center + self.lightbox_zoom_offset,
+            Vec2::new(image_w, image_h) * self.lightbox_zoom,
+        );
+
+        if !self.lightbox_overview_open {
+            let arrow_y = viewer_rect.center().y;
+            for (arrow_rect, icon, id, delta) in [
+                (
+                    Rect::from_center_size(
+                        egui::pos2(area.left() + 32.0, arrow_y),
+                        Vec2::splat(44.0),
+                    ),
+                    "ChevronLeft",
+                    "lightbox-prev",
+                    -1isize,
+                ),
+                (
+                    Rect::from_center_size(
+                        egui::pos2(area.right() - 32.0, arrow_y),
+                        Vec2::splat(44.0),
+                    ),
+                    "ChevronRight",
+                    "lightbox-next",
+                    1isize,
+                ),
+            ] {
+                let response = ui.interact(arrow_rect, Id::unique(id), Sense::click());
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    widgets::fill_rounded(
+                        &painter,
+                        arrow_rect,
+                        22.0,
+                        Color32::from_white_alpha(28),
+                    );
+                } else {
+                    widgets::fill_rounded(
+                        &painter,
+                        arrow_rect,
+                        22.0,
+                        Color32::from_white_alpha(14),
+                    );
+                }
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    icon,
+                    Rect::from_center_size(arrow_rect.center(), Vec2::splat(22.0)),
+                    Color32::from_gray(230),
+                );
+                if response.clicked() {
+                    self.lightbox_step(delta);
+                }
+            }
+        }
 
         let preview_texture = self
             .preview
@@ -356,15 +478,20 @@ impl PrototypeApp {
             .map(|handle| (handle.id(), handle.resolution_vec2()));
 
         if let Some((texture_id, texture_size)) = preview_texture {
-            widgets::soft_shadow(&painter, image_rect, tokens::RADIUS_XL + 2.0, 0.9);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(image_rect), |image_ui| {
-                image_ui.set_clip_rect(image_rect);
+            if (self.lightbox_zoom - 1.0).abs() < 0.001 && self.lightbox_zoom_offset == Vec2::ZERO {
+                widgets::soft_shadow(&painter, draw_rect, tokens::RADIUS_XL + 2.0, 0.9);
+            }
+            let clip_rect = draw_rect.intersect(image_clip_rect);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(clip_rect), |image_ui| {
+                image_ui.set_clip_rect(clip_rect);
                 egui::Image::new((texture_id, texture_size))
                     .corner_radius(CornerRadius::same(tokens::RADIUS_XL as u8 + 2))
-                    .fit_to_exact_size(image_rect.size())
-                    .paint_at(image_ui, image_rect);
+                    .fit_to_exact_size(draw_rect.size())
+                    .paint_at(image_ui, draw_rect);
             });
-            widgets::reflection_quad(&painter, texture_id, image_rect, 88.0, 0.30);
+            if (self.lightbox_zoom - 1.0).abs() < 0.001 && self.lightbox_zoom_offset == Vec2::ZERO {
+                widgets::reflection_quad(&painter, texture_id, draw_rect, 88.0, 0.30);
+            }
         } else {
             widgets::soft_shadow(&painter, image_rect, tokens::RADIUS_XL + 2.0, 0.9);
             widgets::fill_rounded(
@@ -374,12 +501,13 @@ impl PrototypeApp {
                 Color32::from_rgb(22, 22, 26),
             );
             if let Some((texture_id, texture_size)) = thumb_texture {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(image_rect), |image_ui| {
-                    image_ui.set_clip_rect(image_rect);
+                let clip_rect = draw_rect.intersect(image_clip_rect);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(clip_rect), |image_ui| {
+                    image_ui.set_clip_rect(clip_rect);
                     egui::Image::new((texture_id, texture_size))
                         .corner_radius(CornerRadius::same(tokens::RADIUS_XL as u8 + 2))
-                        .fit_to_exact_size(image_rect.size())
-                        .paint_at(image_ui, image_rect);
+                        .fit_to_exact_size(draw_rect.size())
+                        .paint_at(image_ui, draw_rect);
                 });
             } else {
                 self.paint_icon(
@@ -409,9 +537,51 @@ impl PrototypeApp {
             );
         }
 
+        if (self.lightbox_zoom - 1.0).abs() > 0.001 || self.lightbox_zoom_offset != Vec2::ZERO {
+            let reset_rect = Rect::from_min_size(
+                egui::pos2(area.left() + 24.0, area.bottom() - filmstrip_h - 42.0),
+                Vec2::new(96.0, 30.0),
+            );
+            let reset_response = ui.interact(
+                reset_rect,
+                Id::unique("lightbox-reset-zoom"),
+                Sense::click(),
+            );
+            if reset_response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            widgets::fill_rounded(
+                &painter,
+                reset_rect,
+                15.0,
+                if reset_response.hovered() {
+                    Color32::from_white_alpha(34)
+                } else {
+                    Color32::from_black_alpha(170)
+                },
+            );
+            widgets::stroke_rounded(
+                &painter,
+                reset_rect,
+                15.0,
+                Color32::from_white_alpha(40),
+                1.0,
+            );
+            painter.text(
+                reset_rect.center(),
+                Align2::CENTER_CENTER,
+                "重置视图",
+                fonts::regular(11.5),
+                Color32::from_gray(230),
+            );
+            if reset_response.clicked() {
+                self.reset_lightbox_zoom();
+            }
+        }
+
         // right HUD panel
         let hud_rect = Rect::from_min_size(
-            egui::pos2(image_rect.right() + 44.0, image_rect.top() + 4.0),
+            egui::pos2(hud_left, image_rect.top() + 4.0),
             Vec2::new(248.0, 0.0),
         );
         let model_text = if !item.model.trim().is_empty() {
@@ -910,6 +1080,7 @@ impl PrototypeApp {
             if response.clicked() {
                 self.lightbox_index = thumb_index;
                 self.lightbox_stack_index = 0;
+                self.reset_lightbox_zoom();
                 self.preview = None;
                 self.preview_request = None;
             }
@@ -1490,6 +1661,7 @@ impl PrototypeApp {
         if let Some(index) = jump_index {
             self.lightbox_index = index.min(self.lightbox_items.len().saturating_sub(1));
             self.lightbox_stack_index = 0;
+            self.reset_lightbox_zoom();
             self.preview = None;
             self.preview_request = None;
             self.lightbox_overview_open = false;

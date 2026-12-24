@@ -112,6 +112,14 @@ pub struct PageQuery {
     pub active_date_start: String,
     pub active_date_end: String,
     pub stacking_enabled: bool,
+    pub filter_date_start: String,
+    pub filter_date_end: String,
+    pub filter_size_min_mb: Option<f64>,
+    pub filter_size_max_mb: Option<f64>,
+    pub filter_min_width: Option<u32>,
+    pub filter_min_height: Option<u32>,
+    pub excluded_prefixes: Vec<String>,
+    pub exclude_strict_date_folders: bool,
 }
 
 impl Default for PageQuery {
@@ -132,6 +140,14 @@ impl Default for PageQuery {
             active_date_start: String::new(),
             active_date_end: String::new(),
             stacking_enabled: false,
+            filter_date_start: String::new(),
+            filter_date_end: String::new(),
+            filter_size_min_mb: None,
+            filter_size_max_mb: None,
+            filter_min_width: None,
+            filter_min_height: None,
+            excluded_prefixes: Vec::new(),
+            exclude_strict_date_folders: false,
         }
     }
 }
@@ -309,11 +325,47 @@ pub fn sort_images(images: &mut [GalleryImage], sort_by: &str, sort_order: &str)
     });
 }
 
+pub fn is_strict_date_folder(folder: &str) -> bool {
+    let parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    let is_date = |part: &str| {
+        let bytes = part.as_bytes();
+        bytes.len() == 10
+            && bytes[4] == b'-'
+            && bytes[7] == b'-'
+            && bytes
+                .iter()
+                .enumerate()
+                .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+    };
+    (parts.len() == 1 && is_date(parts[0]))
+        || (parts.len() == 2 && parts[0] == "output" && is_date(parts[1]))
+}
+
 pub fn matches_query(
     image: &GalleryImage,
     query: &PageQuery,
     context: &PageFilterContext<'_>,
 ) -> bool {
+    let normalized_rel_path = normalize_rel_path(&image.rel_path);
+    if !query.excluded_prefixes.is_empty()
+        && query.excluded_prefixes.iter().any(|prefix| {
+            let prefix = normalize_rel_path(prefix);
+            !prefix.is_empty()
+                && (normalized_rel_path == prefix
+                    || normalized_rel_path.starts_with(&format!("{prefix}/")))
+        })
+    {
+        return false;
+    }
+    if query.exclude_strict_date_folders {
+        let folder = normalized_rel_path
+            .rsplit_once('/')
+            .map(|(folder, _)| folder)
+            .unwrap_or("");
+        if is_strict_date_folder(folder) {
+            return false;
+        }
+    }
     if !matches_scope_rel_path(&image.rel_path, &query.scope_rel_path) {
         return false;
     }
@@ -357,6 +409,49 @@ pub fn matches_query(
         &query.active_date_end,
     ) {
         return false;
+    }
+
+    if !query.filter_date_start.trim().is_empty() || !query.filter_date_end.trim().is_empty() {
+        if let Ok(mod_time) = DateTime::parse_from_rfc3339(&image.mod_time) {
+            let image_date = mod_time.with_timezone(&Local).date_naive();
+            if let Some(start) = parse_date(&query.filter_date_start) {
+                if image_date < start {
+                    return false;
+                }
+            }
+            if let Some(end) = parse_date(&query.filter_date_end) {
+                if image_date > end {
+                    return false;
+                }
+            }
+        }
+    }
+    if query.filter_size_min_mb.is_some() || query.filter_size_max_mb.is_some() {
+        let size_mb = image.size as f64 / (1024.0 * 1024.0);
+        if let Some(min) = query.filter_size_min_mb {
+            if size_mb < min {
+                return false;
+            }
+        }
+        if let Some(max) = query.filter_size_max_mb {
+            if size_mb > max {
+                return false;
+            }
+        }
+    }
+    if (query.filter_min_width.is_some() || query.filter_min_height.is_some())
+        && (image.width > 0 || image.height > 0)
+    {
+        if let Some(min_width) = query.filter_min_width {
+            if image.width < min_width {
+                return false;
+            }
+        }
+        if let Some(min_height) = query.filter_min_height {
+            if image.height < min_height {
+                return false;
+            }
+        }
     }
 
     let normalized_query = normalize_search_value(&query.search_query);
@@ -404,6 +499,186 @@ pub fn matches_query(
     parts
         .iter()
         .any(|part| normalize_search_value(part).contains(&normalized_query))
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FolderNode {
+    pub name: String,
+    pub rel_path: String,
+    pub count: usize,
+    pub last_mod: String,
+    pub children: Vec<FolderNode>,
+}
+
+fn build_folder_nodes(entries: &[(String, &GalleryImage)], prefix: &str) -> Vec<FolderNode> {
+    let mut groups: HashMap<String, Vec<(String, &GalleryImage)>> = HashMap::new();
+    for (rest, image) in entries {
+        let mut parts = rest.splitn(2, '/');
+        let Some(segment) = parts.next() else {
+            continue;
+        };
+        if segment.is_empty() {
+            continue;
+        }
+        let remainder = parts.next().unwrap_or("");
+        groups
+            .entry(segment.to_owned())
+            .or_default()
+            .push((remainder.to_owned(), *image));
+    }
+    let mut nodes: Vec<FolderNode> = groups
+        .into_iter()
+        .map(|(name, children)| {
+            let rel_path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let count = children.len();
+            let last_mod = children
+                .iter()
+                .map(|(_, image)| image.mod_time.clone())
+                .max()
+                .unwrap_or_default();
+            let nested: Vec<(String, &GalleryImage)> = children
+                .into_iter()
+                .filter(|(rest, _)| rest.contains('/'))
+                .collect();
+            let child_nodes = build_folder_nodes(&nested, &rel_path);
+            FolderNode {
+                name,
+                rel_path,
+                count,
+                last_mod,
+                children: child_nodes,
+            }
+        })
+        .collect();
+    nodes.sort_by(|left, right| {
+        right
+            .last_mod
+            .cmp(&left.last_mod)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    nodes
+}
+
+/// Builds a nested folder tree for images under `prefix` (empty = root).
+pub fn build_folder_tree(images: &[GalleryImage], prefix: &str) -> Vec<FolderNode> {
+    let normalized = normalize_rel_path(prefix);
+    let prefix_with_slash = if normalized.is_empty() {
+        String::new()
+    } else {
+        format!("{normalized}/")
+    };
+    let mut entries: Vec<(String, &GalleryImage)> = Vec::new();
+    for image in images {
+        let rel_path = normalize_rel_path(&image.rel_path);
+        let rest = if normalized.is_empty() {
+            rel_path.as_str()
+        } else if rel_path == normalized {
+            ""
+        } else if let Some(rest) = rel_path.strip_prefix(&prefix_with_slash) {
+            rest
+        } else {
+            continue;
+        };
+        if rest.contains('/') {
+            entries.push((rest.to_owned(), image));
+        }
+    }
+    build_folder_nodes(&entries, &normalized)
+}
+
+fn strict_date_segment(folder: &str) -> Option<String> {
+    let parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.len() == 1 && is_date_folder(parts[0]) {
+        return Some(parts[0].to_owned());
+    }
+    if parts.len() == 2 && parts[0] == "output" && is_date_folder(parts[1]) {
+        return Some(parts[1].to_owned());
+    }
+    None
+}
+
+/// Builds the builtin date archive tree (year -> date folder).
+pub fn build_date_archive_tree(
+    images: &[GalleryImage],
+    exclude_prefixes: &[String],
+) -> Vec<FolderNode> {
+    let excludes: Vec<String> = exclude_prefixes
+        .iter()
+        .map(|prefix| normalize_rel_path(prefix))
+        .filter(|prefix| !prefix.is_empty())
+        .collect();
+    let mut years: HashMap<String, HashMap<String, (String, usize, String)>> = HashMap::new();
+    for image in images {
+        let rel_path = normalize_rel_path(&image.rel_path);
+        if excludes
+            .iter()
+            .any(|prefix| rel_path == *prefix || rel_path.starts_with(&format!("{prefix}/")))
+        {
+            continue;
+        }
+        let Some((folder, _)) = rel_path.rsplit_once('/') else {
+            continue;
+        };
+        let Some(date_segment) = strict_date_segment(folder) else {
+            continue;
+        };
+        let year = date_segment[..4].to_owned();
+        let entry = years
+            .entry(year)
+            .or_default()
+            .entry(date_segment.clone())
+            .or_insert_with(|| (folder.to_owned(), 0, String::new()));
+        entry.1 += 1;
+        if image.mod_time > entry.2 {
+            entry.2 = image.mod_time.clone();
+        }
+    }
+    let mut nodes: Vec<FolderNode> = years
+        .into_iter()
+        .map(|(year, dates)| {
+            let mut children: Vec<FolderNode> = dates
+                .into_iter()
+                .map(|(date, (folder, count, last_mod))| FolderNode {
+                    name: date,
+                    rel_path: folder,
+                    count,
+                    last_mod,
+                    children: Vec::new(),
+                })
+                .collect();
+            children.sort_by(|left, right| {
+                right
+                    .last_mod
+                    .cmp(&left.last_mod)
+                    .then_with(|| left.name.cmp(&right.name))
+            });
+            let count = children.iter().map(|child| child.count).sum();
+            let last_mod = children
+                .iter()
+                .map(|child| child.last_mod.clone())
+                .max()
+                .unwrap_or_default();
+            FolderNode {
+                name: year,
+                rel_path: String::new(),
+                count,
+                last_mod,
+                children,
+            }
+        })
+        .collect();
+    nodes.sort_by(|left, right| {
+        right
+            .last_mod
+            .cmp(&left.last_mod)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    nodes
 }
 
 pub fn stack_key(image: &GalleryImage) -> String {
@@ -814,5 +1089,132 @@ mod tests {
         assert_eq!(primary.stack_children[0].rel_path, "a.png");
         let disabled = paginate(&images, &PageQuery::default(), &context);
         assert_eq!(disabled.items.len(), 3);
+    }
+
+    #[test]
+    fn advanced_filters_match_date_size_and_dimensions() {
+        let context = PageFilterContext {
+            favorites: &[],
+            image_tags: &Default::default(),
+            tags: &[],
+            notes: &Default::default(),
+        };
+        let mut small = sample_image("2026-12-20/a.png", "a.png", "2026-12-20T10:00:00Z", 1024);
+        small.width = 512;
+        small.height = 512;
+        let mut large = sample_image(
+            "2026-12-23/b.png",
+            "b.png",
+            "2026-12-23T10:00:00Z",
+            5 * 1024 * 1024,
+        );
+        large.width = 2048;
+        large.height = 2048;
+        let images = vec![small, large];
+        let by_date = PageQuery {
+            filter_date_start: "2026-12-22".into(),
+            filter_date_end: "2026-12-24".into(),
+            ..PageQuery::default()
+        };
+        assert_eq!(paginate(&images, &by_date, &context).total, 1);
+        let by_size = PageQuery {
+            filter_size_min_mb: Some(1.0),
+            ..PageQuery::default()
+        };
+        assert_eq!(paginate(&images, &by_size, &context).total, 1);
+        let by_dims = PageQuery {
+            filter_min_width: Some(1024),
+            filter_min_height: Some(1024),
+            ..PageQuery::default()
+        };
+        assert_eq!(paginate(&images, &by_dims, &context).total, 1);
+    }
+
+    #[test]
+    fn default_root_excludes_custom_roots_and_strict_dates() {
+        let context = PageFilterContext {
+            favorites: &[],
+            image_tags: &Default::default(),
+            tags: &[],
+            notes: &Default::default(),
+        };
+        let images = vec![
+            sample_image(
+                "extras/outside/extra_shot.png",
+                "extra_shot.png",
+                "2026-12-23T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "output/2026-12-20/ComfyUI_00004_.png",
+                "ComfyUI_00004_.png",
+                "2026-12-20T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "stray_root.png",
+                "stray_root.png",
+                "2026-12-23T10:00:00Z",
+                1,
+            ),
+        ];
+        let excluded = PageQuery {
+            excluded_prefixes: vec!["extras".into()],
+            exclude_strict_date_folders: true,
+            ..PageQuery::default()
+        };
+        assert_eq!(paginate(&images, &excluded, &context).total, 1);
+        let prefix_only = PageQuery {
+            excluded_prefixes: vec!["extras".into()],
+            ..PageQuery::default()
+        };
+        assert_eq!(paginate(&images, &prefix_only, &context).total, 2);
+    }
+
+    #[test]
+    fn builds_folder_tree_and_date_archive() {
+        let images = vec![
+            sample_image(
+                "output/2026-12-23/a.png",
+                "a.png",
+                "2026-12-23T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "output/2026-12-23/b.png",
+                "b.png",
+                "2026-12-23T11:00:00Z",
+                1,
+            ),
+            sample_image(
+                "output/2026-12-22/c.png",
+                "c.png",
+                "2026-12-22T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "extras/2026-12-23/d.png",
+                "d.png",
+                "2026-12-23T12:00:00Z",
+                1,
+            ),
+        ];
+        let tree = build_folder_tree(&images, "");
+        assert_eq!(tree.len(), 2);
+        let output = tree.iter().find(|node| node.name == "output").unwrap();
+        assert_eq!(output.count, 3);
+        assert_eq!(output.children.len(), 2);
+        let day = output
+            .children
+            .iter()
+            .find(|node| node.name == "2026-12-23")
+            .unwrap();
+        assert_eq!(day.count, 2);
+        assert_eq!(day.rel_path, "output/2026-12-23");
+        let archive = build_date_archive_tree(&images, &["extras".into()]);
+        assert_eq!(archive.len(), 1);
+        assert_eq!(archive[0].name, "2026");
+        assert_eq!(archive[0].children.len(), 2);
+        assert_eq!(archive[0].count, 3);
     }
 }

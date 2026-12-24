@@ -1,6 +1,9 @@
-use egui::{Align2, Color32, Context, CornerRadius, Id, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{
+    Align2, Color32, Context, CornerRadius, Id, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2,
+};
 
 use comfy_ui::fonts;
+use comfy_ui::theme::Theme;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
@@ -18,7 +21,14 @@ impl PrototypeApp {
         let sidebar_rect =
             Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));
         let main_rect = Rect::from_min_max(egui::pos2(sidebar_rect.right(), area.top()), area.max);
-        self.draw_sidebar(ctx, ui, sidebar_rect, "默认目录");
+        let active_label = if self.favorites_only {
+            "收藏夹"
+        } else if self.gallery_root_label == "默认目录" || self.gallery_root_label.is_empty() {
+            "默认目录"
+        } else {
+            ""
+        };
+        self.draw_sidebar(ctx, ui, sidebar_rect, active_label);
 
         let painter = ui.painter().with_clip_rect(main_rect);
         let pad = 24.0;
@@ -52,21 +62,6 @@ impl PrototypeApp {
             )
         };
 
-        painter.text(
-            egui::pos2(left, header_top),
-            Align2::LEFT_TOP,
-            "默认目录",
-            fonts::bold(22.0),
-            theme.fg(),
-        );
-        painter.text(
-            egui::pos2(left, header_top + 32.0),
-            Align2::LEFT_TOP,
-            subtitle,
-            fonts::regular(12.0),
-            theme.muted_fg(),
-        );
-
         // header controls, laid out right-to-left
         let controls_y = header_top + 4.0;
         let refresh_rect =
@@ -75,12 +70,20 @@ impl PrototypeApp {
             egui::pos2(refresh_rect.left() - 6.0 - 36.0, controls_y),
             Vec2::splat(36.0),
         );
+        let thumb_slider_rect = Rect::from_min_size(
+            egui::pos2(sliders_rect.left() - 6.0 - 116.0, controls_y),
+            Vec2::new(116.0, 36.0),
+        );
         let stack_rect = Rect::from_min_size(
-            egui::pos2(sliders_rect.left() - 6.0 - 36.0, controls_y),
+            egui::pos2(thumb_slider_rect.left() - 6.0 - 36.0, controls_y),
+            Vec2::splat(36.0),
+        );
+        let fav_rect = Rect::from_min_size(
+            egui::pos2(stack_rect.left() - 6.0 - 36.0, controls_y),
             Vec2::splat(36.0),
         );
         let sort_rect = Rect::from_min_size(
-            egui::pos2(stack_rect.left() - 8.0 - 108.0, controls_y),
+            egui::pos2(fav_rect.left() - 8.0 - 108.0, controls_y),
             Vec2::new(108.0, 36.0),
         );
         let lora_rect = Rect::from_min_size(
@@ -94,6 +97,28 @@ impl PrototypeApp {
         let search_rect = Rect::from_min_max(
             egui::pos2(model_rect.left() - 8.0 - 232.0, controls_y),
             egui::pos2(model_rect.left() - 8.0, controls_y + 36.0),
+        );
+
+        let title_max_w = (search_rect.left() - left - 16.0).max(80.0);
+        let title_galley = widgets::single_line(
+            &painter,
+            &self.gallery_title(),
+            fonts::bold(22.0),
+            theme.fg(),
+            title_max_w,
+        );
+        painter.galley(egui::pos2(left, header_top), title_galley, theme.fg());
+        let subtitle_galley = widgets::single_line(
+            &painter,
+            &subtitle,
+            fonts::regular(12.0),
+            theme.muted_fg(),
+            title_max_w,
+        );
+        painter.galley(
+            egui::pos2(left, header_top + 32.0),
+            subtitle_galley,
+            theme.muted_fg(),
         );
 
         self.search_box(
@@ -191,23 +216,149 @@ impl PrototypeApp {
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
-        if self.icon_button(ctx, ui, sliders_rect, "SlidersHorizontal", "filters") {
-            self.model_filter.clear();
-            self.lora_filter.clear();
-            self.date_preset.clear();
-            self.date_start.clear();
-            self.date_end.clear();
-            self.favorites_only = false;
+        let fav_response = ui.interact(fav_rect, Id::unique("gallery-fav-toggle"), Sense::click());
+        if fav_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if fav_response.hovered() {
+            widgets::fill_rounded(&painter, fav_rect, 10.0, theme.accent());
+        } else if self.favorites_only {
+            let primary = theme.primary();
+            widgets::fill_rounded(
+                &painter,
+                fav_rect,
+                10.0,
+                Color32::from_rgba_unmultiplied(primary.r(), primary.g(), primary.b(), 26),
+            );
+        }
+        self.paint_icon(
+            ctx,
+            &painter,
+            "Heart",
+            Rect::from_center_size(fav_rect.center(), Vec2::splat(16.0)),
+            if self.favorites_only {
+                Color32::from_rgb(248, 113, 113)
+            } else {
+                theme.muted_fg()
+            },
+        );
+        if fav_response.clicked() {
             self.active_tag_id.clear();
-            self.search_query.clear();
-            self.last_search_applied.clear();
-            self.page = 1;
-            self.gallery_scroll = 0.0;
-            self.refresh_page(ctx);
+            if self.favorites_only {
+                self.select_default_root(ctx);
+            } else {
+                self.select_favorites_root(ctx);
+            }
+        }
+
+        // thumbnail size slider
+        let slider_track = Rect::from_min_max(
+            egui::pos2(
+                thumb_slider_rect.left() + 34.0,
+                thumb_slider_rect.center().y - 2.0,
+            ),
+            egui::pos2(
+                thumb_slider_rect.right() - 8.0,
+                thumb_slider_rect.center().y + 2.0,
+            ),
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            "Grid",
+            Rect::from_center_size(
+                egui::pos2(
+                    thumb_slider_rect.left() + 16.0,
+                    thumb_slider_rect.center().y,
+                ),
+                Vec2::splat(14.0),
+            ),
+            theme.muted_fg(),
+        );
+        let slider_response = ui.interact(
+            thumb_slider_rect,
+            Id::unique("gallery-thumb-slider"),
+            Sense::click_and_drag(),
+        );
+        if slider_response.hovered() || slider_response.dragged() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        widgets::fill_rounded(&painter, slider_track, 2.0, theme.tokens.input.to_color32());
+        let ratio = ((self.thumb_size.clamp(120.0, 500.0) - 120.0) / 380.0).clamp(0.0, 1.0);
+        let knob_x = slider_track.left() + slider_track.width() * ratio;
+        widgets::fill_rounded(
+            &painter,
+            Rect::from_min_max(slider_track.min, egui::pos2(knob_x, slider_track.bottom())),
+            2.0,
+            theme.primary(),
+        );
+        painter.circle_filled(
+            egui::pos2(knob_x, slider_track.center().y),
+            6.0,
+            theme.primary(),
+        );
+        painter.circle_stroke(
+            egui::pos2(knob_x, slider_track.center().y),
+            6.0,
+            Stroke::new(2.0, theme.background()),
+        );
+        if slider_response.dragged() || slider_response.clicked() {
+            if let Some(pointer) = slider_response.interact_pointer_pos() {
+                let t = ((pointer.x - slider_track.left()) / slider_track.width()).clamp(0.0, 1.0);
+                self.thumb_size = ((120.0 + t * 380.0) / 10.0).round() * 10.0;
+                ctx.request_repaint();
+            }
+        }
+
+        let advanced_active = !self.filter_date_start.trim().is_empty()
+            || !self.filter_date_end.trim().is_empty()
+            || !self.filter_size_min.trim().is_empty()
+            || !self.filter_size_max.trim().is_empty()
+            || !self.filter_min_w.trim().is_empty()
+            || !self.filter_min_h.trim().is_empty();
+        let sliders_response =
+            ui.interact(sliders_rect, Id::unique("icon-btn-filters"), Sense::click());
+        if sliders_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if sliders_response.hovered() {
+            widgets::fill_rounded(&painter, sliders_rect, 10.0, theme.accent());
+        } else if self.filter_panel_open || advanced_active {
+            let primary = theme.primary();
+            widgets::fill_rounded(
+                &painter,
+                sliders_rect,
+                10.0,
+                Color32::from_rgba_unmultiplied(primary.r(), primary.g(), primary.b(), 26),
+            );
+        }
+        self.paint_icon(
+            ctx,
+            &painter,
+            "SlidersHorizontal",
+            Rect::from_center_size(sliders_rect.center(), Vec2::splat(16.0)),
+            if self.filter_panel_open || advanced_active {
+                theme.primary()
+            } else {
+                theme.muted_fg()
+            },
+        );
+        if advanced_active {
+            painter.circle_filled(
+                egui::pos2(sliders_rect.right() - 8.0, sliders_rect.top() + 8.0),
+                3.0,
+                theme.primary(),
+            );
+        }
+        if sliders_response.clicked() {
+            self.filter_panel_open = !self.filter_panel_open;
         }
         if self.icon_button(ctx, ui, refresh_rect, "RefreshCw", "refresh") {
             self.start_scan();
             ctx.request_repaint();
+        }
+        if self.filter_panel_open {
+            self.draw_filter_panel(ctx, sliders_rect);
         }
 
         // active filter chips
@@ -227,6 +378,9 @@ impl PrototypeApp {
         ];
         if let Some(name) = active_tag_name {
             chips.push((format!("标签：{name}"), true, 3));
+        }
+        if advanced_active {
+            chips.push(("高级筛选".to_owned(), true, 4));
         }
         let mut chip_x = left;
         for (label, active, kind) in &chips {
@@ -295,6 +449,14 @@ impl PrototypeApp {
                         self.date_end.clear();
                     }
                     2 => self.favorites_only = !self.favorites_only,
+                    4 => {
+                        self.filter_date_start.clear();
+                        self.filter_date_end.clear();
+                        self.filter_size_min.clear();
+                        self.filter_size_max.clear();
+                        self.filter_min_w.clear();
+                        self.filter_min_h.clear();
+                    }
                     _ => self.active_tag_id.clear(),
                 }
                 self.page = 1;
@@ -319,7 +481,7 @@ impl PrototypeApp {
         );
 
         let gap = 24.0;
-        let min_card_w = 300.0;
+        let min_card_w = self.thumb_size.clamp(120.0, 500.0);
         let avail_w = (main_rect.width() - pad * 2.0).max(min_card_w);
         let columns = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).max(1);
         let card_w = (avail_w - gap * (columns as f32 - 1.0)) / columns as f32;
@@ -825,4 +987,195 @@ impl PrototypeApp {
         self.draw_drag_overlay(ctx, ui, main_rect);
         self.draw_batch_bar(ctx, ui, area);
     }
+    fn draw_filter_panel(&mut self, ctx: &Context, anchor: Rect) {
+        let theme = self.theme.clone();
+        let mut date_start = self.filter_date_start.clone();
+        let mut date_end = self.filter_date_end.clone();
+        let mut size_min = self.filter_size_min.clone();
+        let mut size_max = self.filter_size_max.clone();
+        let mut min_w = self.filter_min_w.clone();
+        let mut min_h = self.filter_min_h.clone();
+        let mut stacking = self.stacking_enabled;
+        let mut changed = false;
+        let mut reset = false;
+        let mut stacking_changed = false;
+        let panel_pos = egui::pos2(anchor.right() - 320.0, anchor.bottom() + 8.0);
+        let response = egui::Area::new(Id::unique("gallery-filter-panel"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(panel_pos)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(theme.popover())
+                    .stroke(Stroke::new(1.0, theme.border()))
+                    .corner_radius(14.0)
+                    .inner_margin(16)
+                    .show(ui, |ui| {
+                        ui.set_width(288.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("筛选条件")
+                                    .font(fonts::bold(14.0))
+                                    .color(theme.fg()),
+                            );
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("重置")
+                                                .font(fonts::regular(11.5))
+                                                .color(theme.muted_fg()),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    reset = true;
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("日期范围")
+                                .font(fonts::regular(11.0))
+                                .color(theme.muted_fg()),
+                        );
+                        ui.horizontal(|ui| {
+                            changed |= filter_text_edit(
+                                ui,
+                                &mut date_start,
+                                "开始日期",
+                                "filter-date-start",
+                                &theme,
+                            );
+                            ui.label(RichText::new("-").color(theme.muted_fg()));
+                            changed |= filter_text_edit(
+                                ui,
+                                &mut date_end,
+                                "结束日期",
+                                "filter-date-end",
+                                &theme,
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("文件大小 (MB)")
+                                .font(fonts::regular(11.0))
+                                .color(theme.muted_fg()),
+                        );
+                        ui.horizontal(|ui| {
+                            changed |= filter_text_edit(
+                                ui,
+                                &mut size_min,
+                                "最小",
+                                "filter-size-min",
+                                &theme,
+                            );
+                            ui.label(RichText::new("-").color(theme.muted_fg()));
+                            changed |= filter_text_edit(
+                                ui,
+                                &mut size_max,
+                                "最大",
+                                "filter-size-max",
+                                &theme,
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("最小尺寸 (px)")
+                                .font(fonts::regular(11.0))
+                                .color(theme.muted_fg()),
+                        );
+                        ui.horizontal(|ui| {
+                            changed |=
+                                filter_text_edit(ui, &mut min_w, "宽", "filter-min-w", &theme);
+                            ui.label(RichText::new("x").color(theme.muted_fg()));
+                            changed |=
+                                filter_text_edit(ui, &mut min_h, "高", "filter-min-h", &theme);
+                        });
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                        if ui
+                            .checkbox(
+                                &mut stacking,
+                                RichText::new("自动折叠相似图片")
+                                    .font(fonts::regular(12.0))
+                                    .color(theme.fg()),
+                            )
+                            .changed()
+                        {
+                            stacking_changed = true;
+                        }
+                    });
+            });
+        let panel_rect = response.response.rect;
+        if ctx.input(|input| input.pointer.primary_clicked()) {
+            if let Some(pointer) = ctx.pointer_hover_pos() {
+                if !panel_rect.contains(pointer) && !anchor.contains(pointer) {
+                    self.filter_panel_open = false;
+                }
+            }
+        }
+        if reset {
+            self.filter_date_start.clear();
+            self.filter_date_end.clear();
+            self.filter_size_min.clear();
+            self.filter_size_max.clear();
+            self.filter_min_w.clear();
+            self.filter_min_h.clear();
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+            return;
+        }
+        if changed {
+            self.filter_date_start = date_start;
+            self.filter_date_end = date_end;
+            self.filter_size_min = size_min;
+            self.filter_size_max = size_max;
+            self.filter_min_w = min_w;
+            self.filter_min_h = min_h;
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+        if stacking_changed {
+            self.stacking_enabled = stacking;
+            if let Err(error) =
+                comfy_core::ui_state::save_stacking_preference(&self.data_dir, stacking)
+            {
+                self.set_status(format!("保存连拍叠图设置失败：{error}"));
+            }
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+        }
+    }
+}
+
+fn filter_text_edit(
+    ui: &mut Ui,
+    value: &mut String,
+    placeholder: &str,
+    id: &str,
+    theme: &Theme,
+) -> bool {
+    let frame = egui::Frame::NONE
+        .fill(theme.background())
+        .stroke(Stroke::new(1.0, theme.tokens.input.to_color32()))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(8, 6));
+    let response = ui.add(
+        egui::TextEdit::singleline(value)
+            .id(Id::unique(("filter-input", id)))
+            .frame(frame)
+            .desired_width(118.0)
+            .font(fonts::regular(11.5))
+            .text_color(theme.fg())
+            .hint_text(RichText::new(placeholder).color(theme.muted_fg())),
+    );
+    response.changed()
 }

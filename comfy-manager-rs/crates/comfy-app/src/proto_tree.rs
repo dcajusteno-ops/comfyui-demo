@@ -1,0 +1,639 @@
+use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
+
+use comfy_core::gallery::{
+    build_date_archive_tree, build_folder_tree, is_strict_date_folder, FolderNode, GalleryImage,
+};
+use comfy_core::paths::normalize_rel_path;
+use comfy_core::types::CustomRoot;
+use comfy_ui::fonts;
+use comfy_ui::widgets;
+
+use crate::{GateScreen, PrototypeApp};
+
+#[derive(Debug, Clone, Default)]
+pub struct CustomFolderTree {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub rel_path: String,
+    pub children: Vec<FolderNode>,
+}
+
+fn under_prefix(rel_path: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return true;
+    }
+    rel_path == prefix || rel_path.starts_with(&format!("{prefix}/"))
+}
+
+fn folder_lineage(tree: &[FolderNode], rel_path: &str) -> Vec<String> {
+    for node in tree {
+        if node.rel_path == rel_path {
+            return vec![node.name.clone()];
+        }
+        let mut lineage = folder_lineage(&node.children, rel_path);
+        if !lineage.is_empty() {
+            lineage.insert(0, node.name.clone());
+            return lineage;
+        }
+    }
+    Vec::new()
+}
+
+impl PrototypeApp {
+    pub fn rebuild_folder_trees(&mut self) {
+        let mut enabled: Vec<CustomRoot> = self
+            .custom_roots
+            .iter()
+            .filter(|root| root.enabled)
+            .cloned()
+            .collect();
+        enabled.sort_by_key(|root| root.order);
+        let key = format!(
+            "{}|{}|{}",
+            self.all_items.len(),
+            enabled.len(),
+            enabled
+                .iter()
+                .map(|root| format!("{}:{}:{}", root.id, root.path, root.name))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        if key == self.folder_tree_key {
+            return;
+        }
+        self.folder_tree_key = key;
+        let folder_roots: Vec<CustomRoot> = enabled
+            .iter()
+            .filter(|root| root.id != "builtin-date-archive")
+            .cloned()
+            .collect();
+        let exclude_prefixes: Vec<String> = folder_roots
+            .iter()
+            .map(|root| normalize_rel_path(&root.path))
+            .filter(|prefix| !prefix.is_empty())
+            .collect();
+        let has_archive = enabled.iter().any(|root| root.id == "builtin-date-archive");
+        let default_images: Vec<GalleryImage> = self
+            .all_items
+            .iter()
+            .filter(|image| {
+                let rel_path = normalize_rel_path(&image.rel_path);
+                if exclude_prefixes
+                    .iter()
+                    .any(|prefix| under_prefix(&rel_path, prefix))
+                {
+                    return false;
+                }
+                if has_archive {
+                    let folder = rel_path
+                        .rsplit_once('/')
+                        .map(|(folder, _)| folder)
+                        .unwrap_or("");
+                    if is_strict_date_folder(folder) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .cloned()
+            .collect();
+        self.default_folder_tree = build_folder_tree(&default_images, "");
+        self.custom_folder_trees = folder_roots
+            .iter()
+            .map(|root| {
+                let prefix = normalize_rel_path(&root.path);
+                let images: Vec<GalleryImage> = self
+                    .all_items
+                    .iter()
+                    .filter(|image| under_prefix(&normalize_rel_path(&image.rel_path), &prefix))
+                    .cloned()
+                    .collect();
+                CustomFolderTree {
+                    id: root.id.clone(),
+                    name: root.name.clone(),
+                    icon: if root.icon.is_empty() {
+                        "FolderSymlink".to_owned()
+                    } else {
+                        root.icon.clone()
+                    },
+                    rel_path: prefix.clone(),
+                    children: build_folder_tree(&images, &prefix),
+                }
+            })
+            .collect();
+        self.archive_folder_tree = if has_archive {
+            build_date_archive_tree(&self.all_items, &exclude_prefixes)
+        } else {
+            Vec::new()
+        };
+    }
+
+    pub fn gallery_title(&self) -> String {
+        let root = if self.gallery_root_label.trim().is_empty() {
+            "默认目录"
+        } else {
+            self.gallery_root_label.as_str()
+        };
+        if self.gallery_sub_label.trim().is_empty() {
+            root.to_owned()
+        } else {
+            format!("{root} / {}", self.gallery_sub_label)
+        }
+    }
+
+    pub fn select_default_root(&mut self, ctx: &Context) {
+        self.reset_selection();
+        self.favorites_only = false;
+        self.favorite_group_filter.clear();
+        self.scope_rel_path.clear();
+        self.gallery_root_label = "默认目录".to_owned();
+        self.gallery_sub_label.clear();
+        self.page = 1;
+        self.gallery_scroll = 0.0;
+        self.gate = GateScreen::Gallery;
+        self.refresh_page(ctx);
+    }
+
+    pub fn select_favorites_root(&mut self, ctx: &Context) {
+        self.reset_selection();
+        self.favorites_only = true;
+        self.favorite_group_filter.clear();
+        self.scope_rel_path.clear();
+        self.gallery_root_label = "收藏夹".to_owned();
+        self.gallery_sub_label.clear();
+        self.page = 1;
+        self.gallery_scroll = 0.0;
+        self.gate = GateScreen::Gallery;
+        self.refresh_page(ctx);
+    }
+
+    pub fn select_favorite_group(&mut self, ctx: &Context, group_id: &str) {
+        self.reset_selection();
+        self.favorites_only = true;
+        self.favorite_group_filter = group_id.to_owned();
+        self.scope_rel_path.clear();
+        self.gallery_root_label = "收藏夹".to_owned();
+        self.gallery_sub_label = self
+            .favorites
+            .iter()
+            .find(|group| group.id == group_id)
+            .map(|group| group.name.clone())
+            .unwrap_or_default();
+        self.page = 1;
+        self.gallery_scroll = 0.0;
+        self.gate = GateScreen::Gallery;
+        self.refresh_page(ctx);
+    }
+
+    pub fn select_custom_root(&mut self, ctx: &Context, root: &CustomRoot) {
+        self.reset_selection();
+        self.favorites_only = false;
+        self.favorite_group_filter.clear();
+        self.scope_rel_path = normalize_rel_path(&root.path);
+        self.gallery_root_label = root.name.clone();
+        self.gallery_sub_label.clear();
+        self.page = 1;
+        self.gallery_scroll = 0.0;
+        self.gate = GateScreen::Gallery;
+        self.refresh_page(ctx);
+    }
+
+    pub fn select_folder_node(
+        &mut self,
+        ctx: &Context,
+        root_label: &str,
+        tree: &[FolderNode],
+        rel_path: &str,
+    ) {
+        self.reset_selection();
+        self.favorites_only = false;
+        self.favorite_group_filter.clear();
+        self.scope_rel_path = rel_path.to_owned();
+        self.gallery_root_label = root_label.to_owned();
+        let lineage = folder_lineage(tree, rel_path);
+        self.gallery_sub_label = if lineage.is_empty() {
+            rel_path.to_owned()
+        } else {
+            lineage.join(" / ")
+        };
+        self.expanded_folders.insert(rel_path.to_owned());
+        self.page = 1;
+        self.gallery_scroll = 0.0;
+        self.gate = GateScreen::Gallery;
+        self.refresh_page(ctx);
+    }
+
+    fn custom_root_count(&self, root: &CustomRoot) -> usize {
+        if root.id == "builtin-date-archive" {
+            return self.archive_folder_tree.iter().map(|node| node.count).sum();
+        }
+        let prefix = normalize_rel_path(&root.path);
+        self.all_items
+            .iter()
+            .filter(|image| under_prefix(&normalize_rel_path(&image.rel_path), &prefix))
+            .count()
+    }
+
+    fn draw_tree_rows(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        tree_rect: Rect,
+        root_label: &str,
+        tree: &[FolderNode],
+        theme: &comfy_ui::theme::Theme,
+    ) -> bool {
+        let row_h = 26.0;
+        let mut flat: Vec<(usize, &FolderNode)> = Vec::new();
+        fn flatten<'a>(
+            nodes: &'a [FolderNode],
+            depth: usize,
+            expanded: &std::collections::HashSet<String>,
+            out: &mut Vec<(usize, &'a FolderNode)>,
+        ) {
+            for node in nodes {
+                out.push((depth, node));
+                let key = if node.rel_path.is_empty() {
+                    &node.name
+                } else {
+                    &node.rel_path
+                };
+                if expanded.contains(key) {
+                    flatten(&node.children, depth + 1, expanded, out);
+                }
+            }
+        }
+        flatten(tree, 0, &self.expanded_folders, &mut flat);
+        let content_h = flat.len() as f32 * row_h;
+        let max_scroll = (content_h - tree_rect.height()).max(0.0);
+        if let Some(pointer) = ctx.pointer_hover_pos() {
+            if tree_rect.contains(pointer) {
+                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                if delta.abs() > 0.0 {
+                    self.sidebar_tree_scroll =
+                        (self.sidebar_tree_scroll - delta).clamp(0.0, max_scroll);
+                }
+            }
+        }
+        self.sidebar_tree_scroll = self.sidebar_tree_scroll.clamp(0.0, max_scroll);
+        let tree_painter = ui.painter().with_clip_rect(tree_rect);
+        let mut clicked: Option<(String, String)> = None;
+        let mut toggled: Option<String> = None;
+        for (index, (depth, node)) in flat.iter().enumerate() {
+            let y = tree_rect.top() + index as f32 * row_h - self.sidebar_tree_scroll;
+            let row = Rect::from_min_size(
+                egui::pos2(tree_rect.left(), y),
+                Vec2::new(tree_rect.width(), row_h),
+            );
+            if row.bottom() < tree_rect.top() || row.top() > tree_rect.bottom() {
+                continue;
+            }
+            let key = if node.rel_path.is_empty() {
+                node.name.clone()
+            } else {
+                node.rel_path.clone()
+            };
+            let response = ui.interact(row, Id::unique(("sidebar-folder", &key)), Sense::click());
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let active = !node.rel_path.is_empty() && self.scope_rel_path == node.rel_path;
+            if active {
+                widgets::fill_rounded(&tree_painter, row, 7.0, theme.accent());
+            } else if response.hovered() {
+                widgets::fill_rounded(&tree_painter, row, 7.0, theme.accent().gamma_multiply(0.55));
+            }
+            let indent = 8.0 + *depth as f32 * 12.0;
+            let expanded = self.expanded_folders.contains(&key);
+            if !node.children.is_empty() {
+                self.paint_icon(
+                    ctx,
+                    &tree_painter,
+                    if expanded {
+                        "ChevronDown"
+                    } else {
+                        "ChevronRight"
+                    },
+                    Rect::from_center_size(
+                        egui::pos2(row.left() + indent + 6.0, row.center().y),
+                        Vec2::splat(12.0),
+                    ),
+                    theme.muted_fg(),
+                );
+            }
+            let name_galley = widgets::single_line(
+                &tree_painter,
+                &node.name,
+                if active {
+                    fonts::bold(11.5)
+                } else {
+                    fonts::regular(11.5)
+                },
+                theme.fg(),
+                row.width() - indent - 58.0,
+            );
+            tree_painter.galley(
+                egui::pos2(
+                    row.left() + indent + 16.0,
+                    row.center().y - name_galley.size().y / 2.0,
+                ),
+                name_galley,
+                theme.fg(),
+            );
+            tree_painter.text(
+                egui::pos2(row.right() - 8.0, row.center().y),
+                Align2::RIGHT_CENTER,
+                node.count.to_string(),
+                fonts::mono(10.0),
+                theme.muted_fg(),
+            );
+            if response.clicked() {
+                if node.rel_path.is_empty() {
+                    toggled = Some(key);
+                } else {
+                    clicked = Some((root_label.to_owned(), node.rel_path.clone()));
+                    if !node.children.is_empty() {
+                        toggled = Some(key);
+                    }
+                }
+            }
+        }
+        if let Some(key) = toggled {
+            if !self.expanded_folders.remove(&key) {
+                self.expanded_folders.insert(key);
+            }
+        }
+        if let Some((root_label, rel_path)) = clicked {
+            let tree = tree.to_vec();
+            self.select_folder_node(ctx, &root_label, &tree, &rel_path);
+            return true;
+        }
+        if max_scroll > 0.0 {
+            let track = Rect::from_min_size(
+                egui::pos2(tree_rect.right() - 4.0, tree_rect.top()),
+                Vec2::new(3.0, tree_rect.height()),
+            );
+            widgets::fill_rounded(&tree_painter, track, 1.5, Color32::from_white_alpha(18));
+            let thumb_h =
+                (track.height() * tree_rect.height() / content_h).clamp(18.0, track.height());
+            let thumb_y = track.top()
+                + (track.height() - thumb_h)
+                    * (self.sidebar_tree_scroll / max_scroll).clamp(0.0, 1.0);
+            widgets::fill_rounded(
+                &tree_painter,
+                Rect::from_min_size(egui::pos2(track.left(), thumb_y), Vec2::new(3.0, thumb_h)),
+                1.5,
+                Color32::from_white_alpha(90),
+            );
+        }
+        false
+    }
+
+    /// Draws custom roots, folder tree and favorite groups in the sidebar.
+    /// Returns the new y cursor.
+    pub fn draw_sidebar_tree(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        y_start: f32,
+    ) -> f32 {
+        if self.sidebar_collapsed {
+            return y_start;
+        }
+        let theme = self.theme.clone();
+        let mut y = y_start;
+        if self.gate != GateScreen::Gallery && self.custom_roots.iter().all(|root| !root.enabled) {
+            return y_start;
+        }
+        let mut enabled: Vec<CustomRoot> = self
+            .custom_roots
+            .iter()
+            .filter(|root| root.enabled)
+            .cloned()
+            .collect();
+        enabled.sort_by_key(|root| root.order);
+        let mut select_root: Option<CustomRoot> = None;
+        for root in &enabled {
+            if y + 28.0 > rect.bottom() - 112.0 {
+                break;
+            }
+            let row = Rect::from_min_size(
+                egui::pos2(rect.left() + 10.0, y),
+                Vec2::new(rect.width() - 20.0, 28.0),
+            );
+            let response = ui.interact(
+                row,
+                Id::unique(("sidebar-custom-root", &root.id)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let active = self.gate == GateScreen::Gallery
+                && self.gallery_root_label == root.name
+                && !self.favorites_only;
+            if active {
+                widgets::fill_rounded(painter, row, 8.0, theme.accent());
+            } else if response.hovered() {
+                widgets::fill_rounded(painter, row, 8.0, theme.accent().gamma_multiply(0.55));
+            }
+            let icon = if root.icon.is_empty() {
+                "FolderSymlink"
+            } else {
+                root.icon.as_str()
+            };
+            self.paint_icon(
+                ctx,
+                painter,
+                icon,
+                Rect::from_center_size(
+                    egui::pos2(row.left() + 16.0, row.center().y),
+                    Vec2::splat(14.0),
+                ),
+                if active { theme.fg() } else { theme.muted_fg() },
+            );
+            let name_galley = widgets::single_line(
+                painter,
+                &root.name,
+                if active {
+                    fonts::bold(12.0)
+                } else {
+                    fonts::regular(12.0)
+                },
+                theme.fg(),
+                row.width() - 56.0,
+            );
+            painter.galley(
+                egui::pos2(
+                    row.left() + 30.0,
+                    row.center().y - name_galley.size().y / 2.0,
+                ),
+                name_galley,
+                theme.fg(),
+            );
+            painter.text(
+                egui::pos2(row.right() - 8.0, row.center().y),
+                Align2::RIGHT_CENTER,
+                self.custom_root_count(root).to_string(),
+                fonts::mono(10.0),
+                theme.muted_fg(),
+            );
+            if response.clicked() {
+                select_root = Some(root.clone());
+            }
+            y += 30.0;
+        }
+        if let Some(root) = select_root {
+            self.select_custom_root(ctx, &root);
+            return y;
+        }
+        if self.gate != GateScreen::Gallery {
+            return y;
+        }
+        let has_tree = if self.favorites_only {
+            !self.favorites.is_empty() || self.favorites.iter().any(|group| !group.paths.is_empty())
+        } else if self.gallery_root_label == "默认目录" || self.gallery_root_label.is_empty() {
+            !self.default_folder_tree.is_empty()
+        } else if let Some(custom) = self
+            .custom_folder_trees
+            .iter()
+            .find(|tree| tree.name == self.gallery_root_label)
+        {
+            !custom.children.is_empty()
+        } else {
+            self.custom_roots.iter().any(|root| {
+                root.id == "builtin-date-archive" && root.name == self.gallery_root_label
+            }) && !self.archive_folder_tree.is_empty()
+        };
+        if !has_tree {
+            return y;
+        }
+
+        let tree_top = y + 2.0;
+        let tree_height = 132.0_f32.min((rect.bottom() - 112.0 - tree_top).max(0.0));
+        if tree_height < 30.0 {
+            return y;
+        }
+        let tree_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, tree_top),
+            Vec2::new(rect.width() - 20.0, tree_height),
+        );
+        if self.gate == GateScreen::Gallery && self.favorites_only {
+            let mut rows: Vec<(String, String, usize)> = Vec::new();
+            let total: usize = self.favorites.iter().map(|group| group.paths.len()).sum();
+            rows.push(("".to_owned(), "全部收藏".to_owned(), total));
+            for group in &self.favorites {
+                rows.push((group.id.clone(), group.name.clone(), group.paths.len()));
+            }
+            let row_h = 26.0;
+            let content_h = rows.len() as f32 * row_h;
+            let max_scroll = (content_h - tree_rect.height()).max(0.0);
+            if let Some(pointer) = ctx.pointer_hover_pos() {
+                if tree_rect.contains(pointer) {
+                    let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                    if delta.abs() > 0.0 {
+                        self.sidebar_tree_scroll =
+                            (self.sidebar_tree_scroll - delta).clamp(0.0, max_scroll);
+                    }
+                }
+            }
+            self.sidebar_tree_scroll = self.sidebar_tree_scroll.clamp(0.0, max_scroll);
+            let tree_painter = painter.with_clip_rect(tree_rect);
+            let mut clicked_group: Option<String> = None;
+            for (index, (group_id, name, count)) in rows.iter().enumerate() {
+                let row_y = tree_rect.top() + index as f32 * row_h - self.sidebar_tree_scroll;
+                let row = Rect::from_min_size(
+                    egui::pos2(tree_rect.left(), row_y),
+                    Vec2::new(tree_rect.width(), row_h),
+                );
+                if row.bottom() < tree_rect.top() || row.top() > tree_rect.bottom() {
+                    continue;
+                }
+                let response = ui.interact(
+                    row,
+                    Id::unique(("sidebar-fav-group", group_id)),
+                    Sense::click(),
+                );
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let active = self.favorite_group_filter == *group_id;
+                if active {
+                    widgets::fill_rounded(&tree_painter, row, 7.0, theme.accent());
+                } else if response.hovered() {
+                    widgets::fill_rounded(
+                        &tree_painter,
+                        row,
+                        7.0,
+                        theme.accent().gamma_multiply(0.55),
+                    );
+                }
+                let name_galley = widgets::single_line(
+                    &tree_painter,
+                    name,
+                    if active {
+                        fonts::bold(11.5)
+                    } else {
+                        fonts::regular(11.5)
+                    },
+                    theme.fg(),
+                    row.width() - 48.0,
+                );
+                tree_painter.galley(
+                    egui::pos2(
+                        row.left() + 8.0,
+                        row.center().y - name_galley.size().y / 2.0,
+                    ),
+                    name_galley,
+                    theme.fg(),
+                );
+                tree_painter.text(
+                    egui::pos2(row.right() - 8.0, row.center().y),
+                    Align2::RIGHT_CENTER,
+                    count.to_string(),
+                    fonts::mono(10.0),
+                    theme.muted_fg(),
+                );
+                if response.clicked() {
+                    clicked_group = Some(group_id.clone());
+                }
+            }
+            if let Some(group_id) = clicked_group {
+                if group_id.is_empty() {
+                    self.select_favorites_root(ctx);
+                } else {
+                    self.select_favorite_group(ctx, &group_id);
+                }
+            }
+            return tree_rect.bottom() + 6.0;
+        }
+        if self.gate == GateScreen::Gallery {
+            if self.gallery_root_label == "默认目录" || self.gallery_root_label.is_empty() {
+                let tree = self.default_folder_tree.clone();
+                self.draw_tree_rows(ctx, ui, tree_rect, "默认目录", &tree, &theme);
+            } else if let Some(custom) = self
+                .custom_folder_trees
+                .iter()
+                .find(|tree| tree.name == self.gallery_root_label)
+                .cloned()
+            {
+                let label = custom.name.clone();
+                self.draw_tree_rows(ctx, ui, tree_rect, &label, &custom.children, &theme);
+            } else if let Some(archive) = self
+                .custom_roots
+                .iter()
+                .find(|root| {
+                    root.id == "builtin-date-archive" && root.name == self.gallery_root_label
+                })
+                .cloned()
+            {
+                let tree = self.archive_folder_tree.clone();
+                self.draw_tree_rows(ctx, ui, tree_rect, &archive.name, &tree, &theme);
+            }
+        }
+        tree_rect.bottom() + 6.0
+    }
+}

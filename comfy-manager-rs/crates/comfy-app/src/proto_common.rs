@@ -344,32 +344,22 @@ impl PrototypeApp {
                 self.utility_menu_open = false;
                 match item.label {
                     "收藏夹" => {
-                        self.reset_selection();
-                        self.favorites_only = true;
                         self.active_tag_id.clear();
                         self.model_filter.clear();
                         self.lora_filter.clear();
                         self.date_preset.clear();
                         self.date_start.clear();
                         self.date_end.clear();
-                        self.page = 1;
-                        self.gallery_scroll = 0.0;
-                        self.gate = GateScreen::Gallery;
-                        self.refresh_page(ctx);
+                        self.select_favorites_root(ctx);
                     }
                     "默认目录" => {
-                        self.reset_selection();
-                        self.favorites_only = false;
                         self.active_tag_id.clear();
                         self.model_filter.clear();
                         self.lora_filter.clear();
                         self.date_preset.clear();
                         self.search_query.clear();
                         self.last_search_applied.clear();
-                        self.page = 1;
-                        self.gallery_scroll = 0.0;
-                        self.gate = GateScreen::Gallery;
-                        self.refresh_page(ctx);
+                        self.select_default_root(ctx);
                     }
                     _ => {
                         self.gate = item.target;
@@ -442,9 +432,13 @@ impl PrototypeApp {
             y += item_h + 2.0;
         }
 
+        if !collapsed {
+            y = self.draw_sidebar_tree(ctx, ui, &painter, rect, y + 2.0);
+        }
+
         // tags section
         if !collapsed {
-            y += 14.0;
+            y += 10.0;
             painter.line_segment(
                 [
                     egui::pos2(rect.left() + 16.0, y),

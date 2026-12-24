@@ -19,6 +19,7 @@ mod proto_settings;
 mod proto_shortcuts;
 mod proto_stats;
 mod proto_tags;
+mod proto_tree;
 mod samples;
 mod worker;
 
@@ -38,8 +39,8 @@ use comfy_core::auto_rules::{
 };
 use comfy_core::binding::{binding_from_settings, save_output_directory};
 use comfy_core::gallery::{
-    collect_filter_options, matches_query, paginate, sort_images, stack_images, GalleryImage,
-    PageFilterContext, PageQuery, PageResult,
+    collect_filter_options, matches_query, paginate, sort_images, stack_images, FolderNode,
+    GalleryImage, PageFilterContext, PageQuery, PageResult,
 };
 use comfy_core::health::DirectoryHealthSummary;
 use comfy_core::library::{
@@ -48,6 +49,7 @@ use comfy_core::library::{
     save_favorite_groups, set_image_favorite_groups, update_custom_root, update_favorite_group,
     PromptDisplayRow,
 };
+use comfy_core::paths::normalize_rel_path;
 use comfy_core::prompt_extra::{
     add_prompt_tool_link, clear_external_imports, delete_prompt_tool_link,
     import_prompt_entries_from_path, load_prompt_templates, load_prompt_tool_links,
@@ -369,6 +371,13 @@ pub enum CaptureAction {
     StackingGalleryScroll,
     StackingStackFan,
     StackingStackChild,
+    GalleryFolderSelect,
+    GalleryFilterPanel,
+    GalleryFilterApply,
+    GalleryFavoritesGroup,
+    GalleryCustomRoot,
+    GalleryResetRoot,
+    LightboxZoom,
 }
 
 pub struct CaptureStep {
@@ -1479,6 +1488,60 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-gallery-tree" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-tree.png",
+                        action: CaptureAction::GalleryResetRoot,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-folder.png",
+                        action: CaptureAction::GalleryFolderSelect,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-filter-panel.png",
+                        action: CaptureAction::GalleryFilterPanel,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-filter-applied.png",
+                        action: CaptureAction::GalleryFilterApply,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-favorites.png",
+                        action: CaptureAction::GalleryFavoritesGroup,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "gallery-custom-root.png",
+                        action: CaptureAction::GalleryCustomRoot,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Light,
+                        file: "gallery-tree-light.png",
+                        action: CaptureAction::GalleryResetRoot,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "lightbox-zoom.png",
+                        action: CaptureAction::LightboxZoom,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots-stacking" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1641,6 +1704,9 @@ pub struct PrototypeApp {
     pub lightbox_overview_scroll: f32,
     pub lightbox_overview_cache_key: String,
     pub lightbox_overview_entries: Vec<usize>,
+    pub lightbox_zoom: f32,
+    pub lightbox_zoom_offset: Vec2,
+    pub lightbox_zoom_dragging: bool,
     pub gallery_scroll: f32,
     pub home_recent: Vec<GalleryImage>,
     pub home_stats: Option<StatisticsSummary>,
@@ -1675,9 +1741,27 @@ pub struct PrototypeApp {
     pub sort_index: usize,
     pub stacking_enabled: bool,
     pub favorites_only: bool,
+    pub favorite_group_filter: String,
+    pub scope_rel_path: String,
+    pub gallery_root_label: String,
+    pub gallery_sub_label: String,
     pub date_preset: String,
     pub date_start: String,
     pub date_end: String,
+    pub filter_date_start: String,
+    pub filter_date_end: String,
+    pub filter_size_min: String,
+    pub filter_size_max: String,
+    pub filter_min_w: String,
+    pub filter_min_h: String,
+    pub filter_panel_open: bool,
+    pub thumb_size: f32,
+    pub sidebar_tree_scroll: f32,
+    pub expanded_folders: HashSet<String>,
+    pub folder_tree_key: String,
+    pub default_folder_tree: Vec<FolderNode>,
+    pub custom_folder_trees: Vec<proto_tree::CustomFolderTree>,
+    pub archive_folder_tree: Vec<FolderNode>,
     pub model_filter: String,
     pub lora_filter: String,
     pub favorites: Vec<FavoriteGroup>,
@@ -1947,6 +2031,9 @@ impl PrototypeApp {
             lightbox_overview_scroll: 0.0,
             lightbox_overview_cache_key: String::new(),
             lightbox_overview_entries: Vec::new(),
+            lightbox_zoom: 1.0,
+            lightbox_zoom_offset: Vec2::ZERO,
+            lightbox_zoom_dragging: false,
             gallery_scroll: 0.0,
             home_recent: Vec::new(),
             home_stats: None,
@@ -1988,9 +2075,27 @@ impl PrototypeApp {
             sort_index: 0,
             stacking_enabled,
             favorites_only: false,
+            favorite_group_filter: String::new(),
+            scope_rel_path: String::new(),
+            gallery_root_label: "默认目录".to_owned(),
+            gallery_sub_label: String::new(),
             date_preset: String::new(),
             date_start: String::new(),
             date_end: String::new(),
+            filter_date_start: String::new(),
+            filter_date_end: String::new(),
+            filter_size_min: String::new(),
+            filter_size_max: String::new(),
+            filter_min_w: String::new(),
+            filter_min_h: String::new(),
+            filter_panel_open: false,
+            thumb_size: 300.0,
+            sidebar_tree_scroll: 0.0,
+            expanded_folders: HashSet::new(),
+            folder_tree_key: String::new(),
+            default_folder_tree: Vec::new(),
+            custom_folder_trees: Vec::new(),
+            archive_folder_tree: Vec::new(),
             model_filter: String::new(),
             lora_filter: String::new(),
             favorites: Vec::new(),
@@ -2237,14 +2342,34 @@ impl PrototypeApp {
 
     pub fn build_query(&self, page: u32, page_size: u32) -> PageQuery {
         let (sort_by, sort_order, _) = SORT_MODES[self.sort_index.min(SORT_MODES.len() - 1)];
+        let default_root = !self.favorites_only
+            && (self.gallery_root_label.trim().is_empty() || self.gallery_root_label == "默认目录");
+        let mut excluded_prefixes = Vec::new();
+        let mut exclude_strict_date_folders = false;
+        if default_root {
+            for root in self
+                .custom_roots
+                .iter()
+                .filter(|root| root.enabled && root.id != "builtin-date-archive")
+            {
+                let prefix = normalize_rel_path(&root.path);
+                if !prefix.is_empty() {
+                    excluded_prefixes.push(prefix);
+                }
+            }
+            exclude_strict_date_folders = self
+                .custom_roots
+                .iter()
+                .any(|root| root.enabled && root.id == "builtin-date-archive");
+        }
         PageQuery {
             sort_by: sort_by.to_owned(),
             sort_order: sort_order.to_owned(),
             page,
             page_size,
-            scope_rel_path: String::new(),
+            scope_rel_path: self.scope_rel_path.clone(),
             favorites_only: self.favorites_only,
-            favorite_group_id: String::new(),
+            favorite_group_id: self.favorite_group_filter.clone(),
             search_query: self.search_query.clone(),
             active_tag_id: String::new(),
             active_model_filter: self.model_filter.clone(),
@@ -2253,6 +2378,14 @@ impl PrototypeApp {
             active_date_start: self.date_start.clone(),
             active_date_end: self.date_end.clone(),
             stacking_enabled: self.stacking_enabled,
+            filter_date_start: self.filter_date_start.clone(),
+            filter_date_end: self.filter_date_end.clone(),
+            filter_size_min_mb: self.filter_size_min.trim().parse::<f64>().ok(),
+            filter_size_max_mb: self.filter_size_max.trim().parse::<f64>().ok(),
+            filter_min_width: self.filter_min_w.trim().parse::<u32>().ok(),
+            filter_min_height: self.filter_min_h.trim().parse::<u32>().ok(),
+            excluded_prefixes,
+            exclude_strict_date_folders,
         }
     }
 
@@ -2279,6 +2412,7 @@ impl PrototypeApp {
     }
 
     pub fn refresh_page(&mut self, _ctx: &Context) {
+        self.rebuild_folder_trees();
         let query = self.build_query(self.page, self.page_size());
         let result = {
             let context = PageFilterContext {
@@ -2869,6 +3003,9 @@ impl PrototypeApp {
         self.lightbox_items = list;
         self.lightbox_index = index;
         self.lightbox_stack_index = stack_index;
+        self.lightbox_zoom = 1.0;
+        self.lightbox_zoom_offset = Vec2::ZERO;
+        self.lightbox_zoom_dragging = false;
         self.lightbox_return = if self.gate == GateScreen::Home {
             GateScreen::Home
         } else {
@@ -4456,6 +4593,86 @@ impl PrototypeApp {
                     }
                     _ => {}
                 }
+            }
+            CaptureAction::GalleryResetRoot => {
+                self.select_default_root(ctx);
+            }
+            CaptureAction::GalleryFolderSelect => {
+                self.select_default_root(ctx);
+                let tree = self.default_folder_tree.clone();
+                fn find_leaf(nodes: &[comfy_core::gallery::FolderNode]) -> Option<String> {
+                    for node in nodes {
+                        if node.children.is_empty() && !node.rel_path.is_empty() {
+                            return Some(node.rel_path.clone());
+                        }
+                        if let Some(found) = find_leaf(&node.children) {
+                            return Some(found);
+                        }
+                    }
+                    None
+                }
+                if let Some(rel_path) = find_leaf(&tree) {
+                    self.expanded_folders.insert(
+                        rel_path
+                            .rsplit_once('/')
+                            .map(|(parent, _)| parent.to_owned())
+                            .unwrap_or_default(),
+                    );
+                    self.select_folder_node(ctx, "默认目录", &tree, &rel_path);
+                }
+            }
+            CaptureAction::GalleryFilterPanel => {
+                self.select_default_root(ctx);
+                self.filter_panel_open = true;
+            }
+            CaptureAction::GalleryFilterApply => {
+                self.select_default_root(ctx);
+                self.filter_date_start = "2026-12-22".to_owned();
+                self.filter_date_end = "2026-12-23".to_owned();
+                self.filter_panel_open = false;
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
+            CaptureAction::GalleryFavoritesGroup => {
+                self.filter_date_start.clear();
+                self.filter_date_end.clear();
+                self.filter_size_min.clear();
+                self.filter_size_max.clear();
+                self.filter_min_w.clear();
+                self.filter_min_h.clear();
+                let group_id = self
+                    .favorites
+                    .iter()
+                    .find(|group| !group.paths.is_empty())
+                    .map(|group| group.id.clone());
+                if let Some(group_id) = group_id {
+                    self.select_favorite_group(ctx, &group_id);
+                } else {
+                    self.select_favorites_root(ctx);
+                }
+            }
+            CaptureAction::GalleryCustomRoot => {
+                self.filter_date_start.clear();
+                self.filter_date_end.clear();
+                self.filter_size_min.clear();
+                self.filter_size_max.clear();
+                self.filter_min_w.clear();
+                self.filter_min_h.clear();
+                let root = self
+                    .custom_roots
+                    .iter()
+                    .find(|root| root.enabled && root.id != "builtin-date-archive")
+                    .cloned();
+                if let Some(root) = root {
+                    self.select_custom_root(ctx, &root);
+                }
+            }
+            CaptureAction::LightboxZoom => {
+                let first = self.first_rel_path();
+                self.open_lightbox(ctx, &first);
+                self.lightbox_zoom = 1.6;
+                self.lightbox_zoom_offset = Vec2::new(36.0, 18.0);
             }
             CaptureAction::StackingToggle => {
                 self.stacking_enabled = !self.stacking_enabled;
