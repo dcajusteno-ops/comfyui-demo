@@ -899,6 +899,267 @@ impl PrototypeApp {
 
     /// Draws custom roots, folder tree and favorite groups in the sidebar.
     /// Returns the new y cursor.
+    fn default_root_count(&self) -> usize {
+        let mut enabled: Vec<CustomRoot> = self
+            .custom_roots
+            .iter()
+            .filter(|root| root.enabled)
+            .cloned()
+            .collect();
+        enabled.sort_by_key(|root| root.order);
+        let folder_roots: Vec<&CustomRoot> = enabled
+            .iter()
+            .filter(|root| root.id != "builtin-date-archive")
+            .collect();
+        let exclude_prefixes: Vec<String> = folder_roots
+            .iter()
+            .map(|root| normalize_rel_path(&root.path))
+            .filter(|prefix| !prefix.is_empty())
+            .collect();
+        let has_archive = enabled.iter().any(|root| root.id == "builtin-date-archive");
+        self.all_items
+            .iter()
+            .filter(|image| {
+                let rel_path = normalize_rel_path(&image.rel_path);
+                if exclude_prefixes
+                    .iter()
+                    .any(|prefix| under_prefix(&rel_path, prefix))
+                {
+                    return false;
+                }
+                if has_archive {
+                    let folder = rel_path
+                        .rsplit_once('/')
+                        .map(|(folder, _)| folder)
+                        .unwrap_or("");
+                    if is_strict_date_folder(folder) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .count()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sidebar_root_row(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        y: f32,
+        icon: &str,
+        label: &str,
+        count: usize,
+        active: bool,
+        id: &str,
+    ) -> bool {
+        let theme = self.theme.clone();
+        let row = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, y),
+            Vec2::new(rect.width() - 20.0, 30.0),
+        );
+        let response = ui.interact(row, Id::unique(("sidebar-root", id)), Sense::click());
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if active {
+            widgets::fill_rounded(painter, row, 8.0, theme.accent());
+        } else if response.hovered() {
+            widgets::fill_rounded(painter, row, 8.0, theme.accent().gamma_multiply(0.55));
+        }
+        self.paint_icon(
+            ctx,
+            painter,
+            icon,
+            Rect::from_center_size(
+                egui::pos2(row.left() + 16.0, row.center().y),
+                Vec2::splat(15.0),
+            ),
+            if active {
+                theme.primary()
+            } else {
+                theme.muted_fg()
+            },
+        );
+        let name_galley = widgets::single_line(
+            painter,
+            label,
+            if active {
+                fonts::bold(12.5)
+            } else {
+                fonts::regular(12.5)
+            },
+            theme.fg(),
+            row.width() - 56.0,
+        );
+        painter.galley(
+            egui::pos2(
+                row.left() + 32.0,
+                row.center().y - name_galley.size().y / 2.0,
+            ),
+            name_galley,
+            theme.fg(),
+        );
+        painter.text(
+            egui::pos2(row.right() - 8.0, row.center().y),
+            Align2::RIGHT_CENTER,
+            count.to_string(),
+            fonts::mono(10.0),
+            theme.muted_fg(),
+        );
+        response.clicked()
+    }
+
+    fn draw_sidebar_favorites_children(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        y: f32,
+        theme: &comfy_ui::theme::Theme,
+    ) -> f32 {
+        let limit = rect.bottom() - 150.0;
+        let mut rows: Vec<(String, String, usize)> = Vec::new();
+        let total: usize = self.favorites.iter().map(|group| group.paths.len()).sum();
+        rows.push(("".to_owned(), "全部收藏".to_owned(), total));
+        for group in &self.favorites {
+            rows.push((group.id.clone(), group.name.clone(), group.paths.len()));
+        }
+        let row_h = 26.0;
+        let content_h = rows.len() as f32 * row_h;
+        let tree_height = content_h.min(132.0).min((limit - y).max(0.0));
+        if tree_height < row_h {
+            return y;
+        }
+        let tree_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, y),
+            Vec2::new(rect.width() - 20.0, tree_height),
+        );
+        let child_left = tree_rect.left() + 12.0;
+        let child_width = tree_rect.width() - 12.0;
+        let max_scroll = (content_h - tree_rect.height()).max(0.0);
+        if let Some(pointer) = ctx.pointer_hover_pos() {
+            if tree_rect.contains(pointer) {
+                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                if delta.abs() > 0.0 {
+                    self.sidebar_tree_scroll =
+                        (self.sidebar_tree_scroll - delta).clamp(0.0, max_scroll);
+                }
+            }
+        }
+        self.sidebar_tree_scroll = self.sidebar_tree_scroll.clamp(0.0, max_scroll);
+        let tree_painter = painter.with_clip_rect(tree_rect);
+        let mut clicked_group: Option<String> = None;
+        for (index, (group_id, name, count)) in rows.iter().enumerate() {
+            let row_y = tree_rect.top() + index as f32 * row_h - self.sidebar_tree_scroll;
+            let row =
+                Rect::from_min_size(egui::pos2(child_left, row_y), Vec2::new(child_width, row_h));
+            if row.bottom() < tree_rect.top() || row.top() > tree_rect.bottom() {
+                continue;
+            }
+            let response = ui.interact(
+                row,
+                Id::unique(("sidebar-fav-group", group_id)),
+                Sense::click(),
+            );
+            if response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let active = self.favorite_group_filter == *group_id;
+            if active {
+                widgets::fill_rounded(&tree_painter, row, 7.0, theme.accent());
+            } else if response.hovered() {
+                widgets::fill_rounded(&tree_painter, row, 7.0, theme.accent().gamma_multiply(0.55));
+            }
+            let name_galley = widgets::single_line(
+                &tree_painter,
+                name,
+                if active {
+                    fonts::bold(11.5)
+                } else {
+                    fonts::regular(11.5)
+                },
+                theme.fg(),
+                row.width() - 48.0,
+            );
+            tree_painter.galley(
+                egui::pos2(
+                    row.left() + 8.0,
+                    row.center().y - name_galley.size().y / 2.0,
+                ),
+                name_galley,
+                theme.fg(),
+            );
+            tree_painter.text(
+                egui::pos2(row.right() - 8.0, row.center().y),
+                Align2::RIGHT_CENTER,
+                count.to_string(),
+                fonts::mono(10.0),
+                theme.muted_fg(),
+            );
+            if response.clicked() {
+                clicked_group = Some(group_id.clone());
+            }
+        }
+        if let Some(group_id) = clicked_group {
+            if group_id.is_empty() {
+                self.select_favorites_root(ctx);
+            } else {
+                self.select_favorite_group(ctx, &group_id);
+            }
+        }
+        tree_rect.bottom() + 6.0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_sidebar_folder_children(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        y: f32,
+        root_label: &str,
+        tree: &[FolderNode],
+        theme: &comfy_ui::theme::Theme,
+    ) -> f32 {
+        let limit = rect.bottom() - 150.0;
+        fn visible_rows(
+            nodes: &[FolderNode],
+            expanded: &std::collections::HashSet<String>,
+        ) -> usize {
+            let mut count = 0usize;
+            for node in nodes {
+                count += 1;
+                let key = if node.rel_path.is_empty() {
+                    &node.name
+                } else {
+                    &node.rel_path
+                };
+                if expanded.contains(key) {
+                    count += visible_rows(&node.children, expanded);
+                }
+            }
+            count
+        }
+        let rows = visible_rows(tree, &self.expanded_folders);
+        if rows == 0 {
+            return y;
+        }
+        let tree_height = (rows as f32 * 26.0).min(132.0).min((limit - y).max(0.0));
+        if tree_height < 26.0 {
+            return y;
+        }
+        let tree_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, y),
+            Vec2::new(rect.width() - 20.0, tree_height),
+        );
+        self.draw_tree_rows(ctx, ui, tree_rect, root_label, tree, theme);
+        tree_rect.bottom() + 6.0
+    }
+
     pub fn draw_sidebar_tree(
         &mut self,
         ctx: &Context,
@@ -912,8 +1173,54 @@ impl PrototypeApp {
         }
         let theme = self.theme.clone();
         let mut y = y_start;
-        if self.gate != GateScreen::Gallery && self.custom_roots.iter().all(|root| !root.enabled) {
-            return y_start;
+        let limit = rect.bottom() - 150.0;
+        if y + 30.0 > limit {
+            return y;
+        }
+        let favorites_count: usize = self.favorites.iter().map(|group| group.paths.len()).sum();
+        let favorites_active = self.gate == GateScreen::Gallery && self.favorites_only;
+        if self.sidebar_root_row(
+            ctx,
+            ui,
+            painter,
+            rect,
+            y,
+            "Heart",
+            "收藏夹",
+            favorites_count,
+            favorites_active,
+            "favorites",
+        ) {
+            self.select_favorites_root(ctx);
+        }
+        y += 32.0;
+        if favorites_active {
+            y = self.draw_sidebar_favorites_children(ctx, ui, painter, rect, y, &theme);
+        }
+        if y + 30.0 <= limit {
+            let default_active = self.gate == GateScreen::Gallery
+                && !self.favorites_only
+                && (self.gallery_root_label == "默认目录" || self.gallery_root_label.is_empty());
+            let default_count = self.default_root_count();
+            if self.sidebar_root_row(
+                ctx,
+                ui,
+                painter,
+                rect,
+                y,
+                "FolderOpen",
+                "默认目录",
+                default_count,
+                default_active,
+                "default",
+            ) {
+                self.select_default_root(ctx);
+            }
+            y += 32.0;
+            if default_active {
+                let tree = self.default_folder_tree.clone();
+                y = self.draw_sidebar_folder_children(ctx, ui, rect, y, "默认目录", &tree, &theme);
+            }
         }
         let mut enabled: Vec<CustomRoot> = self
             .custom_roots
@@ -924,223 +1231,50 @@ impl PrototypeApp {
         enabled.sort_by_key(|root| root.order);
         let mut select_root: Option<CustomRoot> = None;
         for root in &enabled {
-            if y + 28.0 > rect.bottom() - 150.0 {
+            if y + 30.0 > limit {
                 break;
             }
-            let row = Rect::from_min_size(
-                egui::pos2(rect.left() + 10.0, y),
-                Vec2::new(rect.width() - 20.0, 28.0),
-            );
-            let response = ui.interact(
-                row,
-                Id::unique(("sidebar-custom-root", &root.id)),
-                Sense::click(),
-            );
-            if response.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
             let active = self.gate == GateScreen::Gallery
-                && self.gallery_root_label == root.name
-                && !self.favorites_only;
-            if active {
-                widgets::fill_rounded(painter, row, 8.0, theme.accent());
-            } else if response.hovered() {
-                widgets::fill_rounded(painter, row, 8.0, theme.accent().gamma_multiply(0.55));
-            }
+                && !self.favorites_only
+                && self.gallery_root_label == root.name;
             let icon = if root.icon.is_empty() {
                 "FolderSymlink"
             } else {
                 root.icon.as_str()
             };
-            self.paint_icon(
+            let count = self.custom_root_count(root);
+            if self.sidebar_root_row(
                 ctx,
+                ui,
                 painter,
+                rect,
+                y,
                 icon,
-                Rect::from_center_size(
-                    egui::pos2(row.left() + 16.0, row.center().y),
-                    Vec2::splat(14.0),
-                ),
-                if active { theme.fg() } else { theme.muted_fg() },
-            );
-            let name_galley = widgets::single_line(
-                painter,
                 &root.name,
-                if active {
-                    fonts::bold(12.0)
-                } else {
-                    fonts::regular(12.0)
-                },
-                theme.fg(),
-                row.width() - 56.0,
-            );
-            painter.galley(
-                egui::pos2(
-                    row.left() + 30.0,
-                    row.center().y - name_galley.size().y / 2.0,
-                ),
-                name_galley,
-                theme.fg(),
-            );
-            painter.text(
-                egui::pos2(row.right() - 8.0, row.center().y),
-                Align2::RIGHT_CENTER,
-                self.custom_root_count(root).to_string(),
-                fonts::mono(10.0),
-                theme.muted_fg(),
-            );
-            if response.clicked() {
+                count,
+                active,
+                &format!("custom-{}", root.id),
+            ) {
                 select_root = Some(root.clone());
             }
-            y += 30.0;
+            y += 32.0;
+            if active {
+                let tree = if root.id == "builtin-date-archive" {
+                    self.archive_folder_tree.clone()
+                } else {
+                    self.custom_folder_trees
+                        .iter()
+                        .find(|tree| tree.name == root.name)
+                        .map(|tree| tree.children.clone())
+                        .unwrap_or_default()
+                };
+                y = self.draw_sidebar_folder_children(ctx, ui, rect, y, &root.name, &tree, &theme);
+            }
         }
         if let Some(root) = select_root {
             self.select_custom_root(ctx, &root);
             return y;
         }
-        if self.gate != GateScreen::Gallery {
-            return y;
-        }
-        let has_tree = if self.favorites_only {
-            !self.favorites.is_empty() || self.favorites.iter().any(|group| !group.paths.is_empty())
-        } else if self.gallery_root_label == "默认目录" || self.gallery_root_label.is_empty() {
-            !self.default_folder_tree.is_empty()
-        } else if let Some(custom) = self
-            .custom_folder_trees
-            .iter()
-            .find(|tree| tree.name == self.gallery_root_label)
-        {
-            !custom.children.is_empty()
-        } else {
-            self.custom_roots.iter().any(|root| {
-                root.id == "builtin-date-archive" && root.name == self.gallery_root_label
-            }) && !self.archive_folder_tree.is_empty()
-        };
-        if !has_tree {
-            return y;
-        }
-
-        let tree_top = y + 2.0;
-        let tree_height = 132.0_f32.min((rect.bottom() - 150.0 - tree_top).max(0.0));
-        if tree_height < 30.0 {
-            return y;
-        }
-        let tree_rect = Rect::from_min_size(
-            egui::pos2(rect.left() + 10.0, tree_top),
-            Vec2::new(rect.width() - 20.0, tree_height),
-        );
-        if self.gate == GateScreen::Gallery && self.favorites_only {
-            let mut rows: Vec<(String, String, usize)> = Vec::new();
-            let total: usize = self.favorites.iter().map(|group| group.paths.len()).sum();
-            rows.push(("".to_owned(), "全部收藏".to_owned(), total));
-            for group in &self.favorites {
-                rows.push((group.id.clone(), group.name.clone(), group.paths.len()));
-            }
-            let row_h = 26.0;
-            let content_h = rows.len() as f32 * row_h;
-            let max_scroll = (content_h - tree_rect.height()).max(0.0);
-            if let Some(pointer) = ctx.pointer_hover_pos() {
-                if tree_rect.contains(pointer) {
-                    let delta = ctx.input(|input| input.smooth_scroll_delta.y);
-                    if delta.abs() > 0.0 {
-                        self.sidebar_tree_scroll =
-                            (self.sidebar_tree_scroll - delta).clamp(0.0, max_scroll);
-                    }
-                }
-            }
-            self.sidebar_tree_scroll = self.sidebar_tree_scroll.clamp(0.0, max_scroll);
-            let tree_painter = painter.with_clip_rect(tree_rect);
-            let mut clicked_group: Option<String> = None;
-            for (index, (group_id, name, count)) in rows.iter().enumerate() {
-                let row_y = tree_rect.top() + index as f32 * row_h - self.sidebar_tree_scroll;
-                let row = Rect::from_min_size(
-                    egui::pos2(tree_rect.left(), row_y),
-                    Vec2::new(tree_rect.width(), row_h),
-                );
-                if row.bottom() < tree_rect.top() || row.top() > tree_rect.bottom() {
-                    continue;
-                }
-                let response = ui.interact(
-                    row,
-                    Id::unique(("sidebar-fav-group", group_id)),
-                    Sense::click(),
-                );
-                if response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                let active = self.favorite_group_filter == *group_id;
-                if active {
-                    widgets::fill_rounded(&tree_painter, row, 7.0, theme.accent());
-                } else if response.hovered() {
-                    widgets::fill_rounded(
-                        &tree_painter,
-                        row,
-                        7.0,
-                        theme.accent().gamma_multiply(0.55),
-                    );
-                }
-                let name_galley = widgets::single_line(
-                    &tree_painter,
-                    name,
-                    if active {
-                        fonts::bold(11.5)
-                    } else {
-                        fonts::regular(11.5)
-                    },
-                    theme.fg(),
-                    row.width() - 48.0,
-                );
-                tree_painter.galley(
-                    egui::pos2(
-                        row.left() + 8.0,
-                        row.center().y - name_galley.size().y / 2.0,
-                    ),
-                    name_galley,
-                    theme.fg(),
-                );
-                tree_painter.text(
-                    egui::pos2(row.right() - 8.0, row.center().y),
-                    Align2::RIGHT_CENTER,
-                    count.to_string(),
-                    fonts::mono(10.0),
-                    theme.muted_fg(),
-                );
-                if response.clicked() {
-                    clicked_group = Some(group_id.clone());
-                }
-            }
-            if let Some(group_id) = clicked_group {
-                if group_id.is_empty() {
-                    self.select_favorites_root(ctx);
-                } else {
-                    self.select_favorite_group(ctx, &group_id);
-                }
-            }
-            return tree_rect.bottom() + 6.0;
-        }
-        if self.gate == GateScreen::Gallery {
-            if self.gallery_root_label == "默认目录" || self.gallery_root_label.is_empty() {
-                let tree = self.default_folder_tree.clone();
-                self.draw_tree_rows(ctx, ui, tree_rect, "默认目录", &tree, &theme);
-            } else if let Some(custom) = self
-                .custom_folder_trees
-                .iter()
-                .find(|tree| tree.name == self.gallery_root_label)
-                .cloned()
-            {
-                let label = custom.name.clone();
-                self.draw_tree_rows(ctx, ui, tree_rect, &label, &custom.children, &theme);
-            } else if let Some(archive) = self
-                .custom_roots
-                .iter()
-                .find(|root| {
-                    root.id == "builtin-date-archive" && root.name == self.gallery_root_label
-                })
-                .cloned()
-            {
-                let tree = self.archive_folder_tree.clone();
-                self.draw_tree_rows(ctx, ui, tree_rect, &archive.name, &tree, &theme);
-            }
-        }
-        tree_rect.bottom() + 6.0
+        y
     }
 }

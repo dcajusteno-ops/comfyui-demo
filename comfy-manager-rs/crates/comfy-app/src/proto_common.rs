@@ -47,39 +47,9 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
         target: GateScreen::Home,
     },
     SidebarItem {
-        icon: "FolderOpen",
-        label: "默认目录",
-        target: GateScreen::Gallery,
-    },
-    SidebarItem {
         icon: "Calendar",
         label: "日期产出",
         target: GateScreen::DateWorkbench,
-    },
-    SidebarItem {
-        icon: "Heart",
-        label: "收藏夹",
-        target: GateScreen::Gallery,
-    },
-    SidebarItem {
-        icon: "LayoutGrid",
-        label: "数据视界",
-        target: GateScreen::Statistics,
-    },
-    SidebarItem {
-        icon: "MessageCircle",
-        label: "提示词助手",
-        target: GateScreen::Prompt,
-    },
-    SidebarItem {
-        icon: "Workflow",
-        label: "自动规则",
-        target: GateScreen::AutoRules,
-    },
-    SidebarItem {
-        icon: "Book",
-        label: "内置文档",
-        target: GateScreen::Documentation,
     },
 ];
 
@@ -939,6 +909,65 @@ impl PrototypeApp {
                 .collect();
             enabled_roots.sort_by_key(|root| root.order);
             let mut root_y = y + 4.0;
+            let pseudo_roots = [
+                (
+                    "default",
+                    "默认目录",
+                    "FolderOpen",
+                    self.gate == GateScreen::Gallery
+                        && !self.favorites_only
+                        && (self.gallery_root_label == "默认目录"
+                            || self.gallery_root_label.is_empty()),
+                ),
+                (
+                    "favorites",
+                    "收藏夹",
+                    "Heart",
+                    self.gate == GateScreen::Gallery && self.favorites_only,
+                ),
+            ];
+            for (id, label, icon, active) in pseudo_roots {
+                if root_y + 36.0 > rect.bottom() - 150.0 {
+                    break;
+                }
+                let row = Rect::from_min_size(
+                    egui::pos2(rect.center().x - 18.0, root_y),
+                    Vec2::splat(36.0),
+                );
+                let response = ui.interact(
+                    row,
+                    Id::unique(("sidebar-collapsed-root", id)),
+                    Sense::click(),
+                );
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    hovered_root = Some((label.to_owned(), row.top()));
+                }
+                if active || response.hovered() {
+                    widgets::fill_rounded(&painter, row, 10.0, theme.accent());
+                }
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    icon,
+                    Rect::from_center_size(row.center(), Vec2::splat(16.0)),
+                    if active || response.hovered() {
+                        theme.fg()
+                    } else {
+                        theme.muted_fg()
+                    },
+                );
+                if response.clicked() {
+                    self.sidebar_hover_root = None;
+                    self.sidebar_hover_pinned = false;
+                    if id == "default" {
+                        self.select_default_root(ctx);
+                    } else {
+                        self.select_favorites_root(ctx);
+                    }
+                }
+                root_y += 38.0;
+            }
             for root in &enabled_roots {
                 if root_y + 36.0 > rect.bottom() - 150.0 {
                     break;
