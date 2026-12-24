@@ -859,7 +859,10 @@ impl PrototypeApp {
         y += 30.0;
 
         let row_h = 44.0;
-        let max_rows = (((card.bottom() - 16.0 - y) / row_h).floor().max(0.0)) as usize;
+        let organize_h = 74.0;
+        let max_rows = (((card.bottom() - 16.0 - organize_h - y) / row_h)
+            .floor()
+            .max(0.0)) as usize;
         for (index, root) in roots.iter().take(max_rows).enumerate() {
             let row_top = y + index as f32 * row_h;
             if index > 0 {
@@ -933,6 +936,32 @@ impl PrototypeApp {
                     }
                 }
             }
+        }
+        let organize_top = card.bottom() - organize_h;
+        painter.line_segment(
+            [egui::pos2(x, organize_top), egui::pos2(right, organize_top)],
+            Stroke::new(1.0, theme.border()),
+        );
+        painter.text(
+            egui::pos2(x, organize_top + 22.0),
+            Align2::LEFT_CENTER,
+            "按照日期整理文件",
+            fonts::bold(13.0),
+            theme.fg(),
+        );
+        painter.text(
+            egui::pos2(x, organize_top + 44.0),
+            Align2::LEFT_CENTER,
+            "把根目录下的散落图片整理到日期目录，便于归档查看。",
+            fonts::regular(11.0),
+            theme.muted_fg(),
+        );
+        let organize_rect = Rect::from_min_size(
+            egui::pos2(right - 140.0, organize_top + 18.0),
+            Vec2::new(140.0, 32.0),
+        );
+        if self.settings_button(ctx, ui, organize_rect, "按日期整理文件", true, false) {
+            self.modal = Some(Modal::ConfirmOrganize);
         }
     }
 

@@ -88,3 +88,41 @@ pub fn open_path(path: &Path) -> bool {
     let result = Command::new("xdg-open").arg(path).spawn();
     result.is_ok()
 }
+
+/// Reveals a file in the system file manager (Windows Explorer `/select,<path>`).
+pub fn reveal_path(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let query = format!("/select,{}", path.display());
+        Command::new("explorer").arg(query).spawn().is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg("-R").arg(path).spawn().is_ok()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let parent = path.parent().unwrap_or(path);
+        Command::new("xdg-open").arg(parent).spawn().is_ok()
+    }
+}
+
+/// Opens a file with the system default application.
+pub fn open_file(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        Command::new("rundll32")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(path)
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg(path).spawn().is_ok()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open").arg(path).spawn().is_ok()
+    }
+}

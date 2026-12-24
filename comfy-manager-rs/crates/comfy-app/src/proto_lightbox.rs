@@ -183,7 +183,7 @@ impl PrototypeApp {
         );
 
         let favorite = self.is_favorite(&item.rel_path);
-        let toolbar_icons = ["Heart", "Copy", "Info", "Trash2"];
+        let toolbar_icons = ["Heart", "FileImage", "Copy", "Info", "Trash2"];
         let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
             let center = egui::pos2(
@@ -220,6 +220,9 @@ impl PrototypeApp {
             Some("Heart") => {
                 self.toggle_favorite(&item.rel_path);
                 self.refresh_page(ctx);
+            }
+            Some("FileImage") => {
+                self.open_image_location(&item.rel_path);
             }
             Some("Copy") => {
                 if !positive.starts_with('（') {

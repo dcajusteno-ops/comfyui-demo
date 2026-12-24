@@ -1,9 +1,12 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Result};
+use chrono::Local;
 
 use crate::auto_rules::move_managed_image_to_folder;
-use crate::paths::{is_sub_path, normalize_rel_path, relative_to_root, resolve_root_path};
+use crate::paths::{
+    is_image_ext, is_sub_path, normalize_rel_path, relative_to_root, resolve_root_path,
+};
 
 fn has_drive_prefix(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -113,6 +116,195 @@ pub fn export_images(
         success_count += 1;
     }
     Ok(success_count)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UploadResult {
+    pub count: usize,
+    pub errors: Vec<String>,
+    pub imported_rel_paths: Vec<String>,
+}
+
+fn split_name_ext(file_name: &str) -> (&str, &str) {
+    match file_name.rfind('.') {
+        Some(index) if index > 0 => (&file_name[..index], &file_name[index..]),
+        _ => (file_name, ""),
+    }
+}
+
+/// Copies external image files into the output directory (or a target folder under root).
+/// Mirrors Go `UploadImages`: skips directories, rejects non-images, appends a timestamp on collision.
+pub fn upload_images(
+    root_dir: &Path,
+    output_dir: &Path,
+    paths: &[PathBuf],
+    target_folder: &str,
+) -> Result<UploadResult> {
+    let target_path = if target_folder.trim().is_empty() {
+        output_dir.to_path_buf()
+    } else {
+        resolve_root_path(root_dir, target_folder)?
+    };
+    std::fs::create_dir_all(&target_path)?;
+    let mut result = UploadResult::default();
+    for src_path in paths {
+        let file_name = src_path
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let meta = match std::fs::metadata(src_path) {
+            Ok(meta) => meta,
+            Err(_) => {
+                result.errors.push(format!("{file_name}: file not found"));
+                continue;
+            }
+        };
+        let ext = src_path
+            .extension()
+            .map(|value| format!(".{}", value.to_string_lossy().to_lowercase()))
+            .unwrap_or_default();
+        if !is_image_ext(&ext) {
+            result
+                .errors
+                .push(format!("{file_name}: not an image file"));
+            continue;
+        }
+        if meta.is_dir() {
+            continue;
+        }
+        let mut dest_path = target_path.join(&file_name);
+        if dest_path.exists() {
+            let (base, ext_part) = split_name_ext(&file_name);
+            let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+            dest_path = target_path.join(format!("{base}_{timestamp}{ext_part}"));
+        }
+        if std::fs::copy(src_path, &dest_path).is_err() {
+            result.errors.push(format!("{file_name}: copy failed"));
+            continue;
+        }
+        result.count += 1;
+        if let Some(rel) = relative_to_root(root_dir, &dest_path) {
+            result.imported_rel_paths.push(rel);
+        }
+    }
+    Ok(result)
+}
+
+/// Moves root-level images in the output directory into `YYYY/MM` (or `YYYY` when mode == "year").
+pub fn organize_files(output_dir: &Path, mode: &str) -> Result<usize> {
+    let entries = std::fs::read_dir(output_dir)?;
+    let mut organized = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            continue;
+        }
+        let Some(file_name) = path
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+        else {
+            continue;
+        };
+        let ext = path
+            .extension()
+            .map(|value| format!(".{}", value.to_string_lossy().to_lowercase()))
+            .unwrap_or_default();
+        if !is_image_ext(&ext) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let mod_time = meta
+            .modified()
+            .map(chrono::DateTime::<Local>::from)
+            .unwrap_or_else(|_| Local::now());
+        let year = mod_time.format("%Y").to_string();
+        let month = mod_time.format("%m").to_string();
+        let target_rel = if mode == "year" {
+            year
+        } else {
+            format!("{year}/{month}")
+        };
+        let target_dir = output_dir.join(target_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        std::fs::create_dir_all(&target_dir)?;
+        let mut dest_path = target_dir.join(&file_name);
+        if dest_path.exists() {
+            let (base, ext_part) = split_name_ext(&file_name);
+            let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+            dest_path = target_dir.join(format!("{base}_{timestamp}{ext_part}"));
+        }
+        if std::fs::rename(&path, &dest_path).is_err() {
+            if std::fs::copy(&path, &dest_path).is_ok() {
+                let _ = std::fs::remove_file(&path);
+            } else {
+                continue;
+            }
+        }
+        organized += 1;
+    }
+    Ok(organized)
+}
+
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(stripped) = text.strip_prefix(r"\\?\") {
+        if !stripped.starts_with("UNC\\") {
+            return PathBuf::from(stripped);
+        }
+    }
+    path
+}
+
+/// Resolves an absolute path to a normalized path relative to the bound root directory.
+pub fn get_relative_path(root_dir: &Path, abs_path: &str) -> Result<String> {
+    let cleaned = abs_path.trim();
+    if cleaned.is_empty() {
+        bail!("path is empty");
+    }
+    let raw = PathBuf::from(cleaned);
+    let absolute = if raw.is_absolute() {
+        raw
+    } else {
+        std::env::current_dir()?.join(raw)
+    };
+    let canonical = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    let canonical = strip_verbatim(canonical);
+    if !is_sub_path(root_dir, &canonical) {
+        bail!("path is outside the root directory");
+    }
+    Ok(relative_to_root(root_dir, &canonical).unwrap_or_default())
+}
+
+/// Lists immediate sub-folders under `rel_path` (or root when empty), skipping ignored directories.
+pub fn get_sub_folders(root_dir: &Path, rel_path: &str) -> Result<Vec<String>> {
+    let base = if rel_path.trim().is_empty() {
+        root_dir.to_path_buf()
+    } else {
+        resolve_root_path(root_dir, rel_path)?
+    };
+    let mut folders = Vec::new();
+    for entry in std::fs::read_dir(&base)? {
+        let entry = entry?;
+        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if matches!(
+            name.as_str(),
+            "node_modules" | ".git" | ".trash" | "desktop-source"
+        ) {
+            continue;
+        }
+        let folder_rel = if rel_path.trim().is_empty() {
+            name
+        } else {
+            format!("{}/{}", normalize_rel_path(rel_path), name)
+        };
+        folders.push(folder_rel);
+    }
+    folders.sort();
+    Ok(folders)
 }
 
 #[cfg(test)]
@@ -238,6 +430,84 @@ mod tests {
         assert!(moved_target.join("a.png").exists());
         assert!(!root.join("sub/a.png").exists());
         assert!(export_images(&root, &paths, "  ", false).is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn upload_images_copies_and_reports_errors() {
+        let base = temp_dir("upload");
+        let root = base.join("root");
+        let output = root.join("output");
+        let src_dir = base.join("src");
+        fs::create_dir_all(&output).unwrap();
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::write(src_dir.join("new.png"), b"png").unwrap();
+        fs::write(src_dir.join("note.txt"), b"txt").unwrap();
+        fs::write(output.join("new.png"), b"old").unwrap();
+        let result = upload_images(
+            &root,
+            &output,
+            &[
+                src_dir.join("new.png"),
+                src_dir.join("note.txt"),
+                src_dir.join("missing.png"),
+            ],
+            "",
+        )
+        .unwrap();
+        assert_eq!(result.count, 1);
+        assert_eq!(result.errors.len(), 2);
+        assert!(result.errors[0].contains("not an image file"));
+        assert!(result.errors[1].contains("file not found"));
+        assert_eq!(result.imported_rel_paths.len(), 1);
+        assert!(result.imported_rel_paths[0].starts_with("output/new_"));
+        let copied = output.join(result.imported_rel_paths[0].trim_start_matches("output/"));
+        assert!(copied.exists());
+        assert_eq!(fs::read(output.join("new.png")).unwrap(), b"old");
+        let nested = upload_images(&root, &output, &[src_dir.join("new.png")], "imported").unwrap();
+        assert_eq!(nested.count, 1);
+        assert!(root.join("imported/new.png").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn organize_files_moves_root_images_by_date() {
+        let base = temp_dir("organize");
+        let output = base.join("output");
+        fs::create_dir_all(output.join("existing")).unwrap();
+        fs::write(output.join("loose.png"), b"png").unwrap();
+        fs::write(output.join("ignore.txt"), b"txt").unwrap();
+        fs::write(output.join("existing/nested.png"), b"png").unwrap();
+        let now = Local::now();
+        let year = now.format("%Y").to_string();
+        let month = now.format("%m").to_string();
+        let moved = organize_files(&output, "month").unwrap();
+        assert_eq!(moved, 1);
+        assert!(!output.join("loose.png").exists());
+        assert!(output.join(&year).join(&month).join("loose.png").exists());
+        assert!(output.join("ignore.txt").exists());
+        assert!(output.join("existing/nested.png").exists());
+        fs::write(output.join("yearly.png"), b"png").unwrap();
+        let moved_year = organize_files(&output, "year").unwrap();
+        assert_eq!(moved_year, 1);
+        assert!(output.join(&year).join("yearly.png").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn relative_path_and_subfolders() {
+        let base = temp_dir("paths");
+        let root = base.join("root");
+        fs::create_dir_all(root.join("sub/deep")).unwrap();
+        fs::create_dir_all(root.join("other")).unwrap();
+        fs::create_dir_all(root.join("node_modules")).unwrap();
+        let rel = get_relative_path(&root, &root.join("sub").to_string_lossy()).unwrap();
+        assert_eq!(rel, "sub");
+        assert!(get_relative_path(&root, &base.join("outside").to_string_lossy()).is_err());
+        let folders = get_sub_folders(&root, "").unwrap();
+        assert_eq!(folders, vec!["other".to_owned(), "sub".to_owned()]);
+        let nested = get_sub_folders(&root, "sub").unwrap();
+        assert_eq!(nested, vec!["sub/deep".to_owned()]);
         let _ = fs::remove_dir_all(&base);
     }
 

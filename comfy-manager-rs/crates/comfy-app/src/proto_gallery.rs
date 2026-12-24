@@ -515,7 +515,7 @@ impl PrototypeApp {
             // hover actions (right column of round buttons)
             if !selecting && hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
-                let actions = ["Heart", "Copy", "Info", "Trash2"];
+                let actions = ["Heart", "FileImage", "Copy", "Info", "Trash2"];
                 for (action_index, icon) in actions.iter().enumerate() {
                     let button_center = egui::pos2(
                         image_rect.right() - 30.0,
@@ -554,6 +554,9 @@ impl PrototypeApp {
                             "Heart" => {
                                 self.toggle_favorite(&item.rel_path);
                                 ctx.request_repaint();
+                            }
+                            "FileImage" => {
+                                self.open_image_location(&item.rel_path);
                             }
                             "Copy" => {
                                 if !item.prompt.trim().is_empty() {
@@ -720,6 +723,7 @@ impl PrototypeApp {
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
+        self.draw_drag_overlay(ctx, ui, main_rect);
         self.draw_batch_bar(ctx, ui, area);
     }
 }

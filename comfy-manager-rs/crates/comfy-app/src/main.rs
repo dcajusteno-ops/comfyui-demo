@@ -4,6 +4,7 @@ mod proto_common;
 mod proto_compare;
 mod proto_date;
 mod proto_docs;
+mod proto_fileops;
 mod proto_gallery;
 mod proto_home;
 mod proto_launcher;
@@ -139,6 +140,7 @@ pub enum Modal {
         confirm_move: bool,
         error: Option<String>,
     },
+    ConfirmOrganize,
     Launcher {
         tools: Vec<comfy_core::launcher::LauncherTool>,
         editing_id: Option<String>,
@@ -234,6 +236,10 @@ pub enum CaptureAction {
     BatchExportModal,
     BatchExportMoveModal,
     BatchFlowExport,
+    OrganizeConfirmModal,
+    DragOverlayPreview,
+    FileOpsFlowUpload,
+    FileOpsFlowOrganize,
 }
 
 pub struct CaptureStep {
@@ -944,6 +950,54 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-fileops" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "fileops-folders-dark.png",
+                        action: CaptureAction::Settings(SettingsSection::Folders),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "fileops-organize-confirm.png",
+                        action: CaptureAction::OrganizeConfirmModal,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "fileops-drag-overlay.png",
+                        action: CaptureAction::DragOverlayPreview,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "fileops-lightbox.png",
+                        action: CaptureAction::None,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-fileops-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "fileops-flow-uploaded.png",
+                        action: CaptureAction::FileOpsFlowUpload,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "fileops-flow-organized.png",
+                        action: CaptureAction::FileOpsFlowOrganize,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1094,6 +1148,7 @@ pub struct PrototypeApp {
     pub compare_b: Option<PreviewTexture>,
     pub compare_pending: HashSet<String>,
     pub compare_slider: f32,
+    pub drag_overlay_preview: bool,
     pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
     pub settings_section: SettingsSection,
@@ -1332,6 +1387,7 @@ impl PrototypeApp {
             compare_b: None,
             compare_pending: HashSet::new(),
             compare_slider: 0.5,
+            drag_overlay_preview: false,
             launcher_icon_textures: HashMap::new(),
             trash_retention_days,
             settings_section: SettingsSection::Appearance,
@@ -2043,6 +2099,7 @@ impl PrototypeApp {
         self.batch_tag_menu = None;
         self.batch_tag_scroll = 0.0;
         self.close_compare();
+        self.drag_overlay_preview = false;
         self.gate = screen;
         if screen == GateScreen::Statistics {
             self.stats_dirty = true;
@@ -2612,6 +2669,30 @@ impl PrototypeApp {
                     error: None,
                 });
             }
+            CaptureAction::OrganizeConfirmModal => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Folders;
+                self.modal = Some(Modal::ConfirmOrganize);
+            }
+            CaptureAction::DragOverlayPreview => {
+                self.gate = GateScreen::Gallery;
+                self.drag_overlay_preview = true;
+            }
+            CaptureAction::FileOpsFlowUpload => {
+                self.gate = GateScreen::Gallery;
+                let path = std::env::temp_dir().join("comfy-manager-upload-flow.png");
+                let mut rgba = Vec::with_capacity(64 * 64 * 4);
+                for _ in 0..64 * 64 {
+                    rgba.extend_from_slice(&[120, 80, 200, 255]);
+                }
+                if image::save_buffer(&path, &rgba, 64, 64, image::ColorType::Rgba8).is_ok() {
+                    let _ = self.upload_images_now(ctx, vec![path], "");
+                }
+            }
+            CaptureAction::FileOpsFlowOrganize => {
+                self.gate = GateScreen::Gallery;
+                let _ = self.organize_files_now(ctx, "month");
+            }
             CaptureAction::BatchExportMoveModal => {
                 self.gate = GateScreen::Gallery;
                 self.select_first_two();
@@ -3025,6 +3106,7 @@ impl eframe::App for PrototypeApp {
         self.poll_memory(&ctx);
         self.poll_worker(&ctx);
         self.poll_hotkeys(&ctx);
+        self.handle_dropped_files(&ctx);
         if self.warmup_dirty && self.last_warmup_refresh.elapsed() >= Duration::from_millis(400) {
             self.warmup_dirty = false;
             self.last_warmup_refresh = Instant::now();

@@ -286,6 +286,9 @@ impl PrototypeApp {
             Modal::BatchDelete { paths } => {
                 self.batch_delete_now(ctx, &paths);
             }
+            Modal::ConfirmOrganize => {
+                let _ = self.organize_files_now(ctx, "month");
+            }
             Modal::Export {
                 target_dir,
                 move_files,
@@ -352,6 +355,7 @@ impl PrototypeApp {
             Modal::BatchMove { .. } => 310.0,
             Modal::BatchDelete { .. } => 206.0,
             Modal::Export { .. } => 310.0,
+            Modal::ConfirmOrganize => 206.0,
             Modal::TagManager { .. } => 620.0,
             Modal::Launcher { .. } => 620.0,
         };
@@ -380,6 +384,7 @@ impl PrototypeApp {
             Modal::BatchMove { .. } => "移动图片",
             Modal::BatchDelete { .. } => "移到回收站",
             Modal::Export { .. } => "导出图片",
+            Modal::ConfirmOrganize => "按日期整理文件",
             Modal::TagManager { .. } => "标签管理",
             Modal::Launcher { .. } => "外部工具启动器",
         };
@@ -835,6 +840,19 @@ impl PrototypeApp {
                     );
                 }
             }
+            Modal::ConfirmOrganize => {
+                let message =
+                    "确定要按日期自动整理文件吗？这将把散落在根目录的图片移动到年/月子文件夹中。";
+                let galley = widgets::wrapped(
+                    &painter,
+                    message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
             Modal::TagManager { .. } => {}
             Modal::Launcher { .. } => {}
         }
@@ -860,6 +878,7 @@ impl PrototypeApp {
                     ("开始导出", true, false)
                 }
             }
+            Modal::ConfirmOrganize => ("开始整理", true, false),
             Modal::TagManager { .. } => ("关闭", false, false),
             Modal::Launcher { .. } => ("关闭", false, false),
         };
