@@ -139,13 +139,43 @@ impl PrototypeApp {
         danger: bool,
         id: impl std::hash::Hash + std::fmt::Debug,
     ) -> bool {
+        self.modal_button_with_id_enabled(ctx, ui, rect, label, primary, danger, true, id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn modal_button_with_id_enabled(
+        &self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        label: &str,
+        primary: bool,
+        danger: bool,
+        enabled: bool,
+        id: impl std::hash::Hash + std::fmt::Debug,
+    ) -> bool {
         let theme = self.theme.clone();
-        let response = ui.interact(rect, Id::unique(("modal-btn", id)), Sense::click());
-        if response.hovered() {
+        let response = ui.interact(
+            rect,
+            Id::unique(("modal-btn", id)),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let hovered = enabled && response.hovered();
+        if hovered {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         let painter = ui.painter().clone();
-        let (bg, fg, border) = if danger {
+        let (bg, fg, border) = if !enabled {
+            (
+                theme.secondary().gamma_multiply(0.55),
+                theme.muted_fg().gamma_multiply(0.7),
+                theme.tokens.input.to_color32().gamma_multiply(0.5),
+            )
+        } else if danger {
             (
                 Color32::from_rgb(168, 54, 54),
                 Color32::WHITE,
@@ -155,7 +185,7 @@ impl PrototypeApp {
             (theme.primary(), theme.primary_fg(), theme.primary())
         } else {
             (
-                if response.hovered() {
+                if hovered {
                     theme.accent()
                 } else {
                     theme.secondary()
@@ -173,7 +203,7 @@ impl PrototypeApp {
             fonts::bold(12.0),
             fg,
         );
-        response.clicked()
+        enabled && response.clicked()
     }
 
     pub(crate) fn submit_modal(&mut self, ctx: &Context, modal: Modal) {
@@ -387,11 +417,13 @@ impl PrototypeApp {
             Modal::BatchMove {
                 target_folder,
                 error: _,
+                notice_until: _,
             } => {
                 if target_folder.trim().is_empty() {
                     self.modal = Some(Modal::BatchMove {
                         target_folder,
                         error: Some("请输入目标文件夹".to_owned()),
+                        notice_until: None,
                     });
                     return;
                 }
@@ -399,6 +431,7 @@ impl PrototypeApp {
                     self.modal = Some(Modal::BatchMove {
                         target_folder,
                         error: Some(message),
+                        notice_until: None,
                     });
                 }
             }
@@ -1104,6 +1137,7 @@ impl PrototypeApp {
             Modal::BatchMove {
                 target_folder,
                 error,
+                notice_until,
             } => {
                 let count = self.selected_paths.len();
                 painter.text(
@@ -1131,6 +1165,23 @@ impl PrototypeApp {
                     "例如: 2026-01/精选集",
                     "batch-move-target",
                 );
+                let now = ctx.input(|input| input.time);
+                if let Some(until) = *notice_until {
+                    if now >= until {
+                        *notice_until = None;
+                        if error.as_deref() == Some("检测到非法字符，已自动移除") {
+                            *error = None;
+                        }
+                    }
+                }
+                if target_folder
+                    .chars()
+                    .any(|ch| matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'))
+                {
+                    target_folder.retain(|ch| !matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'));
+                    *error = Some("检测到非法字符，已自动移除".to_owned());
+                    *notice_until = Some(now + 2.0);
+                }
                 if let Some(message) = error {
                     painter.text(
                         egui::pos2(x, card.top() + 158.0),
@@ -1328,9 +1379,25 @@ impl PrototypeApp {
             Rect::from_min_size(egui::pos2(right - 196.0, button_y), Vec2::new(84.0, 34.0));
         let confirm_rect =
             Rect::from_min_size(egui::pos2(right - 104.0, button_y), Vec2::new(104.0, 34.0));
+        let confirm_enabled = match &modal {
+            Modal::BatchMove {
+                target_folder,
+                error,
+                ..
+            } => !target_folder.trim().is_empty() && error.is_none(),
+            _ => true,
+        };
         let cancel_clicked = self.modal_button(ctx, ui, cancel_rect, "取消", false, false);
-        let confirm_clicked =
-            self.modal_button(ctx, ui, confirm_rect, confirm_label, primary, danger);
+        let confirm_clicked = self.modal_button_with_id_enabled(
+            ctx,
+            ui,
+            confirm_rect,
+            confirm_label,
+            primary,
+            danger,
+            confirm_enabled,
+            confirm_label,
+        );
         let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if escape || cancel_clicked {
             self.modal = None;

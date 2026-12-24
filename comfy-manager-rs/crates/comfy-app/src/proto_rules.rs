@@ -1,15 +1,25 @@
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
 use comfy_core::auto_rules::{
-    delete_auto_rule, load_auto_rules_store, run_auto_rules, save_auto_rules_store,
-    set_auto_rules_enabled, AutoRule, AutoRuleAction, AutoRuleCondition, AUTO_RULE_ACTION_TYPES,
-    AUTO_RULE_FIELDS, AUTO_RULE_OPERATORS,
+    delete_auto_rule, load_auto_rules_store, run_auto_rules_with_progress, save_auto_rules_store,
+    set_auto_rules_enabled, AutoRule, AutoRuleAction, AutoRuleCondition, AutoRulesRunProgress,
+    AutoRulesRunSummary, AutoRulesStore, AUTO_RULE_ACTION_TYPES, AUTO_RULE_FIELDS,
+    AUTO_RULE_OPERATORS,
 };
 use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
 use crate::{Modal, PrototypeApp};
+
+pub enum AutoRulesRunEvent {
+    Progress(AutoRulesRunProgress),
+    Finished {
+        summary: AutoRulesRunSummary,
+        store: AutoRulesStore,
+    },
+    Failed(String),
+}
 
 pub(crate) fn field_label(value: &str) -> &'static str {
     match value {
@@ -70,14 +80,32 @@ fn short_time(value: &str) -> String {
 
 impl PrototypeApp {
     fn rule_switch(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect, on: bool, id: &str) -> bool {
-        let theme = self.theme.clone();
         let painter = ui.painter().clone();
-        let response = ui.interact(rect, Id::unique(("rule-switch", id)), Sense::click());
+        self.rule_switch_painter(ctx, ui, &painter, rect, on, id, rect)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rule_switch_painter(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        on: bool,
+        id: &str,
+        clip: Rect,
+    ) -> bool {
+        let theme = self.theme.clone();
+        let response = ui.interact(
+            rect.intersect(clip),
+            Id::unique(("rule-switch", id)),
+            Sense::click(),
+        );
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         let fill = if on { theme.primary() } else { theme.muted() };
-        widgets::fill_rounded(&painter, rect, rect.height() / 2.0, fill);
+        widgets::fill_rounded(painter, rect, rect.height() / 2.0, fill);
         let knob = rect.height() - 4.0;
         let knob_x = if on {
             rect.right() - knob / 2.0 - 2.0
@@ -100,16 +128,51 @@ impl PrototypeApp {
         rect: Rect,
         label: &str,
         primary: bool,
+        enabled: bool,
         danger: bool,
         id: &str,
     ) -> bool {
-        let theme = self.theme.clone();
         let painter = ui.painter().clone();
-        let response = ui.interact(rect, Id::unique(("rule-btn", id)), Sense::click());
-        if response.hovered() {
+        self.rule_button_painter(
+            ctx, ui, &painter, rect, label, primary, enabled, danger, id, rect,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rule_button_painter(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        label: &str,
+        primary: bool,
+        enabled: bool,
+        danger: bool,
+        id: &str,
+        clip: Rect,
+    ) -> bool {
+        let theme = self.theme.clone();
+        let response = ui.interact(
+            rect.intersect(clip),
+            Id::unique(("rule-btn", id)),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let hovered = enabled && response.hovered();
+        if hovered {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        let (fill, fg, border) = if danger {
+        let (fill, fg, border) = if !enabled {
+            (
+                theme.secondary().gamma_multiply(0.55),
+                theme.muted_fg().gamma_multiply(0.7),
+                Some(theme.tokens.input.to_color32().gamma_multiply(0.5)),
+            )
+        } else if danger {
             (
                 Color32::from_rgb(185, 28, 28),
                 Color32::from_rgb(254, 226, 226),
@@ -117,7 +180,7 @@ impl PrototypeApp {
             )
         } else if primary {
             (
-                if response.hovered() {
+                if hovered {
                     theme.primary().gamma_multiply(0.92)
                 } else {
                     theme.primary()
@@ -127,7 +190,7 @@ impl PrototypeApp {
             )
         } else {
             (
-                if response.hovered() {
+                if hovered {
                     theme.accent()
                 } else {
                     theme.secondary()
@@ -136,9 +199,9 @@ impl PrototypeApp {
                 Some(theme.tokens.input.to_color32()),
             )
         };
-        widgets::fill_rounded(&painter, rect, 10.0, fill);
+        widgets::fill_rounded(painter, rect, 10.0, fill);
         if let Some(border) = border {
-            widgets::stroke_rounded(&painter, rect, 10.0, border, 1.0);
+            widgets::stroke_rounded(painter, rect, 10.0, border, 1.0);
         }
         painter.text(
             rect.center(),
@@ -147,7 +210,7 @@ impl PrototypeApp {
             fonts::bold(11.5),
             fg,
         );
-        response.clicked()
+        enabled && response.clicked()
     }
 
     pub fn draw_rules(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -254,11 +317,25 @@ impl PrototypeApp {
             }
             ctx.request_repaint();
         }
-        if self.rule_button(ctx, ui, new_rect, "新建规则", false, false, "new") {
+        if self.rule_button(ctx, ui, new_rect, "新建规则", false, true, false, "new") {
             self.modal = Some(default_rule_editor());
         }
-        if self.rule_button(ctx, ui, run_rect, "立即运行", true, false, "run") {
-            self.run_auto_rules_now(ctx);
+        if self.rule_button(
+            ctx,
+            ui,
+            run_rect,
+            if self.auto_rules_running {
+                "执行中…"
+            } else {
+                "立即运行"
+            },
+            true,
+            !self.auto_rules_running,
+            false,
+            "run",
+        ) && !self.auto_rules_running
+        {
+            self.start_auto_rules_run(ctx);
         }
 
         let enabled_count = self
@@ -354,11 +431,112 @@ impl PrototypeApp {
             );
         }
 
-        let search_y = stat_y + stat_h + 12.0;
-        let status_w = 160.0;
+        let mut search_y = stat_y + stat_h + 12.0;
+        if let Some(progress) = self.auto_rules_progress.clone() {
+            let progress_rect =
+                Rect::from_min_size(egui::pos2(left, search_y), Vec2::new(content_w, 86.0));
+            widgets::fill_rounded(&painter, progress_rect, tokens::RADIUS_XL, theme.card());
+            widgets::stroke_rounded(
+                &painter,
+                progress_rect,
+                tokens::RADIUS_XL,
+                theme.border().gamma_multiply(0.8),
+                1.0,
+            );
+            let title =
+                if progress.running || progress.stage == "started" || progress.stage == "running" {
+                    "规则正在执行"
+                } else if progress.stage == "failed" {
+                    "本次执行异常结束"
+                } else if progress.stage == "completed" {
+                    "本次执行已完成"
+                } else {
+                    "规则执行进度"
+                };
+            let description = if !progress.current_rel_path.trim().is_empty() {
+                format!("当前图片：{}", progress.current_rel_path)
+            } else if !progress.message.trim().is_empty() {
+                progress.message.clone()
+            } else if progress.total_count > 0 {
+                format!("准备处理 {} 张图片", progress.total_count)
+            } else {
+                "等待开始".to_owned()
+            };
+            let percent = if progress.total_count == 0 {
+                0
+            } else {
+                ((progress.processed_count as f32 / progress.total_count as f32) * 100.0)
+                    .round()
+                    .clamp(0.0, 100.0) as u32
+            };
+            painter.text(
+                egui::pos2(progress_rect.left() + 16.0, progress_rect.top() + 20.0),
+                Align2::LEFT_CENTER,
+                title,
+                fonts::bold(13.0),
+                theme.fg(),
+            );
+            let description_galley = widgets::single_line(
+                &painter,
+                &description,
+                fonts::regular(11.0),
+                theme.muted_fg(),
+                progress_rect.width() - 160.0,
+            );
+            painter.galley(
+                egui::pos2(progress_rect.left() + 16.0, progress_rect.top() + 34.0),
+                description_galley,
+                theme.muted_fg(),
+            );
+            painter.text(
+                egui::pos2(progress_rect.right() - 16.0, progress_rect.top() + 22.0),
+                Align2::RIGHT_CENTER,
+                format!(
+                    "{} / {} · {}%",
+                    progress.processed_count, progress.total_count, percent
+                ),
+                fonts::mono(11.0),
+                theme.muted_fg(),
+            );
+            let bar_rect = Rect::from_min_size(
+                egui::pos2(progress_rect.left() + 16.0, progress_rect.top() + 54.0),
+                Vec2::new(progress_rect.width() - 32.0, 8.0),
+            );
+            widgets::fill_rounded(&painter, bar_rect, 4.0, theme.muted());
+            if percent > 0 {
+                let fill_w = bar_rect.width() * (percent as f32 / 100.0);
+                widgets::fill_rounded(
+                    &painter,
+                    Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height())),
+                    4.0,
+                    theme.primary(),
+                );
+            }
+            let mut meta = format!(
+                "命中 {} · 更新 {} · 失败 {}",
+                progress.matched_count, progress.updated_count, progress.error_count
+            );
+            if !progress.current_rule_name.trim().is_empty() {
+                meta.push_str(&format!(" · 当前规则 {}", progress.current_rule_name));
+            }
+            painter.text(
+                egui::pos2(progress_rect.left() + 16.0, progress_rect.top() + 74.0),
+                Align2::LEFT_CENTER,
+                meta,
+                fonts::regular(10.5),
+                theme.muted_fg(),
+            );
+            search_y += 86.0 + 12.0;
+        }
+        let status_w = 150.0;
+        let reset_w = 76.0;
         let search_rect = Rect::from_min_size(
             egui::pos2(left, search_y),
-            Vec2::new((content_w - status_w - 12.0).max(160.0), 36.0),
+            Vec2::new((content_w - status_w - reset_w - 24.0).max(160.0), 36.0),
+        );
+        let reset_rect = Rect::from_min_size(
+            egui::pos2(right - status_w - 12.0 - reset_w, search_y),
+            Vec2::new(reset_w, 36.0),
         );
         let status_rect = Rect::from_min_size(
             egui::pos2(right - status_w, search_y),
@@ -429,6 +607,19 @@ impl PrototypeApp {
                 _ => "all",
             }
             .to_owned();
+        }
+        if self.rule_button(
+            ctx,
+            ui,
+            reset_rect,
+            "重置筛选",
+            false,
+            true,
+            false,
+            "reset-filter",
+        ) {
+            self.rules_search.clear();
+            self.rules_status_filter = "all".to_owned();
         }
 
         let list_rect = Rect::from_min_max(
@@ -533,12 +724,14 @@ impl PrototypeApp {
                 egui::pos2(card_rect.left() + 16.0, card_rect.top() + 18.0),
                 Vec2::new(38.0, 20.0),
             );
-            if self.rule_switch(
+            if self.rule_switch_painter(
                 ctx,
                 ui,
+                &list_painter,
                 switch_rect,
                 rule.enabled,
                 &format!("rule-{}", rule.id),
+                list_rect,
             ) {
                 toggle_rule = Some((index, !rule.enabled));
             }
@@ -644,25 +837,31 @@ impl PrototypeApp {
                 egui::pos2(delete_rect.left() - 8.0 - 58.0, card_rect.top() + 16.0),
                 Vec2::new(58.0, 28.0),
             );
-            if self.rule_button(
+            if self.rule_button_painter(
                 ctx,
                 ui,
+                &list_painter,
                 edit_rect,
                 "编辑",
                 false,
+                true,
                 false,
                 &format!("edit-{}", rule.id),
+                list_rect,
             ) {
                 edit_rule = Some(rule.clone());
             }
-            if self.rule_button(
+            if self.rule_button_painter(
                 ctx,
                 ui,
+                &list_painter,
                 delete_rect,
                 "删除",
                 false,
                 true,
+                true,
                 &format!("delete-{}", rule.id),
+                list_rect,
             ) {
                 delete_rule = Some(rule.clone());
             }
@@ -718,10 +917,134 @@ impl PrototypeApp {
         }
     }
 
+    pub(crate) fn start_auto_rules_run(&mut self, ctx: &Context) {
+        if self.auto_rules_running {
+            return;
+        }
+        let Some(root) = self.root_dir.clone() else {
+            self.set_status("尚未绑定输出目录，无法运行自动规则");
+            return;
+        };
+        let data_dir = self.data_dir.clone();
+        let images = self.all_items.clone();
+        let mut store = self.auto_rules.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.auto_rules_run_rx = Some(rx);
+        self.auto_rules_running = true;
+        self.auto_rules_progress = Some(AutoRulesRunProgress {
+            source: "manual".to_owned(),
+            stage: "started".to_owned(),
+            running: true,
+            total_count: images.len(),
+            message: "正在准备执行自动规则".to_owned(),
+            ..AutoRulesRunProgress::default()
+        });
+        std::thread::spawn(move || {
+            let progress_tx = tx.clone();
+            let summary = run_auto_rules_with_progress(
+                &data_dir,
+                &root,
+                &images,
+                &mut store,
+                "manual",
+                &mut |progress| {
+                    let _ = progress_tx.send(AutoRulesRunEvent::Progress(progress));
+                },
+            );
+            let _ = tx.send(AutoRulesRunEvent::Finished { summary, store });
+        });
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn poll_auto_rules_run(&mut self, ctx: &Context) {
+        let mut events: Vec<AutoRulesRunEvent> = Vec::new();
+        let mut disconnected = false;
+        if let Some(rx) = &self.auto_rules_run_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok(event) => events.push(event),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for event in events {
+            match event {
+                AutoRulesRunEvent::Progress(progress) => {
+                    self.auto_rules_progress = Some(progress);
+                }
+                AutoRulesRunEvent::Finished { summary, store } => {
+                    self.auto_rules = store;
+                    self.auto_rules_running = false;
+                    self.auto_rules_run_rx = None;
+                    self.auto_rules_summary = Some(summary.clone());
+                    self.auto_rules_progress = Some(AutoRulesRunProgress {
+                        source: "manual".to_owned(),
+                        stage: "completed".to_owned(),
+                        running: false,
+                        total_count: summary.total_count,
+                        processed_count: summary.processed_count,
+                        matched_count: summary.matched_count,
+                        updated_count: summary.updated_count,
+                        error_count: summary.error_count,
+                        ran_at: summary.ran_at.clone(),
+                        ..AutoRulesRunProgress::default()
+                    });
+                    self.set_status(format!(
+                        "自动规则运行完成：处理 {} 张 · 匹配 {} · 更新 {} · 错误 {}",
+                        summary.processed_count,
+                        summary.matched_count,
+                        summary.updated_count,
+                        summary.error_count
+                    ));
+                    self.tags = comfy_core::library::load_tags(&self.data_dir);
+                    self.image_tags = comfy_core::library::load_image_tags(&self.data_dir);
+                    self.notes = comfy_core::library::load_image_notes(&self.data_dir);
+                    self.favorites = comfy_core::library::load_favorite_groups(&self.data_dir);
+                    if summary.updated_count > 0 {
+                        self.start_scan();
+                    }
+                    self.stats_dirty = true;
+                    ctx.request_repaint();
+                }
+                AutoRulesRunEvent::Failed(error) => {
+                    self.auto_rules_running = false;
+                    self.auto_rules_run_rx = None;
+                    self.auto_rules_progress = Some(AutoRulesRunProgress {
+                        source: "manual".to_owned(),
+                        stage: "failed".to_owned(),
+                        running: false,
+                        message: error.clone(),
+                        ..AutoRulesRunProgress::default()
+                    });
+                    self.set_status(format!("自动规则执行失败：{error}"));
+                    ctx.request_repaint();
+                }
+            }
+        }
+        if disconnected && self.auto_rules_running {
+            self.auto_rules_running = false;
+            self.auto_rules_run_rx = None;
+        }
+        if self.auto_rules_running {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
     pub(crate) fn run_auto_rules_now(&mut self, ctx: &Context) {
         if let Some(root) = self.root_dir.clone() {
             let mut store = self.auto_rules.clone();
-            let summary = run_auto_rules(&self.data_dir, &root, &self.all_items, &mut store);
+            let summary = run_auto_rules_with_progress(
+                &self.data_dir,
+                &root,
+                &self.all_items,
+                &mut store,
+                "manual",
+                &mut |_| {},
+            );
             self.auto_rules = store;
             self.set_status(format!(
                 "自动规则运行完成：处理 {} 张 · 匹配 {} · 更新 {} · 错误 {}",
@@ -731,6 +1054,18 @@ impl PrototypeApp {
                 summary.error_count
             ));
             self.auto_rules_summary = Some(summary.clone());
+            self.auto_rules_progress = Some(AutoRulesRunProgress {
+                source: "manual".to_owned(),
+                stage: "completed".to_owned(),
+                running: false,
+                total_count: summary.total_count,
+                processed_count: summary.processed_count,
+                matched_count: summary.matched_count,
+                updated_count: summary.updated_count,
+                error_count: summary.error_count,
+                ran_at: summary.ran_at.clone(),
+                ..AutoRulesRunProgress::default()
+            });
             self.tags = comfy_core::library::load_tags(&self.data_dir);
             self.image_tags = comfy_core::library::load_image_tags(&self.data_dir);
             self.notes = comfy_core::library::load_image_notes(&self.data_dir);

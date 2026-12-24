@@ -924,7 +924,7 @@ impl PrototypeApp {
         enabled.sort_by_key(|root| root.order);
         let mut select_root: Option<CustomRoot> = None;
         for root in &enabled {
-            if y + 28.0 > rect.bottom() - 112.0 {
+            if y + 28.0 > rect.bottom() - 150.0 {
                 break;
             }
             let row = Rect::from_min_size(
@@ -1020,7 +1020,7 @@ impl PrototypeApp {
         }
 
         let tree_top = y + 2.0;
-        let tree_height = 132.0_f32.min((rect.bottom() - 112.0 - tree_top).max(0.0));
+        let tree_height = 132.0_f32.min((rect.bottom() - 150.0 - tree_top).max(0.0));
         if tree_height < 30.0 {
             return y;
         }

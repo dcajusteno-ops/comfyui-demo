@@ -66,6 +66,23 @@ pub struct AutoRulesStore {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
+pub struct AutoRulesRunProgress {
+    pub source: String,
+    pub stage: String,
+    pub running: bool,
+    pub total_count: usize,
+    pub processed_count: usize,
+    pub matched_count: usize,
+    pub updated_count: usize,
+    pub error_count: usize,
+    pub current_rel_path: String,
+    pub current_rule_name: String,
+    pub ran_at: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AutoRulesRunSummary {
     pub total_count: usize,
     pub processed_count: usize,
@@ -631,13 +648,58 @@ pub fn run_auto_rules(
     images: &[GalleryImage],
     store: &mut AutoRulesStore,
 ) -> AutoRulesRunSummary {
+    run_auto_rules_with_progress(data_dir, root_dir, images, store, "manual", &mut |_| {})
+}
+
+pub fn run_auto_rules_with_progress(
+    data_dir: &Path,
+    root_dir: &Path,
+    images: &[GalleryImage],
+    store: &mut AutoRulesStore,
+    source: &str,
+    progress: &mut dyn FnMut(AutoRulesRunProgress),
+) -> AutoRulesRunSummary {
     let ran_at = now_rfc3339();
     let mut summary = AutoRulesRunSummary {
         total_count: images.len(),
         ran_at: ran_at.clone(),
         ..AutoRulesRunSummary::default()
     };
+    let mut emit = |stage: &str,
+                    running: bool,
+                    current_rel: &str,
+                    current_rule: &str,
+                    message: &str,
+                    summary: &AutoRulesRunSummary| {
+        progress(AutoRulesRunProgress {
+            source: source.to_owned(),
+            stage: stage.to_owned(),
+            running,
+            total_count: summary.total_count,
+            processed_count: summary.processed_count,
+            matched_count: summary.matched_count,
+            updated_count: summary.updated_count,
+            error_count: summary.error_count,
+            current_rel_path: current_rel.to_owned(),
+            current_rule_name: current_rule.to_owned(),
+            ran_at: summary.ran_at.clone(),
+            message: message.to_owned(),
+        });
+    };
+    if images.is_empty() {
+        emit("completed", false, "", "", "没有需要处理的图片", &summary);
+        return summary;
+    }
+    emit("started", true, "", "", "正在准备执行自动规则", &summary);
     if !store.enabled || store.rules.is_empty() {
+        emit(
+            "completed",
+            false,
+            "",
+            "",
+            "自动规则已关闭或没有配置规则",
+            &summary,
+        );
         return summary;
     }
     for rule in &mut store.rules {
@@ -650,9 +712,12 @@ pub fn run_auto_rules(
         rule.last_error.clear();
         rule.updated_at = now_rfc3339();
     }
+    let mut last_emit = std::time::Instant::now();
+    let mut last_emit_processed = 0usize;
     for image in images {
         let mut current_rel = image.rel_path.clone();
         let mut current_name = image.name.clone();
+        let mut current_rule_name = String::new();
         let mut image_updated = false;
         for rule in &mut store.rules {
             if !rule.enabled {
@@ -673,6 +738,7 @@ pub fn run_auto_rules(
             }
             summary.matched_count += 1;
             rule.last_match_count += 1;
+            current_rule_name = rule.name.clone();
             let mut stop_after_rule = false;
             let mut action_failed = false;
             for action in &rule.actions {
@@ -728,11 +794,31 @@ pub fn run_auto_rules(
             summary.updated_count += 1;
         }
         summary.processed_count += 1;
+        let force = summary.processed_count >= summary.total_count;
+        if force
+            || (summary.processed_count > last_emit_processed
+                && (last_emit_processed == 0
+                    || last_emit.elapsed() >= std::time::Duration::from_millis(120)))
+        {
+            last_emit = std::time::Instant::now();
+            last_emit_processed = summary.processed_count;
+            emit(
+                "running",
+                true,
+                &current_rel,
+                &current_rule_name,
+                "",
+                &summary,
+            );
+        }
     }
     if let Err(error) = save_auto_rules_store(data_dir, store) {
         summary.error_count += 1;
         summary.errors.push(format!("保存自动规则失败: {error}"));
+        emit("failed", false, "", "", &error.to_string(), &summary);
+        return summary;
     }
+    emit("completed", false, "", "", "", &summary);
     summary
 }
 
@@ -995,6 +1081,65 @@ mod tests {
             .map(|ids| ids.contains(&moved_tag.id))
             .unwrap_or(false));
         assert!(!image_tags.contains_key("output/2026-12-23/cat.png"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn progress_emits_started_running_and_completed() {
+        let base = temp_dir("progress");
+        let root = base.join("root");
+        let output = root.join("output");
+        let data_dir = base.join("data");
+        fs::create_dir_all(output.join("2026-12-23")).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+        let mut images = Vec::new();
+        for index in 0..3 {
+            let name = format!("cat{index}.png");
+            fs::write(output.join("2026-12-23").join(&name), b"fake-png").unwrap();
+            images.push(sample_image(&format!("output/2026-12-23/{name}")));
+        }
+        let mut store = AutoRulesStore {
+            enabled: true,
+            rules: vec![AutoRule {
+                id: "r1".into(),
+                name: "tag".into(),
+                enabled: true,
+                match_mode: "all".into(),
+                conditions: vec![AutoRuleCondition {
+                    field: "model".into(),
+                    operator: "contains".into(),
+                    value: "pony".into(),
+                }],
+                actions: vec![AutoRuleAction {
+                    action_type: "add_tag".into(),
+                    value: "Pony".into(),
+                }],
+                ..AutoRule::default()
+            }],
+        };
+        let mut events = Vec::new();
+        let summary = run_auto_rules_with_progress(
+            &data_dir,
+            &root,
+            &images,
+            &mut store,
+            "manual",
+            &mut |progress| events.push(progress),
+        );
+        assert_eq!(summary.processed_count, 3);
+        let first = events.first().expect("started event");
+        assert_eq!(first.stage, "started");
+        assert!(first.running);
+        assert_eq!(first.total_count, 3);
+        assert!(events
+            .iter()
+            .any(|event| event.stage == "running" && event.processed_count >= 1));
+        let last = events.last().expect("completed event");
+        assert_eq!(last.stage, "completed");
+        assert!(!last.running);
+        assert_eq!(last.processed_count, 3);
+        assert_eq!(last.matched_count, 3);
+        assert_eq!(last.updated_count, 3);
         let _ = fs::remove_dir_all(&base);
     }
 

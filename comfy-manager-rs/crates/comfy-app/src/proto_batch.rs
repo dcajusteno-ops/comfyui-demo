@@ -637,6 +637,7 @@ impl PrototypeApp {
                     self.modal = Some(Modal::BatchMove {
                         target_folder: String::new(),
                         error: None,
+                        notice_until: None,
                     });
                 }
                 BatchAction::Favorite => {

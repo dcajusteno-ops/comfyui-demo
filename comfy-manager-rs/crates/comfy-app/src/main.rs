@@ -37,7 +37,8 @@ use comfy_core::appearance::{
     select_user_profile_image, select_wallpaper_image, UserProfile, WallpaperConfig,
 };
 use comfy_core::auto_rules::{
-    load_auto_rules_store, AutoRuleAction, AutoRuleCondition, AutoRulesRunSummary, AutoRulesStore,
+    load_auto_rules_store, AutoRuleAction, AutoRuleCondition, AutoRulesRunProgress,
+    AutoRulesRunSummary, AutoRulesStore,
 };
 use comfy_core::binding::{binding_from_settings, save_output_directory};
 use comfy_core::gallery::{
@@ -205,6 +206,7 @@ pub enum Modal {
     BatchMove {
         target_folder: String,
         error: Option<String>,
+        notice_until: Option<f64>,
     },
     BatchDelete {
         paths: Vec<String>,
@@ -2201,6 +2203,9 @@ pub struct PrototypeApp {
     pub stats_detail_scrollable: bool,
     pub auto_rules: AutoRulesStore,
     pub auto_rules_summary: Option<AutoRulesRunSummary>,
+    pub auto_rules_progress: Option<AutoRulesRunProgress>,
+    pub auto_rules_running: bool,
+    pub auto_rules_run_rx: Option<Receiver<proto_rules::AutoRulesRunEvent>>,
     pub rules_scroll: f32,
     pub rules_search: String,
     pub rules_status_filter: String,
@@ -2596,6 +2601,9 @@ impl PrototypeApp {
             stats_detail_scrollable: false,
             auto_rules,
             auto_rules_summary: None,
+            auto_rules_progress: None,
+            auto_rules_running: false,
+            auto_rules_run_rx: None,
             rules_scroll: 0.0,
             rules_search: String::new(),
             rules_status_filter: "all".to_owned(),
@@ -4044,6 +4052,7 @@ impl PrototypeApp {
                 self.modal = Some(Modal::BatchMove {
                     target_folder: "2026-01/精选集".to_owned(),
                     error: None,
+                    notice_until: None,
                 });
             }
             CaptureAction::BatchDeleteModal => {
@@ -5715,6 +5724,7 @@ impl eframe::App for PrototypeApp {
         let ctx = ui.ctx().clone();
         self.poll_memory(&ctx);
         self.poll_worker(&ctx);
+        self.poll_auto_rules_run(&ctx);
         self.poll_hotkeys(&ctx);
         self.poll_compact_snap(&ctx);
         if self.compact_mode && !self.compact_entered {

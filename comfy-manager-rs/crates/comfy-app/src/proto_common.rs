@@ -81,11 +81,6 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
         label: "内置文档",
         target: GateScreen::Documentation,
     },
-    SidebarItem {
-        icon: "Cog",
-        label: "个人中心",
-        target: GateScreen::Profile,
-    },
 ];
 
 impl PrototypeApp {
@@ -945,7 +940,7 @@ impl PrototypeApp {
             enabled_roots.sort_by_key(|root| root.order);
             let mut root_y = y + 4.0;
             for root in &enabled_roots {
-                if root_y + 36.0 > rect.bottom() - 112.0 {
+                if root_y + 36.0 > rect.bottom() - 150.0 {
                     break;
                 }
                 let row = Rect::from_min_size(
@@ -985,7 +980,7 @@ impl PrototypeApp {
                 }
                 root_y += 38.0;
             }
-            if !self.tags.is_empty() && root_y + 36.0 <= rect.bottom() - 112.0 {
+            if !self.tags.is_empty() && root_y + 36.0 <= rect.bottom() - 150.0 {
                 let row = Rect::from_min_size(
                     egui::pos2(rect.center().x - 18.0, root_y + 4.0),
                     Vec2::splat(36.0),
@@ -1132,7 +1127,7 @@ impl PrototypeApp {
                     left.cmp(right)
                 }
             });
-            let tag_limit_y = rect.bottom() - 108.0;
+            let tag_limit_y = rect.bottom() - 150.0;
             if categories.is_empty() {
                 painter.text(
                     egui::pos2(rect.left() + 18.0, y + 4.0),
@@ -1274,6 +1269,64 @@ impl PrototypeApp {
         }
 
         // footer
+        let profile_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, rect.bottom() - 142.0),
+            Vec2::new(rect.width() - 20.0, 34.0),
+        );
+        let profile_response =
+            ui.interact(profile_rect, Id::unique("sidebar-profile"), Sense::click());
+        if profile_response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        widgets::fill_rounded(
+            &painter,
+            profile_rect,
+            10.0,
+            if profile_response.hovered() {
+                theme.accent()
+            } else {
+                theme.background()
+            },
+        );
+        widgets::stroke_rounded(
+            &painter,
+            profile_rect,
+            10.0,
+            theme.tokens.input.to_color32(),
+            1.0,
+        );
+        if collapsed {
+            self.paint_icon(
+                ctx,
+                &painter,
+                "UserRound",
+                Rect::from_center_size(profile_rect.center(), Vec2::splat(16.0)),
+                theme.muted_fg(),
+            );
+        } else {
+            self.paint_icon(
+                ctx,
+                &painter,
+                "UserRound",
+                Rect::from_center_size(
+                    egui::pos2(profile_rect.left() + 18.0, profile_rect.center().y),
+                    Vec2::splat(15.0),
+                ),
+                theme.muted_fg(),
+            );
+            painter.text(
+                egui::pos2(profile_rect.left() + 34.0, profile_rect.center().y),
+                Align2::LEFT_CENTER,
+                "个人中心",
+                fonts::bold(12.5),
+                theme.fg(),
+            );
+        }
+        if profile_response.clicked() {
+            self.utility_menu_open = false;
+            self.gate = GateScreen::Profile;
+            self.profile_scroll = 0.0;
+        }
         let utility_rect = Rect::from_min_size(
             egui::pos2(rect.left() + 10.0, rect.bottom() - 100.0),
             Vec2::new(rect.width() - 20.0, 34.0),
@@ -1411,15 +1464,6 @@ impl PrototypeApp {
         if batch_response.clicked() {
             self.utility_menu_open = false;
             self.toggle_selection_mode();
-        }
-        if !collapsed {
-            painter.text(
-                egui::pos2(rect.center().x, rect.bottom() - 14.0),
-                Align2::CENTER_CENTER,
-                "内存目标：空载 ≤ 60 MB",
-                fonts::regular(10.5),
-                theme.muted_fg(),
-            );
         }
         if self.utility_menu_open {
             self.draw_utility_menu(ctx, ui, rect, utility_rect);

@@ -277,8 +277,23 @@ impl PrototypeApp {
         primary: bool,
         id: &str,
     ) -> bool {
-        let theme = self.theme.clone();
         let painter = ui.painter().clone();
+        self.stats_button_painter(ctx, ui, &painter, rect, label, icon, primary, id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn stats_button_painter(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        painter: &egui::Painter,
+        rect: Rect,
+        label: &str,
+        icon: &str,
+        primary: bool,
+        id: &str,
+    ) -> bool {
+        let theme = self.theme.clone();
         let response = ui.interact(rect, Id::unique(("stats-btn", id)), Sense::click());
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -304,18 +319,18 @@ impl PrototypeApp {
                 Some(theme.tokens.input.to_color32()),
             )
         };
-        widgets::fill_rounded(&painter, rect, 16.0, fill);
+        widgets::fill_rounded(painter, rect, 16.0, fill);
         if let Some(border) = border {
-            widgets::stroke_rounded(&painter, rect, 16.0, border, 1.0);
+            widgets::stroke_rounded(painter, rect, 16.0, border, 1.0);
         }
-        let text_galley = widgets::single_line(&painter, label, fonts::bold(12.0), fg, 200.0);
+        let text_galley = widgets::single_line(painter, label, fonts::bold(12.0), fg, 200.0);
         let icon_size = 14.0;
         let gap = 6.0;
         let total = icon_size + gap + text_galley.size().x;
         let start_x = rect.center().x - total / 2.0;
         self.paint_icon(
             ctx,
-            &painter,
+            painter,
             icon,
             Rect::from_center_size(
                 egui::pos2(start_x + icon_size / 2.0, rect.center().y),
@@ -1251,7 +1266,7 @@ impl PrototypeApp {
 
             let mut cursor_y = timeline_body.top() - timeline_scroll;
             for (year, group) in &groups {
-                painter.text(
+                timeline_painter.text(
                     egui::pos2(timeline_rect.left() + 24.0, cursor_y + 10.0),
                     Align2::LEFT_CENTER,
                     year,
@@ -1265,7 +1280,7 @@ impl PrototypeApp {
                 let group_bottom = cursor_y
                     + group.len() as f32 * entry_h
                     + (group.len().saturating_sub(1)) as f32 * entry_gap;
-                painter.line_segment(
+                timeline_painter.line_segment(
                     [
                         egui::pos2(line_x, group_top),
                         egui::pos2(line_x, group_bottom),
@@ -1289,12 +1304,16 @@ impl PrototypeApp {
                         theme.border()
                     };
                     paint_card(&timeline_painter, card, fill, border, tokens::RADIUS_LG);
-                    painter.circle_filled(
+                    timeline_painter.circle_filled(
                         egui::pos2(line_x, cursor_y + 24.0),
                         8.0,
                         theme.background(),
                     );
-                    painter.circle_filled(egui::pos2(line_x, cursor_y + 24.0), 5.0, theme.fg());
+                    timeline_painter.circle_filled(
+                        egui::pos2(line_x, cursor_y + 24.0),
+                        5.0,
+                        theme.fg(),
+                    );
                     let mut badge_x = card.left() + 14.0;
                     for badge in [
                         entry.short_label.clone(),
@@ -1327,7 +1346,7 @@ impl PrototypeApp {
                             theme.border(),
                             1.0,
                         );
-                        painter.text(
+                        timeline_painter.text(
                             badge_rect.center(),
                             Align2::CENTER_CENTER,
                             badge,
@@ -1343,12 +1362,12 @@ impl PrototypeApp {
                         theme.fg(),
                         card.width() - 28.0,
                     );
-                    painter.galley(
+                    timeline_painter.galley(
                         egui::pos2(card.left() + 14.0, card.top() + 40.0),
                         label_galley,
                         theme.fg(),
                     );
-                    painter.text(
+                    timeline_painter.text(
                         egui::pos2(card.left() + 14.0, card.top() + 64.0),
                         Align2::LEFT_CENTER,
                         &entry.caption,
@@ -1385,16 +1404,17 @@ impl PrototypeApp {
                         cover_x += 40.0;
                     }
                     let size_text = format_size_with_units(entry.total_size);
-                    painter.text(
+                    timeline_painter.text(
                         egui::pos2(card.right() - 14.0, card.bottom() - 30.0),
                         Align2::RIGHT_CENTER,
                         size_text,
                         fonts::regular(10.5),
                         theme.muted_fg(),
                     );
-                    if timeline_body.intersects(card) {
+                    let hit_rect = card.intersect(timeline_body);
+                    if hit_rect.is_positive() {
                         let response = ui.interact(
-                            card,
+                            hit_rect,
                             Id::unique(("stats-timeline-entry", &entry.key)),
                             Sense::click(),
                         );
@@ -1418,9 +1438,10 @@ impl PrototypeApp {
                     Vec2::new(180.0, 36.0),
                 );
                 if timeline_body.contains(load_rect.center())
-                    && self.stats_button(
+                    && self.stats_button_painter(
                         ctx,
                         ui,
+                        &timeline_painter,
                         load_rect,
                         "加载更多节点",
                         "ChevronDown",
@@ -1618,7 +1639,7 @@ impl PrototypeApp {
                         theme.border().gamma_multiply(0.7),
                         tokens::RADIUS_LG,
                     );
-                    painter.text(
+                    detail_painter.text(
                         empty_rect.center(),
                         Align2::CENTER_CENTER,
                         "该节点下没有作品。",
@@ -1671,12 +1692,12 @@ impl PrototypeApp {
                             theme.fg(),
                             card.width() - 28.0,
                         );
-                        painter.galley(
+                        detail_painter.galley(
                             egui::pos2(card.left() + 14.0, card.top() + thumb_h + 12.0),
                             name_galley,
                             theme.fg(),
                         );
-                        painter.text(
+                        detail_painter.text(
                             egui::pos2(card.left() + 14.0, card.top() + thumb_h + 34.0),
                             Align2::LEFT_CENTER,
                             crate::mod_time_display(&image.mod_time),
@@ -1689,9 +1710,10 @@ impl PrototypeApp {
                             Vec2::new(64.0, 28.0),
                         );
                         if detail_body.contains(preview_rect.center())
-                            && self.stats_button(
+                            && self.stats_button_painter(
                                 ctx,
                                 ui,
+                                &detail_painter,
                                 preview_rect,
                                 "预览",
                                 "Eye",
@@ -1706,9 +1728,10 @@ impl PrototypeApp {
                             Vec2::new(64.0, 28.0),
                         );
                         if detail_body.contains(locate_rect.center())
-                            && self.stats_button(
+                            && self.stats_button_painter(
                                 ctx,
                                 ui,
+                                &detail_painter,
                                 locate_rect,
                                 "定位",
                                 "FolderOpen",
@@ -1723,9 +1746,10 @@ impl PrototypeApp {
                             Vec2::new(64.0, 28.0),
                         );
                         if detail_body.contains(delete_rect.center())
-                            && self.stats_button(
+                            && self.stats_button_painter(
                                 ctx,
                                 ui,
+                                &detail_painter,
                                 delete_rect,
                                 "删除",
                                 "Trash2",
@@ -1743,9 +1767,10 @@ impl PrototypeApp {
                             Vec2::new(180.0, 36.0),
                         );
                         if detail_body.contains(more_rect.center())
-                            && self.stats_button(
+                            && self.stats_button_painter(
                                 ctx,
                                 ui,
+                                &detail_painter,
                                 more_rect,
                                 "加载更多作品",
                                 "ChevronDown",
