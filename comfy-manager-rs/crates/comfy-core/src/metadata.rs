@@ -8,7 +8,7 @@ use flate2::read::ZlibDecoder;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use crate::types::ImageMetadata;
+use crate::types::{ImageMetadata, PromptCandidateDebug, PromptDebugInfo, PromptSelectionDebug};
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 const MAX_CHUNK_BYTES: u32 = 32 * 1024 * 1024;
@@ -426,12 +426,23 @@ fn is_sampler_class(class_lower: &str) -> bool {
         || class_lower.contains("samplercustom")
 }
 
+#[derive(Clone)]
+struct TextCandidate {
+    text: String,
+    key: String,
+    class_lower: String,
+    title_lower: String,
+    node_id: String,
+    class_type: String,
+    title: String,
+}
+
 fn collect_text_candidates(
     nodes: &BTreeMap<String, PromptNode>,
     value: &Value,
     visited: &mut HashSet<String>,
     depth: usize,
-    out: &mut Vec<(String, String, String, String)>,
+    out: &mut Vec<TextCandidate>,
 ) {
     if depth > 12 {
         return;
@@ -447,12 +458,15 @@ fn collect_text_candidates(
             let key_lower = key.to_lowercase();
             if let Some(text) = input.as_str() {
                 if !text.trim().is_empty() && text_key_like(&key_lower) {
-                    out.push((
-                        text.trim().to_owned(),
-                        key_lower.clone(),
-                        node.class_type.to_lowercase(),
-                        node.title.to_lowercase(),
-                    ));
+                    out.push(TextCandidate {
+                        text: text.trim().to_owned(),
+                        key: key_lower.clone(),
+                        class_lower: node.class_type.to_lowercase(),
+                        title_lower: node.title.to_lowercase(),
+                        node_id: id.clone(),
+                        class_type: node.class_type.clone(),
+                        title: node.title.clone(),
+                    });
                 }
             } else if link_id(input).is_some() {
                 collect_text_candidates(nodes, input, visited, depth + 1, out);
@@ -460,72 +474,153 @@ fn collect_text_candidates(
         }
         if let Some(text) = node.inputs.get("string").and_then(Value::as_str) {
             if !text.trim().is_empty() {
-                out.push((
-                    text.trim().to_owned(),
-                    "string".to_owned(),
-                    node.class_type.to_lowercase(),
-                    node.title.to_lowercase(),
-                ));
+                out.push(TextCandidate {
+                    text: text.trim().to_owned(),
+                    key: "string".to_owned(),
+                    class_lower: node.class_type.to_lowercase(),
+                    title_lower: node.title.to_lowercase(),
+                    node_id: id.clone(),
+                    class_type: node.class_type.clone(),
+                    title: node.title.clone(),
+                });
             }
         }
     } else if let Some(text) = value.as_str() {
         let trimmed = text.trim();
         if !trimmed.is_empty() {
-            out.push((
-                trimmed.to_owned(),
-                "text".to_owned(),
-                String::new(),
-                String::new(),
-            ));
+            out.push(TextCandidate {
+                text: trimmed.to_owned(),
+                key: "text".to_owned(),
+                class_lower: String::new(),
+                title_lower: String::new(),
+                node_id: String::new(),
+                class_type: String::new(),
+                title: String::new(),
+            });
         }
     }
 }
 
-fn pick_text_candidate(
-    candidates: &[(String, String, String, String)],
+fn preferred_prompt_keys(negative: bool) -> &'static [&'static str] {
+    if negative {
+        &[
+            "negative",
+            "negative_prompt",
+            "text_negative",
+            "text",
+            "text_g",
+            "text_l",
+            "string",
+        ]
+    } else {
+        &[
+            "text",
+            "text_g",
+            "text_l",
+            "string",
+            "prompt",
+            "positive",
+            "positive_prompt",
+            "text_positive",
+        ]
+    }
+}
+
+fn score_text_candidate(
+    candidate: &TextCandidate,
     negative: bool,
     exclude: &str,
-) -> String {
-    let mut best: Option<(i32, usize, &str)> = None;
-    for (text, key, class_type, title) in candidates {
-        let trimmed = text.trim();
-        if trimmed.is_empty() || trimmed == exclude {
-            continue;
+) -> Option<(i32, PromptCandidateDebug)> {
+    let trimmed = candidate.text.trim();
+    if trimmed.is_empty() || trimmed == exclude {
+        return None;
+    }
+    let mut score = text_key_score(&candidate.key);
+    let negative_hint = candidate.key.contains("negative")
+        || candidate.class_lower.contains("negative")
+        || candidate.title_lower.contains("negative");
+    if negative {
+        if negative_hint {
+            score += 40;
+        } else if candidate.key == "text" || candidate.key == "text_g" {
+            score -= 10;
         }
-        let mut score = text_key_score(key);
-        let negative_hint = key.contains("negative")
-            || class_type.contains("negative")
-            || title.contains("negative");
-        if negative {
-            if negative_hint {
-                score += 40;
-            } else if key == "text" || key == "text_g" {
-                score -= 10;
-            }
-            if class_type.contains("cliptextencode") && negative_hint {
-                score += 5;
-            }
-        } else {
-            if negative_hint {
-                score -= 45;
-            }
-            if class_type.contains("cliptextencode") {
-                score += 2;
-            }
+        if candidate.class_lower.contains("cliptextencode") && negative_hint {
+            score += 5;
         }
-        if trimmed.len() > 80 {
-            score += 1;
+    } else {
+        if negative_hint {
+            score -= 45;
         }
-        let rank = (score, trimmed.len());
-        let replace = match best {
-            None => true,
-            Some((best_score, best_len, _)) => rank > (best_score, best_len),
-        };
-        if replace {
-            best = Some((rank.0, rank.1, trimmed));
+        if candidate.class_lower.contains("cliptextencode") {
+            score += 2;
         }
     }
-    best.map(|(_, _, text)| text.to_owned()).unwrap_or_default()
+    if trimmed.len() > 80 {
+        score += 1;
+    }
+    let strategy = if candidate.node_id.is_empty() {
+        "direct-value"
+    } else if preferred_prompt_keys(negative).contains(&candidate.key.as_str()) {
+        "preferred-key"
+    } else {
+        "semantic-key"
+    };
+    Some((
+        score,
+        PromptCandidateDebug {
+            text: trimmed.to_owned(),
+            score,
+            source_node_id: candidate.node_id.clone(),
+            source_class: candidate.class_type.clone(),
+            source_title: candidate.title.clone(),
+            source_key: candidate.key.clone(),
+            strategy: strategy.to_owned(),
+            depth: 0,
+        },
+    ))
+}
+
+fn pick_text_candidate_with_debug(
+    candidates: &[TextCandidate],
+    negative: bool,
+    exclude: &str,
+) -> (String, Option<PromptSelectionDebug>) {
+    let mut best_by_text: BTreeMap<String, (i32, usize, PromptCandidateDebug)> = BTreeMap::new();
+    for candidate in candidates {
+        let Some((score, debug)) = score_text_candidate(candidate, negative, exclude) else {
+            continue;
+        };
+        let rank = (score, debug.text.len());
+        let replace = match best_by_text.get(&debug.text) {
+            None => true,
+            Some((best_score, best_len, _)) => rank > (*best_score, *best_len),
+        };
+        if replace {
+            best_by_text.insert(debug.text.clone(), (score, debug.text.len(), debug));
+        }
+    }
+    let mut ordered: Vec<(i32, usize, PromptCandidateDebug)> = best_by_text.into_values().collect();
+    ordered.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then(right.1.cmp(&left.1))
+            .then(left.2.text.cmp(&right.2.text))
+    });
+    let Some((_, _, selected)) = ordered.first() else {
+        return (String::new(), None);
+    };
+    let selection = PromptSelectionDebug {
+        selected_text: selected.text.clone(),
+        strategy: selected.strategy.clone(),
+        source_node_id: selected.source_node_id.clone(),
+        source_class: selected.source_class.clone(),
+        source_title: selected.source_title.clone(),
+        source_key: selected.source_key.clone(),
+        candidates: ordered.iter().map(|(_, _, item)| item.clone()).collect(),
+    };
+    (selected.text.clone(), Some(selection))
 }
 
 fn collect_graph_values(
@@ -590,7 +685,8 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
     let mut loras: Vec<String> = Vec::new();
     let mut models: Vec<String> = Vec::new();
     let mut all_strings: Vec<String> = Vec::new();
-    let mut candidates: Vec<(String, String, String, String)> = Vec::new();
+    let mut candidates: Vec<TextCandidate> = Vec::new();
+    metadata.prompt_debug = Some(PromptDebugInfo::default());
 
     let ids = sorted_node_ids(&nodes);
     for id in &ids {
@@ -604,12 +700,15 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
                     loras.push(text.trim().to_owned());
                 }
                 if text_key_like(&key_lower) && !text.trim().is_empty() {
-                    candidates.push((
-                        text.trim().to_owned(),
-                        key_lower,
-                        class_lower.clone(),
-                        node.title.to_lowercase(),
-                    ));
+                    candidates.push(TextCandidate {
+                        text: text.trim().to_owned(),
+                        key: key_lower,
+                        class_lower: class_lower.clone(),
+                        title_lower: node.title.to_lowercase(),
+                        node_id: id.clone(),
+                        class_type: node.class_type.clone(),
+                        title: node.title.clone(),
+                    });
                 }
             }
         }
@@ -646,7 +745,7 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
         }
 
         let mut positive_visited: HashSet<String> = HashSet::new();
-        let mut positive_candidates: Vec<(String, String, String, String)> = Vec::new();
+        let mut positive_candidates: Vec<TextCandidate> = Vec::new();
         if let Some(positive_input) = node.inputs.get("positive") {
             collect_text_candidates(
                 &nodes,
@@ -656,10 +755,11 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
                 &mut positive_candidates,
             );
         }
-        let positive = pick_text_candidate(&positive_candidates, false, "");
+        let (positive, positive_debug) =
+            pick_text_candidate_with_debug(&positive_candidates, false, "");
 
         let mut negative_visited: HashSet<String> = HashSet::new();
-        let mut negative_candidates: Vec<(String, String, String, String)> = Vec::new();
+        let mut negative_candidates: Vec<TextCandidate> = Vec::new();
         if let Some(negative_input) = node.inputs.get("negative") {
             collect_text_candidates(
                 &nodes,
@@ -669,13 +769,24 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
                 &mut negative_candidates,
             );
         }
-        let negative = pick_text_candidate(&negative_candidates, true, &positive);
+        let (negative, negative_debug) =
+            pick_text_candidate_with_debug(&negative_candidates, true, &positive);
 
         if metadata.positive.is_empty() && !positive.is_empty() {
             metadata.positive = positive;
+            if let Some(debug) = positive_debug {
+                if let Some(prompt_debug) = metadata.prompt_debug.as_mut() {
+                    prompt_debug.positive = debug;
+                }
+            }
         }
         if metadata.negative.is_empty() && !negative.is_empty() && negative != metadata.positive {
             metadata.negative = negative;
+            if let Some(debug) = negative_debug {
+                if let Some(prompt_debug) = metadata.prompt_debug.as_mut() {
+                    prompt_debug.negative = debug;
+                }
+            }
         }
 
         let mut model_visited: HashSet<String> = HashSet::new();
@@ -707,15 +818,28 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
 
     // Fallback: string text candidates collected from all nodes when sampler resolution failed.
     if metadata.positive.is_empty() {
-        let positive = pick_text_candidate(&candidates, false, "");
+        let (positive, mut positive_debug) = pick_text_candidate_with_debug(&candidates, false, "");
         if !positive.is_empty() {
             metadata.positive = positive;
+            if let Some(debug) = positive_debug.as_mut() {
+                debug.strategy = format!("fallback/{}", debug.strategy);
+                if let Some(prompt_debug) = metadata.prompt_debug.as_mut() {
+                    prompt_debug.positive = debug.clone();
+                }
+            }
         }
     }
     if metadata.negative.is_empty() {
-        let negative = pick_text_candidate(&candidates, true, &metadata.positive);
+        let (negative, mut negative_debug) =
+            pick_text_candidate_with_debug(&candidates, true, &metadata.positive);
         if !negative.is_empty() && negative != metadata.positive {
             metadata.negative = negative;
+            if let Some(debug) = negative_debug.as_mut() {
+                debug.strategy = format!("fallback/{}", debug.strategy);
+                if let Some(prompt_debug) = metadata.prompt_debug.as_mut() {
+                    prompt_debug.negative = debug.clone();
+                }
+            }
         }
     }
     if metadata.model.is_empty() {
@@ -807,6 +931,16 @@ mod tests {
         assert_eq!(metadata.steps, "20");
         assert_eq!(metadata.cfg, "7.5");
         assert!(metadata.loras.contains(&"detail".to_owned()));
+        let debug = metadata.prompt_debug.as_ref().expect("prompt debug");
+        assert_eq!(
+            debug.positive.selected_text,
+            "a beautiful landscape <lora:detail:0.8>"
+        );
+        assert_eq!(debug.positive.strategy, "preferred-key");
+        assert_eq!(debug.positive.source_node_id, "6");
+        assert!(!debug.positive.candidates.is_empty());
+        assert_eq!(debug.negative.selected_text, "blurry, ugly");
+        assert_eq!(debug.negative.source_node_id, "7");
     }
 
     #[test]

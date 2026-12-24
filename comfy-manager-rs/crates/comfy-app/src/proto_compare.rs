@@ -148,7 +148,7 @@ impl PrototypeApp {
             self.close_compare();
             return;
         }
-        let full = ui.max_rect();
+        let full = ctx.content_rect();
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::BLACK);
 

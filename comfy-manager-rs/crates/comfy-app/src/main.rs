@@ -13,12 +13,14 @@ mod proto_launcher;
 mod proto_lightbox;
 mod proto_manage;
 mod proto_modal;
+mod proto_profile;
 mod proto_prompt;
 mod proto_rules;
 mod proto_settings;
 mod proto_shortcuts;
 mod proto_stats;
 mod proto_tags;
+mod proto_templates;
 mod proto_tree;
 mod samples;
 mod worker;
@@ -77,7 +79,7 @@ use proto_compact::{
     CompactConfirm, CompactConfirmAction, CompactDateFilter, CompactDisplayMode, CompactSort,
     CompactViewMode,
 };
-use proto_prompt::{demo_prompt_rows, demo_templates, PromptRow};
+use proto_prompt::{demo_prompt_rows, demo_templates, PromptPart, PromptRow};
 use proto_settings::{create_favorite_group, SettingsSection};
 use samples::{build_demo, make_image, seed_from_key, DEMO_PREFIX};
 use worker::{spawn as spawn_worker, WorkerEvent, WorkerRequest};
@@ -93,6 +95,7 @@ pub enum GateScreen {
     AutoRules,
     Documentation,
     DateWorkbench,
+    Profile,
 }
 
 pub enum Modal {
@@ -336,6 +339,11 @@ pub enum CaptureAction {
     PromptToolsMenuOpen,
     PromptToolsManageOpen,
     PromptTemplateEditOpen,
+    PromptTemplatesDefault,
+    PromptTemplatesForm,
+    PromptTemplatesEdit,
+    PromptTemplatesFiltered,
+    PromptTemplatesDeleteConfirm,
     PromptCustomDeleteConfirm,
     PromptToolLinkAddFlow,
     PromptToolLinkEditFlow,
@@ -345,6 +353,9 @@ pub enum CaptureAction {
     PromptCustomDeleteFlow,
     PromptClearExternalFlow,
     PromptStateFlow,
+    PromptLoad,
+    PromptScroll(f32),
+    StatsScroll(f32),
     CompactOpen,
     CompactControlsOpen,
     CompactFolderOpen,
@@ -378,6 +389,12 @@ pub enum CaptureAction {
     GalleryCustomRoot,
     GalleryResetRoot,
     LightboxZoom,
+    LightboxPanelDefault,
+    LightboxPanelDebug,
+    LightboxPanelTags,
+    LightboxPanelScrolled,
+    ProfileDefault,
+    ProfileScrolled,
     GalleryPromptToolsOpen,
     SidebarHoverDefault,
     SidebarHoverFavorites,
@@ -773,6 +790,48 @@ impl CaptureConfig {
                         theme: CaptureTheme::Light,
                         file: "stats-light.png",
                         action: CaptureAction::None,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-stats-page" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Dark,
+                        file: "stats-page-top.png",
+                        action: CaptureAction::None,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Dark,
+                        file: "stats-page-trend.png",
+                        action: CaptureAction::StatsScroll(620.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Dark,
+                        file: "stats-page-heatmap.png",
+                        action: CaptureAction::StatsScroll(1080.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Dark,
+                        file: "stats-page-timeline.png",
+                        action: CaptureAction::StatsScroll(1560.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Dark,
+                        file: "stats-page-detail.png",
+                        action: CaptureAction::StatsScroll(2300.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Statistics,
+                        theme: CaptureTheme::Light,
+                        file: "stats-page-bottom-light.png",
+                        action: CaptureAction::StatsScroll(99999.0),
                     },
                 ];
                 return Some((dir, steps));
@@ -1367,6 +1426,96 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-prompt-templates" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-templates-default.png",
+                        action: CaptureAction::PromptTemplatesDefault,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-templates-form.png",
+                        action: CaptureAction::PromptTemplatesForm,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-templates-edit.png",
+                        action: CaptureAction::PromptTemplatesEdit,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-templates-filtered.png",
+                        action: CaptureAction::PromptTemplatesFiltered,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-templates-delete.png",
+                        action: CaptureAction::PromptTemplatesDeleteConfirm,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Light,
+                        file: "prompt-templates-light.png",
+                        action: CaptureAction::PromptTemplatesDefault,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-prompt-page" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-page-top.png",
+                        action: CaptureAction::PromptLoad,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-page-state.png",
+                        action: CaptureAction::PromptStateFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-page-editor-lower.png",
+                        action: CaptureAction::PromptScroll(560.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-page-library-top.png",
+                        action: CaptureAction::PromptScroll(980.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-page-library-cards.png",
+                        action: CaptureAction::PromptScroll(1420.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Dark,
+                        file: "prompt-page-bottom.png",
+                        action: CaptureAction::PromptScroll(99999.0),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Prompt,
+                        theme: CaptureTheme::Light,
+                        file: "prompt-page-bottom-light.png",
+                        action: CaptureAction::PromptScroll(99999.0),
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots-compact" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1543,6 +1692,60 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "lightbox-zoom.png",
                         action: CaptureAction::LightboxZoom,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-profile" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Profile,
+                        theme: CaptureTheme::Dark,
+                        file: "profile-dark.png",
+                        action: CaptureAction::ProfileDefault,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Profile,
+                        theme: CaptureTheme::Dark,
+                        file: "profile-scrolled.png",
+                        action: CaptureAction::ProfileScrolled,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Profile,
+                        theme: CaptureTheme::Light,
+                        file: "profile-light.png",
+                        action: CaptureAction::ProfileDefault,
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-lightbox-panel" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "lightbox-panel-default.png",
+                        action: CaptureAction::LightboxPanelDefault,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "lightbox-panel-debug.png",
+                        action: CaptureAction::LightboxPanelDebug,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "lightbox-panel-tags.png",
+                        action: CaptureAction::LightboxPanelTags,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Lightbox,
+                        theme: CaptureTheme::Dark,
+                        file: "lightbox-panel-scrolled.png",
+                        action: CaptureAction::LightboxPanelScrolled,
                     },
                 ];
                 return Some((dir, steps));
@@ -1749,6 +1952,12 @@ pub struct PrototypeApp {
     pub lightbox_zoom_dragging: bool,
     pub lightbox_panel_scroll: f32,
     pub lightbox_panel_max_scroll: f32,
+    pub lightbox_tags_open: bool,
+    pub lightbox_hud_visible: bool,
+    pub lightbox_note_expanded: bool,
+    pub lightbox_prompt_debug_expanded: bool,
+    pub lightbox_text_scroll: HashMap<String, f32>,
+    pub lightbox_inner_rects: Vec<Rect>,
     pub gallery_scroll: f32,
     pub home_recent: Vec<GalleryImage>,
     pub home_stats: Option<StatisticsSummary>,
@@ -1851,6 +2060,26 @@ pub struct PrototypeApp {
     pub prompt_page: usize,
     pub prompt_filter_key: String,
     pub prompt_filtered: Vec<usize>,
+    pub prompt_search_query: String,
+    pub prompt_positive_base: String,
+    pub prompt_negative_base: String,
+    pub prompt_positive_parts: Vec<PromptPart>,
+    pub prompt_negative_parts: Vec<PromptPart>,
+    pub prompt_positive_quick: String,
+    pub prompt_negative_quick: String,
+    pub prompt_custom_zh: String,
+    pub prompt_custom_en: String,
+    pub prompt_custom_category: String,
+    pub prompt_custom_subcategory: String,
+    pub prompt_custom_scope: String,
+    pub prompt_template_name: String,
+    pub prompt_template_category: String,
+    pub prompt_scroll: f32,
+    pub prompt_max_scroll: f32,
+    pub prompt_source_path: String,
+    pub prompt_context_label: String,
+    pub prompt_context_pending: bool,
+    pub prompt_part_seq: u64,
     pub compact_mode: bool,
     pub compact_entered: bool,
     pub compact_view_mode: CompactViewMode,
@@ -1925,6 +2154,8 @@ pub struct PrototypeApp {
     pub profile_goal_draft: String,
     pub profile_avatar_texture: Option<egui::TextureHandle>,
     pub profile_avatar_key: String,
+    pub profile_scroll: f32,
+    pub profile_max_scroll: f32,
     pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
     pub trash_selected: HashSet<String>,
@@ -1936,14 +2167,41 @@ pub struct PrototypeApp {
     pub trash_items: Vec<TrashItem>,
     pub health: Option<DirectoryHealthSummary>,
     pub prompt_templates: Vec<PromptTemplate>,
+    pub prompt_template_dialog_open: bool,
+    pub prompt_template_search: String,
+    pub prompt_template_type_filter: String,
+    pub prompt_template_category_filter: String,
+    pub prompt_template_form_open: bool,
+    pub prompt_template_form_editing: Option<String>,
+    pub prompt_template_form_name: String,
+    pub prompt_template_form_content: String,
+    pub prompt_template_form_kind: String,
+    pub prompt_template_form_category: String,
+    pub prompt_template_form_error: Option<String>,
+    pub prompt_template_scroll: f32,
     pub note_draft: String,
     pub note_draft_rel: String,
     pub stats: Option<StatisticsSummary>,
     pub stats_period: String,
     pub stats_dirty: bool,
+    pub stats_scroll: f32,
+    pub stats_max_scroll: f32,
+    pub stats_timeline_mode: String,
+    pub stats_timeline_active: String,
+    pub stats_timeline_visible: usize,
+    pub stats_timeline_images_visible: usize,
+    pub stats_timeline_top: f32,
+    pub stats_timeline_scroll: f32,
+    pub stats_detail_scroll: f32,
+    pub stats_timeline_body: Rect,
+    pub stats_detail_body: Rect,
+    pub stats_timeline_scrollable: bool,
+    pub stats_detail_scrollable: bool,
     pub auto_rules: AutoRulesStore,
     pub auto_rules_summary: Option<AutoRulesRunSummary>,
     pub rules_scroll: f32,
+    pub rules_search: String,
+    pub rules_status_filter: String,
     capture: Option<CaptureConfig>,
     capture_tx: Option<Sender<std::sync::Arc<egui::ColorImage>>>,
     capture_rx: Option<Receiver<std::sync::Arc<egui::ColorImage>>>,
@@ -2082,6 +2340,12 @@ impl PrototypeApp {
             lightbox_zoom_dragging: false,
             lightbox_panel_scroll: 0.0,
             lightbox_panel_max_scroll: 0.0,
+            lightbox_tags_open: false,
+            lightbox_hud_visible: true,
+            lightbox_note_expanded: true,
+            lightbox_prompt_debug_expanded: false,
+            lightbox_text_scroll: HashMap::new(),
+            lightbox_inner_rects: Vec::new(),
             gallery_scroll: 0.0,
             home_recent: Vec::new(),
             home_stats: None,
@@ -2191,6 +2455,26 @@ impl PrototypeApp {
             prompt_page: 0,
             prompt_filter_key: String::new(),
             prompt_filtered: Vec::new(),
+            prompt_search_query: String::new(),
+            prompt_positive_base: String::new(),
+            prompt_negative_base: String::new(),
+            prompt_positive_parts: Vec::new(),
+            prompt_negative_parts: Vec::new(),
+            prompt_positive_quick: String::new(),
+            prompt_negative_quick: String::new(),
+            prompt_custom_zh: String::new(),
+            prompt_custom_en: String::new(),
+            prompt_custom_category: String::new(),
+            prompt_custom_subcategory: String::new(),
+            prompt_custom_scope: "default".to_owned(),
+            prompt_template_name: String::new(),
+            prompt_template_category: String::new(),
+            prompt_scroll: 0.0,
+            prompt_max_scroll: 0.0,
+            prompt_source_path: String::new(),
+            prompt_context_label: String::new(),
+            prompt_context_pending: false,
+            prompt_part_seq: 0,
             compact_mode: std::env::var("COMFY_START_SCREEN").ok().as_deref() == Some("compact"),
             compact_entered: false,
             compact_view_mode: CompactViewMode::Recent,
@@ -2265,6 +2549,8 @@ impl PrototypeApp {
             profile_goal_draft,
             profile_avatar_texture: None,
             profile_avatar_key: String::new(),
+            profile_scroll: 0.0,
+            profile_max_scroll: 0.0,
             launcher_icon_textures: HashMap::new(),
             trash_retention_days,
             trash_selected: HashSet::new(),
@@ -2276,14 +2562,41 @@ impl PrototypeApp {
             trash_items: Vec::new(),
             health: None,
             prompt_templates,
+            prompt_template_dialog_open: false,
+            prompt_template_search: String::new(),
+            prompt_template_type_filter: "all".to_owned(),
+            prompt_template_category_filter: "all".to_owned(),
+            prompt_template_form_open: false,
+            prompt_template_form_editing: None,
+            prompt_template_form_name: String::new(),
+            prompt_template_form_content: String::new(),
+            prompt_template_form_kind: "positive".to_owned(),
+            prompt_template_form_category: String::new(),
+            prompt_template_form_error: None,
+            prompt_template_scroll: 0.0,
             note_draft: String::new(),
             note_draft_rel: String::new(),
             stats: None,
             stats_period: "month".to_owned(),
             stats_dirty: true,
+            stats_scroll: 0.0,
+            stats_max_scroll: 0.0,
+            stats_timeline_mode: "day".to_owned(),
+            stats_timeline_active: String::new(),
+            stats_timeline_visible: 16,
+            stats_timeline_images_visible: 8,
+            stats_timeline_top: 0.0,
+            stats_timeline_scroll: 0.0,
+            stats_detail_scroll: 0.0,
+            stats_timeline_body: Rect::NOTHING,
+            stats_detail_body: Rect::NOTHING,
+            stats_timeline_scrollable: false,
+            stats_detail_scrollable: false,
             auto_rules,
             auto_rules_summary: None,
             rules_scroll: 0.0,
+            rules_search: String::new(),
+            rules_status_filter: "all".to_owned(),
             capture,
             capture_tx,
             capture_rx,
@@ -2530,6 +2843,16 @@ impl PrototypeApp {
         }
     }
 
+    pub(crate) fn lightbox_strip_range(&self, capacity: usize) -> (usize, usize) {
+        let len = self.lightbox_items.len();
+        if len == 0 {
+            return (0, 0);
+        }
+        let cap = capacity.clamp(1, len);
+        let start = self.lightbox_index.saturating_sub(cap / 2).min(len - cap);
+        (start, start + cap)
+    }
+
     pub(crate) fn lightbox_stack_visible_rels(&self) -> Vec<String> {
         let Some(primary) = self.lightbox_items.get(self.lightbox_index) else {
             return Vec::new();
@@ -2556,8 +2879,7 @@ impl PrototypeApp {
             .map(|item| item.rel_path.clone())
             .collect();
         if self.gate == GateScreen::Lightbox && !self.lightbox_items.is_empty() {
-            let start = self.lightbox_index.saturating_sub(4);
-            let end = (start + 9).min(self.lightbox_items.len());
+            let (start, end) = self.lightbox_strip_range(25);
             for item in &self.lightbox_items[start..end] {
                 needed.insert(item.rel_path.clone());
             }
@@ -2601,8 +2923,7 @@ impl PrototypeApp {
             return true;
         }
         if self.gate == GateScreen::Lightbox && !self.lightbox_items.is_empty() {
-            let start = self.lightbox_index.saturating_sub(4);
-            let end = (start + 9).min(self.lightbox_items.len());
+            let (start, end) = self.lightbox_strip_range(25);
             if self.lightbox_items[start..end]
                 .iter()
                 .any(|item| item.rel_path == rel_path)
@@ -2637,6 +2958,11 @@ impl PrototypeApp {
                 .home_recent
                 .iter()
                 .any(|item| item.rel_path == rel_path)
+        {
+            return true;
+        }
+        if self.gate == GateScreen::Statistics
+            && self.all_items.iter().any(|item| item.rel_path == rel_path)
         {
             return true;
         }
@@ -3073,11 +3399,55 @@ impl PrototypeApp {
         self.lightbox_zoom_dragging = false;
         self.lightbox_panel_scroll = 0.0;
         self.lightbox_panel_max_scroll = 0.0;
-        self.lightbox_return = if self.gate == GateScreen::Home {
-            GateScreen::Home
-        } else {
-            GateScreen::Gallery
+        self.lightbox_tags_open = false;
+        self.lightbox_hud_visible = true;
+        self.lightbox_note_expanded = true;
+        self.lightbox_prompt_debug_expanded = false;
+        self.lightbox_text_scroll.clear();
+        self.lightbox_inner_rects.clear();
+        self.lightbox_return = match self.gate {
+            GateScreen::Home => GateScreen::Home,
+            GateScreen::Statistics => GateScreen::Statistics,
+            GateScreen::DateWorkbench => GateScreen::DateWorkbench,
+            GateScreen::Profile => GateScreen::Profile,
+            _ => GateScreen::Gallery,
         };
+        self.preview = None;
+        self.preview_request = None;
+        self.lightbox_overview_open = false;
+        self.lightbox_overview_scroll = 0.0;
+        self.lightbox_overview_cache_key.clear();
+        self.lightbox_overview_entries.clear();
+        self.gate = GateScreen::Lightbox;
+        ctx.request_repaint();
+    }
+
+    pub fn open_lightbox_list(
+        &mut self,
+        ctx: &Context,
+        items: Vec<GalleryImage>,
+        index: usize,
+        return_gate: GateScreen,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let index = index.min(items.len() - 1);
+        self.lightbox_items = items;
+        self.lightbox_index = index;
+        self.lightbox_stack_index = 0;
+        self.lightbox_zoom = 1.0;
+        self.lightbox_zoom_offset = Vec2::ZERO;
+        self.lightbox_zoom_dragging = false;
+        self.lightbox_panel_scroll = 0.0;
+        self.lightbox_panel_max_scroll = 0.0;
+        self.lightbox_tags_open = false;
+        self.lightbox_hud_visible = true;
+        self.lightbox_note_expanded = true;
+        self.lightbox_prompt_debug_expanded = false;
+        self.lightbox_text_scroll.clear();
+        self.lightbox_inner_rects.clear();
+        self.lightbox_return = return_gate;
         self.preview = None;
         self.preview_request = None;
         self.lightbox_overview_open = false;
@@ -4177,6 +4547,58 @@ impl PrototypeApp {
                     scroll: 0.0,
                 });
             }
+            CaptureAction::PromptTemplatesDefault => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.open_prompt_template_dialog();
+            }
+            CaptureAction::PromptTemplatesForm => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.open_prompt_template_dialog();
+                self.prompt_template_form_open = true;
+                self.prompt_template_form_editing = None;
+                self.prompt_template_form_name = "高质量人物".to_owned();
+                self.prompt_template_form_content =
+                    "masterpiece, best quality, 1girl, detailed eyes, soft light".to_owned();
+                self.prompt_template_form_kind = "positive".to_owned();
+                self.prompt_template_form_category = "人物".to_owned();
+            }
+            CaptureAction::PromptTemplatesEdit => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.open_prompt_template_dialog();
+                if let Some(template) = self.prompt_templates.first().cloned() {
+                    self.open_template_edit_form(&template);
+                }
+            }
+            CaptureAction::PromptTemplatesFiltered => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.open_prompt_template_dialog();
+                self.prompt_template_search = "夜景".to_owned();
+            }
+            CaptureAction::PromptTemplatesDeleteConfirm => {
+                self.gate = GateScreen::Prompt;
+                if !self.prompt_loaded {
+                    self.load_prompt_library();
+                }
+                self.open_prompt_template_dialog();
+                if let Some(template) = self.prompt_templates.first().cloned() {
+                    self.modal = Some(Modal::ConfirmDeleteTemplate {
+                        id: template.id,
+                        name: template.name,
+                    });
+                }
+            }
             CaptureAction::PromptTemplateEditOpen => {
                 self.gate = GateScreen::Prompt;
                 if !self.prompt_loaded {
@@ -4428,6 +4850,20 @@ impl PrototypeApp {
                 self.prompt_state_loaded = true;
                 self.prompt_state_dirty = true;
             }
+            CaptureAction::PromptLoad => {
+                self.gate = GateScreen::Prompt;
+                self.prompt_loaded = false;
+                self.prompt_requested = false;
+                self.load_prompt_library();
+            }
+            CaptureAction::PromptScroll(value) => {
+                self.gate = GateScreen::Prompt;
+                self.prompt_scroll = value.min(self.prompt_max_scroll);
+            }
+            CaptureAction::StatsScroll(value) => {
+                self.gate = GateScreen::Statistics;
+                self.stats_scroll = value.min(self.stats_max_scroll);
+            }
             CaptureAction::CompactOpen
             | CaptureAction::CompactControlsOpen
             | CaptureAction::CompactFolderOpen
@@ -4596,6 +5032,9 @@ impl PrototypeApp {
                                         self.prompt_negative = negative;
                                     }
                                     self.prompt_editor = PromptEditorTab::Positive;
+                                    self.prompt_source_path = item.rel_path.clone();
+                                    self.prompt_context_label = item.name.clone();
+                                    self.prompt_context_pending = true;
                                     self.gate = GateScreen::Prompt;
                                     self.set_status("已从灵动小窗带入提示词");
                                 }
@@ -4782,6 +5221,39 @@ impl PrototypeApp {
                 self.open_lightbox(ctx, &first);
                 self.lightbox_zoom = 1.6;
                 self.lightbox_zoom_offset = Vec2::new(36.0, 18.0);
+            }
+            CaptureAction::LightboxPanelDefault => {
+                let first = self.first_rel_path();
+                self.open_lightbox(ctx, &first);
+            }
+            CaptureAction::LightboxPanelDebug => {
+                let first = self.first_rel_path();
+                self.open_lightbox(ctx, &first);
+                self.lightbox_prompt_debug_expanded = true;
+                self.lightbox_panel_scroll = 760.0;
+                self.lightbox_panel_max_scroll = 4000.0;
+            }
+            CaptureAction::LightboxPanelTags => {
+                let first = self.first_rel_path();
+                self.open_lightbox(ctx, &first);
+                self.lightbox_tags_open = true;
+            }
+            CaptureAction::LightboxPanelScrolled => {
+                let first = self.first_rel_path();
+                self.open_lightbox(ctx, &first);
+                self.lightbox_panel_scroll = 1400.0;
+                self.lightbox_panel_max_scroll = 4000.0;
+            }
+            CaptureAction::ProfileDefault => {
+                self.gate = GateScreen::Profile;
+                self.profile_scroll = 0.0;
+                self.reload_profile_avatar(ctx);
+            }
+            CaptureAction::ProfileScrolled => {
+                self.gate = GateScreen::Profile;
+                self.profile_scroll = 99999.0;
+                self.profile_max_scroll = 4000.0;
+                self.reload_profile_avatar(ctx);
             }
             CaptureAction::StackingToggle => {
                 self.stacking_enabled = !self.stacking_enabled;
@@ -5279,26 +5751,32 @@ impl eframe::App for PrototypeApp {
         let background = self.theme.background();
         ui.painter().rect_filled(full, 0.0, background);
 
-        let bar_height = 44.0;
-        let bar_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), bar_height));
-        self.draw_gate_bar(&ctx, ui, bar_rect);
-
-        let content = Rect::from_min_max(egui::pos2(full.left(), bar_rect.bottom()), full.max);
-        if self.needs_binding {
-            self.draw_binding(&ctx, ui, content);
+        if self.gate == GateScreen::Lightbox && !self.needs_binding {
+            self.draw_lightbox(&ctx, ui, full);
         } else {
-            match self.gate {
-                GateScreen::Home => self.draw_home(&ctx, ui, content),
-                GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
-                GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
-                GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
-                GateScreen::Settings => self.draw_settings(&ctx, ui, content),
-                GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
-                GateScreen::AutoRules => self.draw_rules(&ctx, ui, content),
-                GateScreen::Documentation => self.draw_docs(&ctx, ui, content),
-                GateScreen::DateWorkbench => self.draw_date_workbench(&ctx, ui, content),
+            let bar_height = 44.0;
+            let bar_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), bar_height));
+            self.draw_gate_bar(&ctx, ui, bar_rect);
+
+            let content = Rect::from_min_max(egui::pos2(full.left(), bar_rect.bottom()), full.max);
+            if self.needs_binding {
+                self.draw_binding(&ctx, ui, content);
+            } else {
+                match self.gate {
+                    GateScreen::Home => self.draw_home(&ctx, ui, content),
+                    GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
+                    GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
+                    GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
+                    GateScreen::Settings => self.draw_settings(&ctx, ui, content),
+                    GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
+                    GateScreen::AutoRules => self.draw_rules(&ctx, ui, content),
+                    GateScreen::Documentation => self.draw_docs(&ctx, ui, content),
+                    GateScreen::DateWorkbench => self.draw_date_workbench(&ctx, ui, content),
+                    GateScreen::Profile => self.draw_profile_center(&ctx, ui, content),
+                }
             }
         }
+        self.draw_prompt_template_dialog(&ctx, ui);
         self.draw_modal(&ctx, ui);
         self.draw_compare(&ctx, ui);
         self.finish_capture_frame(&ctx);

@@ -84,7 +84,7 @@ const SIDEBAR_ITEMS: &[SidebarItem] = &[
     SidebarItem {
         icon: "Cog",
         label: "个人中心",
-        target: GateScreen::Settings,
+        target: GateScreen::Profile,
     },
 ];
 

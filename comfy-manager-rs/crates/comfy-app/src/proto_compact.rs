@@ -1556,7 +1556,7 @@ impl PrototypeApp {
                         self.paint_icon(
                             ctx,
                             &content_painter,
-                            "Image",
+                            "ImageIcon",
                             Rect::from_center_size(thumb_rect.center(), Vec2::splat(22.0)),
                             theme.muted_fg(),
                         );
@@ -1706,7 +1706,7 @@ impl PrototypeApp {
                         self.paint_icon(
                             ctx,
                             &content_painter,
-                            "Image",
+                            "ImageIcon",
                             Rect::from_center_size(card_rect.center(), Vec2::splat(24.0)),
                             theme.muted_fg(),
                         );
@@ -2049,7 +2049,7 @@ impl PrototypeApp {
             self.paint_icon(
                 ctx,
                 &preview_painter,
-                "Image",
+                "ImageIcon",
                 Rect::from_center_size(preview_rect.center(), Vec2::splat(32.0)),
                 theme.muted_fg(),
             );
@@ -2274,6 +2274,9 @@ impl PrototypeApp {
                     self.prompt_negative = text.clone();
                 }
                 self.prompt_editor = PromptEditorTab::Positive;
+                self.prompt_source_path = item.rel_path.clone();
+                self.prompt_context_label = item.name.clone();
+                self.prompt_context_pending = true;
                 self.gate = GateScreen::Prompt;
                 self.set_status("已从灵动小窗带入提示词");
                 return;

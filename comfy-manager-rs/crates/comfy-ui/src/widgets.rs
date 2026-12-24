@@ -76,6 +76,26 @@ pub fn wrapped(
     painter.layout_job(job)
 }
 
+pub fn wrapped_lh(
+    painter: &Painter,
+    text: &str,
+    font_id: FontId,
+    color: Color32,
+    max_width: f32,
+    max_rows: usize,
+    line_height: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), font_id, color, max_width.max(1.0));
+    job.wrap.max_width = max_width.max(1.0);
+    job.wrap.max_rows = max_rows.max(1);
+    job.wrap.overflow_character = Some('…');
+    for section in &mut job.sections {
+        section.format.line_height = Some(line_height);
+    }
+    painter.layout_job(job)
+}
+
 /// Interpolates between two colors in sRGB space.
 pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);

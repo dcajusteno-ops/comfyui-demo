@@ -76,6 +76,55 @@ pub struct ImageFile {
     pub search_text: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PromptCandidateDebug {
+    pub text: String,
+    pub score: i32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_node_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_class: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_key: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub strategy: String,
+    #[serde(skip_serializing_if = "is_zero_usize")]
+    pub depth: usize,
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PromptSelectionDebug {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub selected_text: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub strategy: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_node_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_class: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_key: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<PromptCandidateDebug>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PromptDebugInfo {
+    pub positive: PromptSelectionDebug,
+    pub negative: PromptSelectionDebug,
+}
+
 /// Mirrors Go `ImageMetadata`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -98,6 +147,8 @@ pub struct ImageMetadata {
     pub loras: Vec<String>,
     pub node_count: usize,
     pub extra_fields: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_debug: Option<PromptDebugInfo>,
 }
 
 /// Mirrors Go `Settings`. Unknown fields are preserved through `extra` so that fields owned by

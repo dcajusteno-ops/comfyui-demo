@@ -226,7 +226,6 @@ impl PrototypeApp {
         );
         let mut go_favorites = false;
         let mut go_statistics = false;
-        let mut go_prompt = false;
         if self.home_button(ctx, ui, fav_rect, "收藏夹", "Heart", false, "favorites") {
             go_favorites = true;
         }
@@ -250,7 +249,8 @@ impl PrototypeApp {
             false,
             "prompt",
         ) {
-            go_prompt = true;
+            self.prompt_tools_open = !self.prompt_tools_open;
+            self.prompt_tools_scroll = 0.0;
         }
 
         let strip_h = 203.0;
@@ -768,14 +768,14 @@ impl PrototypeApp {
             self.gate = GateScreen::Statistics;
             self.stats_dirty = true;
         }
-        if go_prompt {
-            self.gate = GateScreen::Prompt;
-        }
         if go_archive {
             self.navigate_home_gallery(ctx);
         }
         if let Some(rel_path) = open_rel {
             self.open_home_lightbox(ctx, &recent, &rel_path);
+        }
+        if self.prompt_tools_open {
+            self.draw_prompt_tools_popup(ctx, ui, prompt_rect, &theme);
         }
     }
 }

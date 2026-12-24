@@ -19,7 +19,7 @@ use comfy_ui::widgets;
 use crate::proto_common::cover_uv;
 use crate::PrototypeApp;
 
-fn profile_initials(name: &str) -> String {
+pub(crate) fn profile_initials(name: &str) -> String {
     let plain: String = name.chars().filter(|ch| !ch.is_whitespace()).collect();
     let initials: String = plain.chars().take(2).collect();
     if initials.is_empty() {
@@ -29,7 +29,7 @@ fn profile_initials(name: &str) -> String {
     }
 }
 
-fn start_page_label(value: &str) -> &'static str {
+pub(crate) fn start_page_label(value: &str) -> &'static str {
     match value {
         "statistics" => "数据视界",
         "profile" => "个人中心",
@@ -48,7 +48,7 @@ fn next_start_page(current: &str) -> &'static str {
     PROFILE_START_PAGES[(index + 1) % PROFILE_START_PAGES.len()]
 }
 
-fn fit_label(value: &str) -> &'static str {
+pub(crate) fn fit_label(value: &str) -> &'static str {
     match value {
         "contain" => "完整",
         "auto" => "原始",
@@ -56,7 +56,7 @@ fn fit_label(value: &str) -> &'static str {
     }
 }
 
-fn appearance_input(
+pub(crate) fn appearance_input(
     ui: &mut Ui,
     rect: Rect,
     value: &mut String,
@@ -83,7 +83,7 @@ fn appearance_input(
     ui.put(rect, edit).changed()
 }
 
-fn appearance_multiline(
+pub(crate) fn appearance_multiline(
     ui: &mut Ui,
     rect: Rect,
     value: &mut String,
@@ -280,7 +280,7 @@ impl PrototypeApp {
         }
     }
 
-    fn save_wallpaper_now(&mut self, ctx: &Context) {
+    pub(crate) fn save_wallpaper_now(&mut self, ctx: &Context) {
         match save_wallpaper(&self.data_dir, self.wallpaper.clone()) {
             Ok(saved) => {
                 self.wallpaper = saved;
@@ -291,7 +291,11 @@ impl PrototypeApp {
         }
     }
 
-    fn mutate_wallpaper(&mut self, ctx: &Context, mutate: impl FnOnce(&mut WallpaperConfig)) {
+    pub(crate) fn mutate_wallpaper(
+        &mut self,
+        ctx: &Context,
+        mutate: impl FnOnce(&mut WallpaperConfig),
+    ) {
         mutate(&mut self.wallpaper);
         self.wallpaper = normalize_wallpaper_config(self.wallpaper.clone());
         self.apply_theme(ctx);
@@ -402,7 +406,7 @@ impl PrototypeApp {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn appearance_button(
+    pub(crate) fn appearance_button(
         &mut self,
         ctx: &Context,
         ui: &mut Ui,
@@ -466,7 +470,7 @@ impl PrototypeApp {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn appearance_toggle(
+    pub(crate) fn appearance_toggle(
         &mut self,
         ctx: &Context,
         ui: &mut Ui,
@@ -515,7 +519,7 @@ impl PrototypeApp {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn appearance_slider(
+    pub(crate) fn appearance_slider(
         &mut self,
         ctx: &Context,
         ui: &mut Ui,
@@ -1036,7 +1040,7 @@ impl PrototypeApp {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_appearance_wallpaper(
+    pub(crate) fn draw_appearance_wallpaper(
         &mut self,
         ctx: &Context,
         ui: &mut Ui,
@@ -1089,7 +1093,7 @@ impl PrototypeApp {
             self.paint_icon(
                 ctx,
                 &painter,
-                "Image",
+                "ImageIcon",
                 Rect::from_center_size(
                     egui::pos2(preview_rect.center().x, preview_rect.center().y - 14.0),
                     Vec2::splat(24.0),

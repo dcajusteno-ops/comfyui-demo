@@ -292,13 +292,193 @@ impl PrototypeApp {
             theme.muted_fg(),
         );
 
+        let latest_run = self
+            .auto_rules
+            .rules
+            .iter()
+            .filter(|rule| !rule.last_run_at.trim().is_empty())
+            .max_by(|left, right| left.last_run_at.cmp(&right.last_run_at))
+            .map(|rule| short_time(&rule.last_run_at))
+            .unwrap_or_else(|| "暂无记录".to_owned());
+        let failed_count = self
+            .auto_rules
+            .rules
+            .iter()
+            .filter(|rule| rule.last_status == "error")
+            .count();
+        let stat_gap = 12.0;
+        let stat_w = ((content_w - stat_gap * 3.0) / 4.0).max(120.0);
+        let stat_y = top + 126.0;
+        let stat_h = 72.0;
+        let stats = [
+            ("规则总数", self.auto_rules.rules.len().to_string()),
+            ("已启用", enabled_count.to_string()),
+            ("最近执行", latest_run),
+            ("最近失败", failed_count.to_string()),
+        ];
+        for (index, (label, value)) in stats.iter().enumerate() {
+            let card = Rect::from_min_size(
+                egui::pos2(left + index as f32 * (stat_w + stat_gap), stat_y),
+                Vec2::new(stat_w, stat_h),
+            );
+            widgets::fill_rounded(&painter, card, tokens::RADIUS_XL, theme.card());
+            widgets::stroke_rounded(
+                &painter,
+                card,
+                tokens::RADIUS_XL,
+                theme.border().gamma_multiply(0.8),
+                1.0,
+            );
+            painter.text(
+                egui::pos2(card.left() + 14.0, card.top() + 20.0),
+                Align2::LEFT_CENTER,
+                *label,
+                fonts::regular(11.0),
+                theme.muted_fg(),
+            );
+            let value_galley = widgets::single_line(
+                &painter,
+                value,
+                if index == 2 {
+                    fonts::bold(13.0)
+                } else {
+                    fonts::bold(20.0)
+                },
+                theme.fg(),
+                stat_w - 28.0,
+            );
+            painter.galley(
+                egui::pos2(card.left() + 14.0, card.top() + 42.0),
+                value_galley,
+                theme.fg(),
+            );
+        }
+
+        let search_y = stat_y + stat_h + 12.0;
+        let status_w = 160.0;
+        let search_rect = Rect::from_min_size(
+            egui::pos2(left, search_y),
+            Vec2::new((content_w - status_w - 12.0).max(160.0), 36.0),
+        );
+        let status_rect = Rect::from_min_size(
+            egui::pos2(right - status_w, search_y),
+            Vec2::new(status_w, 36.0),
+        );
+        widgets::fill_rounded(&painter, search_rect, 12.0, theme.secondary());
+        widgets::stroke_rounded(
+            &painter,
+            search_rect,
+            12.0,
+            theme.tokens.input.to_color32(),
+            1.0,
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            "Search",
+            Rect::from_center_size(
+                egui::pos2(search_rect.left() + 18.0, search_rect.center().y),
+                Vec2::splat(14.0),
+            ),
+            theme.muted_fg(),
+        );
+        let mut search_child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_max(
+                    egui::pos2(search_rect.left() + 32.0, search_rect.top() + 8.0),
+                    egui::pos2(search_rect.right() - 10.0, search_rect.bottom() - 8.0),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        search_child.add(
+            egui::TextEdit::singleline(&mut self.rules_search)
+                .id(Id::unique("rules-search"))
+                .frame(egui::Frame::NONE)
+                .desired_width(f32::INFINITY)
+                .font(fonts::regular(13.0))
+                .text_color(theme.fg())
+                .hint_text(egui::RichText::new("搜索规则名、条件或动作").color(theme.muted_fg())),
+        );
+        let status_options = vec![
+            "全部规则".to_owned(),
+            "已启用".to_owned(),
+            "已停用".to_owned(),
+            "最近失败".to_owned(),
+        ];
+        let status_label = match self.rules_status_filter.as_str() {
+            "enabled" => "已启用",
+            "disabled" => "已停用",
+            "failed" => "最近失败",
+            _ => "全部规则",
+        };
+        if let Some(selected) = self.searchable_select(
+            ctx,
+            ui,
+            status_rect,
+            "rules-status-filter",
+            status_label,
+            "全部规则",
+            &status_options,
+            false,
+            "",
+        ) {
+            self.rules_status_filter = match selected.as_str() {
+                "已启用" => "enabled",
+                "已停用" => "disabled",
+                "最近失败" => "failed",
+                _ => "all",
+            }
+            .to_owned();
+        }
+
         let list_rect = Rect::from_min_max(
-            egui::pos2(left, top + 126.0),
+            egui::pos2(left, search_y + 36.0 + 12.0),
             egui::pos2(right, main_rect.bottom() - 18.0),
         );
         let card_h = 104.0;
         let gap = 12.0;
-        let rules: Vec<AutoRule> = self.auto_rules.rules.clone();
+        let query = self.rules_search.trim().to_lowercase();
+        let status_filter = self.rules_status_filter.clone();
+        let rules: Vec<AutoRule> = self
+            .auto_rules
+            .rules
+            .iter()
+            .filter(|rule| {
+                let matches_status = match status_filter.as_str() {
+                    "enabled" => rule.enabled,
+                    "disabled" => !rule.enabled,
+                    "failed" => rule.last_status == "error",
+                    _ => true,
+                };
+                if !matches_status {
+                    return false;
+                }
+                if query.is_empty() {
+                    return true;
+                }
+                let condition_text = rule
+                    .conditions
+                    .iter()
+                    .map(|condition| {
+                        format!(
+                            "{} {} {}",
+                            condition.field, condition.operator, condition.value
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let action_text = rule
+                    .actions
+                    .iter()
+                    .map(|action| format!("{} {}", action.action_type, action.value))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                rule.name.to_lowercase().contains(&query)
+                    || condition_text.to_lowercase().contains(&query)
+                    || action_text.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
         let content_h = rules.len() as f32 * (card_h + gap);
         let max_scroll = (content_h - list_rect.height()).max(0.0);
         if let Some(pointer) = ctx.pointer_hover_pos() {
@@ -316,7 +496,11 @@ impl PrototypeApp {
             list_painter.text(
                 list_rect.center(),
                 Align2::CENTER_CENTER,
-                "还没有自动规则，点击「新建规则」创建第一条规则。",
+                if self.auto_rules.rules.is_empty() {
+                    "还没有自动规则，点击「新建规则」创建第一条规则。"
+                } else {
+                    "当前筛选条件下没有规则。"
+                },
                 fonts::regular(12.5),
                 theme.muted_fg(),
             );

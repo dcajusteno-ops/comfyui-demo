@@ -1500,7 +1500,10 @@ impl PrototypeApp {
             "launcher" => {
                 self.open_launcher_modal();
             }
-            "prompt-templates" | "prompt-assistant" => {
+            "prompt-templates" => {
+                self.open_prompt_template_dialog();
+            }
+            "prompt-assistant" => {
                 self.gate = GateScreen::Prompt;
             }
             "auto-rules" => {

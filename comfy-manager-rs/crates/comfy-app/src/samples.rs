@@ -180,6 +180,7 @@ pub fn build_demo() -> DemoData {
             workflow: String::new(),
             prompt: String::new(),
             extra_fields: Default::default(),
+            prompt_debug: None,
         };
         let item = GalleryImage {
             name: (*file_name).to_owned(),

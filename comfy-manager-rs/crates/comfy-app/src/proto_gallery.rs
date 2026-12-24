@@ -684,22 +684,38 @@ impl PrototypeApp {
         let click = ctx.input(|input| input.pointer.primary_clicked()) && !prompt_popup_click_guard;
 
         if items.is_empty() {
+            let has_top_filters = !self.search_query.trim().is_empty()
+                || !self.date_preset.is_empty()
+                || !self.date_start.trim().is_empty()
+                || !self.date_end.trim().is_empty()
+                || !self.model_filter.is_empty()
+                || !self.lora_filter.is_empty()
+                || !self.active_tag_id.is_empty()
+                || !self.filter_date_start.trim().is_empty()
+                || !self.filter_date_end.trim().is_empty()
+                || !self.filter_size_min.trim().is_empty()
+                || !self.filter_size_max.trim().is_empty()
+                || !self.filter_min_w.trim().is_empty()
+                || !self.filter_min_h.trim().is_empty();
             let center = grid_rect.center();
             self.paint_icon(
                 ctx,
                 &grid_painter,
-                "ImageOff",
-                Rect::from_center_size(egui::pos2(center.x, center.y - 40.0), Vec2::splat(40.0)),
+                "ImageIcon",
+                Rect::from_center_size(egui::pos2(center.x, center.y - 52.0), Vec2::splat(40.0)),
                 theme.muted_fg(),
             );
+            let message = if self.scanning {
+                "正在扫描图库…"
+            } else if has_top_filters {
+                "当前目录有图片，但被搜索或筛选条件过滤了"
+            } else {
+                "当前目录暂无图片"
+            };
             grid_painter.text(
-                egui::pos2(center.x, center.y + 4.0),
+                egui::pos2(center.x, center.y - 8.0),
                 Align2::CENTER_CENTER,
-                if self.scanning {
-                    "正在扫描图库…"
-                } else {
-                    "没有找到符合条件的图片"
-                },
+                message,
                 fonts::bold(15.0),
                 theme.fg(),
             );
@@ -708,12 +724,63 @@ impl PrototypeApp {
                 None => "请先绑定 ComfyUI 的 output 目录".to_owned(),
             };
             grid_painter.text(
-                egui::pos2(center.x, center.y + 28.0),
+                egui::pos2(center.x, center.y + 18.0),
                 Align2::CENTER_CENTER,
                 hint,
                 fonts::regular(11.5),
                 theme.muted_fg(),
             );
+            if has_top_filters && !self.scanning {
+                let clear_rect = Rect::from_center_size(
+                    egui::pos2(center.x, center.y + 58.0),
+                    Vec2::new(148.0, 34.0),
+                );
+                let clear_response = ui.interact(
+                    clear_rect,
+                    Id::unique("gallery-empty-clear"),
+                    Sense::click(),
+                );
+                if clear_response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                widgets::fill_rounded(
+                    &grid_painter,
+                    clear_rect,
+                    17.0,
+                    if clear_response.hovered() {
+                        theme.accent()
+                    } else {
+                        theme.secondary()
+                    },
+                );
+                widgets::stroke_rounded(&grid_painter, clear_rect, 17.0, theme.border(), 1.0);
+                grid_painter.text(
+                    clear_rect.center(),
+                    Align2::CENTER_CENTER,
+                    "清空搜索和筛选",
+                    fonts::bold(12.0),
+                    theme.fg(),
+                );
+                if clear_response.clicked() {
+                    self.date_preset.clear();
+                    self.date_start.clear();
+                    self.date_end.clear();
+                    self.model_filter.clear();
+                    self.lora_filter.clear();
+                    self.active_tag_id.clear();
+                    self.search_query.clear();
+                    self.last_search_applied.clear();
+                    self.filter_date_start.clear();
+                    self.filter_date_end.clear();
+                    self.filter_size_min.clear();
+                    self.filter_size_max.clear();
+                    self.filter_min_w.clear();
+                    self.filter_min_h.clear();
+                    self.page = 1;
+                    self.gallery_scroll = 0.0;
+                    self.refresh_page(ctx);
+                }
+            }
         }
 
         for (index, item) in items.iter().enumerate() {
@@ -800,7 +867,7 @@ impl PrototypeApp {
                 self.paint_icon(
                     ctx,
                     &grid_painter,
-                    "Image",
+                    "ImageIcon",
                     Rect::from_center_size(image_rect.center(), Vec2::splat(34.0)),
                     theme.muted_fg(),
                 );

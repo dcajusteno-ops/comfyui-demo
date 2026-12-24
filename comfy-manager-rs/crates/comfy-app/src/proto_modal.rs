@@ -1,6 +1,8 @@
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
-use comfy_core::auto_rules::{create_auto_rule, update_auto_rule};
+use comfy_core::auto_rules::{
+    create_auto_rule, update_auto_rule, AutoRuleAction, AutoRuleCondition,
+};
 use comfy_core::library::{delete_favorite_group, load_favorite_groups};
 use comfy_core::prompt_extra::{
     add_custom_prompt_entry, add_prompt_template, delete_custom_prompt_entry,
@@ -67,7 +69,7 @@ impl PrototypeApp {
         rect: Rect,
         value: &mut String,
         placeholder: &str,
-        id: &str,
+        id: impl std::hash::Hash + std::fmt::Debug,
     ) {
         let theme = self.theme.clone();
         let frame = egui::Frame::NONE
@@ -123,8 +125,22 @@ impl PrototypeApp {
         primary: bool,
         danger: bool,
     ) -> bool {
+        self.modal_button_with_id(ctx, ui, rect, label, primary, danger, label)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn modal_button_with_id(
+        &self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        label: &str,
+        primary: bool,
+        danger: bool,
+        id: impl std::hash::Hash + std::fmt::Debug,
+    ) -> bool {
         let theme = self.theme.clone();
-        let response = ui.interact(rect, Id::unique(("modal-btn", label)), Sense::click());
+        let response = ui.interact(rect, Id::unique(("modal-btn", id)), Sense::click());
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -429,27 +445,27 @@ impl PrototypeApp {
             return;
         };
         if matches!(modal, Modal::TagManager { .. }) {
-            self.draw_tag_manager_modal(ctx, ui, ui.max_rect(), modal);
+            self.draw_tag_manager_modal(ctx, ui, ctx.content_rect(), modal);
             return;
         }
         if matches!(modal, Modal::Launcher { .. }) {
-            self.draw_launcher_modal(ctx, ui, ui.max_rect(), modal);
+            self.draw_launcher_modal(ctx, ui, ctx.content_rect(), modal);
             return;
         }
         if matches!(modal, Modal::FavoriteGroups { .. }) {
-            self.draw_favorite_groups_modal(ctx, ui, ui.max_rect(), modal);
+            self.draw_favorite_groups_modal(ctx, ui, ctx.content_rect(), modal);
             return;
         }
         if matches!(modal, Modal::CustomRootEditor { .. }) {
-            self.draw_custom_root_editor_modal(ctx, ui, ui.max_rect(), modal);
+            self.draw_custom_root_editor_modal(ctx, ui, ctx.content_rect(), modal);
             return;
         }
         if matches!(modal, Modal::PromptToolLinks { .. }) {
-            self.draw_prompt_tool_links_modal(ctx, ui, ui.max_rect(), modal);
+            self.draw_prompt_tool_links_modal(ctx, ui, ctx.content_rect(), modal);
             return;
         }
         let theme = self.theme.clone();
-        let full = ui.max_rect();
+        let full = ctx.content_rect();
         ui.painter()
             .rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card_w = 440.0;
@@ -467,7 +483,11 @@ impl PrototypeApp {
             Modal::ConfirmDeletePromptEntry { .. } => 206.0,
             Modal::PromptToolLinks { .. } => 0.0,
             Modal::ConfirmDeleteRule { .. } => 206.0,
-            Modal::AutoRuleEditor { .. } => 430.0,
+            Modal::AutoRuleEditor {
+                extra_conditions,
+                extra_actions,
+                ..
+            } => (430.0 + (extra_conditions.len() + extra_actions.len()) as f32 * 42.0).min(860.0),
             Modal::BatchMove { .. } => 310.0,
             Modal::BatchDelete { .. } => 206.0,
             Modal::Export { .. } => 310.0,
@@ -801,6 +821,8 @@ impl PrototypeApp {
                 value,
                 action_type,
                 action_value,
+                extra_conditions,
+                extra_actions,
                 error,
                 ..
             } => {
@@ -855,33 +877,93 @@ impl PrototypeApp {
                     fonts::regular(11.5),
                     theme.muted_fg(),
                 );
-                let field_rect =
-                    Rect::from_min_size(egui::pos2(x, card.top() + 192.0), Vec2::new(96.0, 34.0));
+                let mut row_y = card.top() + 192.0;
+                let field_rect = Rect::from_min_size(egui::pos2(x, row_y), Vec2::new(96.0, 34.0));
                 if self.modal_button(ctx, ui, field_rect, field_label(field), false, false) {
                     *field = cycle_option(AUTO_RULE_FIELDS, field);
                 }
-                let op_rect = Rect::from_min_size(
-                    egui::pos2(x + 104.0, card.top() + 192.0),
-                    Vec2::new(88.0, 34.0),
-                );
+                let op_rect =
+                    Rect::from_min_size(egui::pos2(x + 104.0, row_y), Vec2::new(88.0, 34.0));
                 if self.modal_button(ctx, ui, op_rect, operator_label(operator), false, false) {
                     *operator = cycle_option(AUTO_RULE_OPERATORS, operator);
                 }
                 let value_rect = Rect::from_min_size(
-                    egui::pos2(x + 200.0, card.top() + 192.0),
+                    egui::pos2(x + 200.0, row_y),
                     Vec2::new(right - x - 200.0, 34.0),
                 );
                 self.modal_input(ui, value_rect, value, "匹配值，例如 pony", "rule-value");
+                row_y += 42.0;
+                let mut remove_condition: Option<usize> = None;
+                for (index, condition) in extra_conditions.iter_mut().enumerate() {
+                    let field_rect =
+                        Rect::from_min_size(egui::pos2(x, row_y), Vec2::new(96.0, 34.0));
+                    if self.modal_button_with_id(
+                        ctx,
+                        ui,
+                        field_rect,
+                        field_label(&condition.field),
+                        false,
+                        false,
+                        ("rule-extra-field", index),
+                    ) {
+                        condition.field = cycle_option(AUTO_RULE_FIELDS, &condition.field);
+                    }
+                    let op_rect =
+                        Rect::from_min_size(egui::pos2(x + 104.0, row_y), Vec2::new(88.0, 34.0));
+                    if self.modal_button_with_id(
+                        ctx,
+                        ui,
+                        op_rect,
+                        operator_label(&condition.operator),
+                        false,
+                        false,
+                        ("rule-extra-op", index),
+                    ) {
+                        condition.operator = cycle_option(AUTO_RULE_OPERATORS, &condition.operator);
+                    }
+                    let value_rect = Rect::from_min_size(
+                        egui::pos2(x + 200.0, row_y),
+                        Vec2::new(right - x - 200.0 - 48.0, 34.0),
+                    );
+                    self.modal_input(
+                        ui,
+                        value_rect,
+                        &mut condition.value,
+                        "匹配值",
+                        ("rule-extra-value", index),
+                    );
+                    let remove_rect = Rect::from_min_size(
+                        egui::pos2(right - 42.0, row_y + 3.0),
+                        Vec2::new(42.0, 28.0),
+                    );
+                    if self.modal_button_with_id(
+                        ctx,
+                        ui,
+                        remove_rect,
+                        "删除",
+                        false,
+                        true,
+                        ("rule-remove-condition", index),
+                    ) {
+                        remove_condition = Some(index);
+                    }
+                    row_y += 42.0;
+                }
+                let add_condition_rect =
+                    Rect::from_min_size(egui::pos2(x, row_y), Vec2::new(96.0, 28.0));
+                let add_condition =
+                    self.modal_button(ctx, ui, add_condition_rect, "添加条件", false, false);
+                row_y += 40.0;
 
                 painter.text(
-                    egui::pos2(x, card.top() + 248.0),
+                    egui::pos2(x, row_y),
                     Align2::LEFT_CENTER,
                     "动作",
                     fonts::regular(11.5),
                     theme.muted_fg(),
                 );
-                let action_rect =
-                    Rect::from_min_size(egui::pos2(x, card.top() + 260.0), Vec2::new(132.0, 34.0));
+                row_y += 12.0;
+                let action_rect = Rect::from_min_size(egui::pos2(x, row_y), Vec2::new(132.0, 34.0));
                 if self.modal_button(
                     ctx,
                     ui,
@@ -893,7 +975,7 @@ impl PrototypeApp {
                     *action_type = cycle_option(AUTO_RULE_ACTION_TYPES, action_type);
                 }
                 let action_value_rect = Rect::from_min_size(
-                    egui::pos2(x + 140.0, card.top() + 260.0),
+                    egui::pos2(x + 140.0, row_y),
                     Vec2::new(right - x - 140.0, 34.0),
                 );
                 self.modal_input(
@@ -903,13 +985,78 @@ impl PrototypeApp {
                     "标签名 / 分组名 / 目标文件夹",
                     "rule-action-value",
                 );
-                painter.text(
-                    egui::pos2(x, card.top() + 316.0),
-                    Align2::LEFT_CENTER,
-                    "多条件/多动作规则会保留其余条件与动作，此处编辑第一条。",
-                    fonts::regular(10.5),
-                    theme.muted_fg(),
-                );
+                row_y += 42.0;
+                let mut remove_action: Option<usize> = None;
+                for (index, action) in extra_actions.iter_mut().enumerate() {
+                    let action_rect =
+                        Rect::from_min_size(egui::pos2(x, row_y), Vec2::new(132.0, 34.0));
+                    if self.modal_button_with_id(
+                        ctx,
+                        ui,
+                        action_rect,
+                        action_label(&action.action_type),
+                        false,
+                        false,
+                        ("rule-extra-action", index),
+                    ) {
+                        action.action_type =
+                            cycle_option(AUTO_RULE_ACTION_TYPES, &action.action_type);
+                    }
+                    let action_value_rect = Rect::from_min_size(
+                        egui::pos2(x + 140.0, row_y),
+                        Vec2::new(right - x - 140.0 - 48.0, 34.0),
+                    );
+                    self.modal_input(
+                        ui,
+                        action_value_rect,
+                        &mut action.value,
+                        "标签名 / 分组名 / 目标文件夹",
+                        ("rule-extra-action-value", index),
+                    );
+                    let remove_rect = Rect::from_min_size(
+                        egui::pos2(right - 42.0, row_y + 3.0),
+                        Vec2::new(42.0, 28.0),
+                    );
+                    if self.modal_button_with_id(
+                        ctx,
+                        ui,
+                        remove_rect,
+                        "删除",
+                        false,
+                        true,
+                        ("rule-remove-action", index),
+                    ) {
+                        remove_action = Some(index);
+                    }
+                    row_y += 42.0;
+                }
+                let add_action_rect =
+                    Rect::from_min_size(egui::pos2(x, row_y), Vec2::new(96.0, 28.0));
+                let add_action =
+                    self.modal_button(ctx, ui, add_action_rect, "添加动作", false, false);
+                if add_condition {
+                    extra_conditions.push(AutoRuleCondition {
+                        field: AUTO_RULE_FIELDS[0].to_owned(),
+                        operator: AUTO_RULE_OPERATORS[0].to_owned(),
+                        value: String::new(),
+                    });
+                }
+                if let Some(index) = remove_condition {
+                    if index < extra_conditions.len() {
+                        extra_conditions.remove(index);
+                    }
+                }
+                if add_action {
+                    extra_actions.push(AutoRuleAction {
+                        action_type: AUTO_RULE_ACTION_TYPES[0].to_owned(),
+                        value: String::new(),
+                    });
+                }
+                if let Some(index) = remove_action {
+                    if index < extra_actions.len() {
+                        extra_actions.remove(index);
+                    }
+                }
                 if let Some(message) = error {
                     painter.text(
                         egui::pos2(x, card.bottom() - 70.0),
