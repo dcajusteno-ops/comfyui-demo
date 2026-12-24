@@ -381,9 +381,20 @@ impl PrototypeApp {
         if !self.lightbox_overview_open {
             if let Some(pointer) = ctx.pointer_hover_pos() {
                 if viewer_rect.contains(pointer) {
-                    let wheel = ctx.input(|input| input.smooth_scroll_delta.y);
-                    if wheel.abs() > 0.0 {
-                        let factor = if wheel > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                    let factor = ctx.input(|input| {
+                        let mut factor = 1.0_f32;
+                        for event in &input.raw.events {
+                            if let egui::Event::MouseWheel { delta, .. } = event {
+                                if delta.y > 0.0 {
+                                    factor *= 1.1;
+                                } else if delta.y < 0.0 {
+                                    factor /= 1.1;
+                                }
+                            }
+                        }
+                        factor
+                    });
+                    if (factor - 1.0).abs() > f32::EPSILON {
                         self.lightbox_zoom = (self.lightbox_zoom * factor).clamp(0.5, 10.0);
                         if self.lightbox_zoom <= 1.0 {
                             self.lightbox_zoom_offset = Vec2::ZERO;

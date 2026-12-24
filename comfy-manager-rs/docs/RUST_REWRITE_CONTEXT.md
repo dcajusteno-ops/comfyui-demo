@@ -556,6 +556,7 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 
 **验证**
 - 合成夹具（`target/stacking-app` + `target/stacking-data` + `target/stacking-root`，由 `prep_stacking.py` 重建）：`--shots-gallery-tree` 8 张截图目视检查通过：默认目录 5 张（自动排除 `extras` 自定义根目录）、侧栏 `output 5` 与 `额外收藏目录 1`；展开 `output` 显示 2026-12-23/22/20 并选中 2026-12-23（2 张）；高级筛选面板日期占位「开始日期 / 结束日期」完整显示；日期 2026-12-22..23 筛选后 4 张且「高级筛选」chip 与滑块圆点激活；收藏分组 Default Favorites 1 张；自定义根目录 1 张；浅色主题文件夹树正常；灯箱缩放 160% 显示重置视图与左右箭头，图像裁剪在 HUD 之前无透出。
+- 真实窗口自动化冒烟（PowerShell + user32 模拟鼠标/键盘，窗口 2160×1350）：点击侧栏收藏夹、默认目录、文件夹树展开与选中、高级筛选弹层、卡片打开灯箱均正常；中文「夜景」粘贴到搜索框后筛选出 1 张；滚轮缩放 110%、拖拽平移、Ctrl+0 重置视图正常。测试中发现滚轮缩放使用 `smooth_scroll_delta` 会在平滑动画多帧中重复乘 1.1，一次滚轮直接跳到 1000%；已改为遍历 `Event::MouseWheel` 每个事件乘/除 1.1（与 Go `handleWheel` 一致），复测单次滚轮为 110%。
 - 测试 100 个（core 83 / media 4 / platform 3 / ui 8 / app 2），fmt / clippy -D warnings / test 全绿；截图已转 JPG 并更新 `screenshots/` 与文档，镜像到主仓库 `docs/`。
 
 ## 7. 快速上手（新会话）
