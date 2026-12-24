@@ -392,7 +392,6 @@ impl PrototypeApp {
 
     pub fn draw_sidebar_hover_drawer(&mut self, ctx: &Context, root: &str, x: f32, y: f32) {
         let theme = self.theme.clone();
-        let tree = self.default_folder_tree.clone();
         let favorites = self.favorites.clone();
         let mut action: Option<(String, String)> = None;
         let mut flat: Vec<(usize, FolderNode)> = Vec::new();
@@ -402,14 +401,29 @@ impl PrototypeApp {
                 flatten(&node.children, depth + 1, out);
             }
         }
+        let is_favorites = root == "收藏夹";
         if root == "默认目录" {
-            flatten(&tree, 0, &mut flat);
+            flatten(&self.default_folder_tree, 0, &mut flat);
+        } else if !is_favorites {
+            if let Some(custom) = self
+                .custom_folder_trees
+                .iter()
+                .find(|tree| tree.name == root)
+            {
+                flatten(&custom.children, 0, &mut flat);
+            } else if self
+                .custom_roots
+                .iter()
+                .any(|item| item.enabled && item.name == root && item.id == "builtin-date-archive")
+            {
+                flatten(&self.archive_folder_tree, 0, &mut flat);
+            }
         }
         let row_h = 28.0;
-        let row_count = if root == "默认目录" {
-            flat.len()
-        } else {
+        let row_count = if is_favorites {
             1 + favorites.len()
+        } else {
+            flat.len()
         };
         let content_h = row_count as f32 * row_h;
         let view_h = content_h.min(360.0).max(row_h);
@@ -451,7 +465,7 @@ impl PrototypeApp {
                             self.sidebar_hover_scroll.clamp(0.0, max_scroll);
                         let painter = ui.painter().with_clip_rect(viewport);
                         let mut cursor_y = viewport.top() - self.sidebar_hover_scroll;
-                        if root == "默认目录" {
+                        if !is_favorites {
                             if flat.is_empty() {
                                 painter.text(
                                     egui::pos2(viewport.left() + 8.0, cursor_y + 14.0),
@@ -500,8 +514,7 @@ impl PrototypeApp {
                                         theme.muted_fg(),
                                     );
                                     if response.clicked() && !node.rel_path.is_empty() {
-                                        action =
-                                            Some(("默认目录".to_owned(), node.rel_path.clone()));
+                                        action = Some((root.to_owned(), node.rel_path.clone()));
                                     }
                                 }
                                 cursor_y += row_h;
@@ -626,8 +639,18 @@ impl PrototypeApp {
                 } else {
                     self.select_favorite_group(ctx, &target);
                 }
-            } else {
+            } else if root_label == "默认目录" {
                 let tree = self.default_folder_tree.clone();
+                self.select_folder_node(ctx, &root_label, &tree, &target);
+            } else if let Some(custom) = self
+                .custom_folder_trees
+                .iter()
+                .find(|tree| tree.name == root_label)
+                .cloned()
+            {
+                self.select_folder_node(ctx, &root_label, &custom.children, &target);
+            } else {
+                let tree = self.archive_folder_tree.clone();
                 self.select_folder_node(ctx, &root_label, &tree, &target);
             }
         }

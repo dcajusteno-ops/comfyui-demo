@@ -439,6 +439,55 @@ impl PrototypeApp {
         if !collapsed {
             y = self.draw_sidebar_tree(ctx, ui, &painter, rect, y + 2.0);
         } else {
+            let mut enabled_roots: Vec<comfy_core::types::CustomRoot> = self
+                .custom_roots
+                .iter()
+                .filter(|root| root.enabled)
+                .cloned()
+                .collect();
+            enabled_roots.sort_by_key(|root| root.order);
+            let mut root_y = y + 4.0;
+            for root in &enabled_roots {
+                if root_y + 36.0 > rect.bottom() - 112.0 {
+                    break;
+                }
+                let row = Rect::from_min_size(
+                    egui::pos2(rect.center().x - 18.0, root_y),
+                    Vec2::splat(36.0),
+                );
+                let response = ui.interact(
+                    row,
+                    Id::unique(("sidebar-collapsed-root", &root.id)),
+                    Sense::click(),
+                );
+                if response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    widgets::fill_rounded(&painter, row, 10.0, theme.accent());
+                    hovered_root = Some((root.name.clone(), row.top()));
+                }
+                let icon = if root.icon.is_empty() {
+                    "FolderSymlink"
+                } else {
+                    root.icon.as_str()
+                };
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    icon,
+                    Rect::from_center_size(row.center(), Vec2::splat(16.0)),
+                    if response.hovered() {
+                        theme.fg()
+                    } else {
+                        theme.muted_fg()
+                    },
+                );
+                if response.clicked() {
+                    self.sidebar_hover_root = None;
+                    self.sidebar_hover_pinned = false;
+                    self.select_custom_root(ctx, root);
+                }
+                root_y += 38.0;
+            }
             if let Some((label, top)) = hovered_root {
                 if self.sidebar_hover_root.as_deref() != Some(label.as_str()) {
                     self.sidebar_hover_scroll = 0.0;

@@ -381,6 +381,7 @@ pub enum CaptureAction {
     GalleryPromptToolsOpen,
     SidebarHoverDefault,
     SidebarHoverFavorites,
+    SidebarHoverCustom,
 }
 
 pub struct CaptureStep {
@@ -1571,6 +1572,12 @@ impl CaptureConfig {
                         theme: CaptureTheme::Dark,
                         file: "sidebar-hover-favorites.png",
                         action: CaptureAction::SidebarHoverFavorites,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Gallery,
+                        theme: CaptureTheme::Dark,
+                        file: "sidebar-hover-custom.png",
+                        action: CaptureAction::SidebarHoverCustom,
                     },
                 ];
                 return Some((dir, steps));
@@ -4659,6 +4666,20 @@ impl PrototypeApp {
                 self.sidebar_hover_root = Some("收藏夹".to_owned());
                 self.sidebar_hover_y = 188.0;
                 self.sidebar_hover_pinned = true;
+            }
+            CaptureAction::SidebarHoverCustom => {
+                self.select_default_root(ctx);
+                self.sidebar_collapsed = true;
+                let root = self
+                    .custom_roots
+                    .iter()
+                    .find(|root| root.enabled && root.id != "builtin-date-archive")
+                    .map(|root| root.name.clone());
+                if let Some(name) = root {
+                    self.sidebar_hover_root = Some(name);
+                    self.sidebar_hover_y = 420.0;
+                    self.sidebar_hover_pinned = true;
+                }
             }
             CaptureAction::GalleryFolderSelect => {
                 self.select_default_root(ctx);
