@@ -62,52 +62,51 @@ impl PrototypeApp {
             )
         };
 
-        // header controls, laid out right-to-left
-        let controls_y = header_top + 4.0;
-        let refresh_rect =
-            Rect::from_min_size(egui::pos2(right - 36.0, controls_y), Vec2::splat(36.0));
-        let sparkles_rect = Rect::from_min_size(
-            egui::pos2(refresh_rect.left() - 6.0 - 36.0, controls_y),
+        // header controls: title row above, search + toolbar row below
+        let controls_y = header_top + 58.0;
+        let search_rect = Rect::from_min_size(egui::pos2(left, controls_y), Vec2::new(240.0, 36.0));
+        let model_rect = Rect::from_min_size(
+            egui::pos2(search_rect.right() + 8.0, controls_y),
+            Vec2::new(124.0, 36.0),
+        );
+        let lora_rect = Rect::from_min_size(
+            egui::pos2(model_rect.right() + 8.0, controls_y),
+            Vec2::new(108.0, 36.0),
+        );
+        let sort_rect = Rect::from_min_size(
+            egui::pos2(lora_rect.right() + 8.0, controls_y),
+            Vec2::new(108.0, 36.0),
+        );
+        let fav_rect = Rect::from_min_size(
+            egui::pos2(sort_rect.right() + 8.0, controls_y),
             Vec2::splat(36.0),
         );
-        let prompt_tools_rect = Rect::from_min_size(
-            egui::pos2(sparkles_rect.left() - 6.0 - 36.0, controls_y),
-            Vec2::splat(36.0),
-        );
-        let sliders_rect = Rect::from_min_size(
-            egui::pos2(prompt_tools_rect.left() - 6.0 - 36.0, controls_y),
+        let stack_rect = Rect::from_min_size(
+            egui::pos2(fav_rect.right() + 6.0, controls_y),
             Vec2::splat(36.0),
         );
         let thumb_slider_rect = Rect::from_min_size(
-            egui::pos2(sliders_rect.left() - 6.0 - 116.0, controls_y),
+            egui::pos2(stack_rect.right() + 6.0, controls_y),
             Vec2::new(116.0, 36.0),
         );
-        let stack_rect = Rect::from_min_size(
-            egui::pos2(thumb_slider_rect.left() - 6.0 - 36.0, controls_y),
+        let sliders_rect = Rect::from_min_size(
+            egui::pos2(thumb_slider_rect.right() + 6.0, controls_y),
             Vec2::splat(36.0),
         );
-        let fav_rect = Rect::from_min_size(
-            egui::pos2(stack_rect.left() - 6.0 - 36.0, controls_y),
+        let prompt_tools_rect = Rect::from_min_size(
+            egui::pos2(sliders_rect.right() + 6.0, controls_y),
             Vec2::splat(36.0),
         );
-        let sort_rect = Rect::from_min_size(
-            egui::pos2(fav_rect.left() - 8.0 - 104.0, controls_y),
-            Vec2::new(104.0, 36.0),
+        let sparkles_rect = Rect::from_min_size(
+            egui::pos2(prompt_tools_rect.right() + 6.0, controls_y),
+            Vec2::splat(36.0),
         );
-        let lora_rect = Rect::from_min_size(
-            egui::pos2(sort_rect.left() - 8.0 - 100.0, controls_y),
-            Vec2::new(100.0, 36.0),
-        );
-        let model_rect = Rect::from_min_size(
-            egui::pos2(lora_rect.left() - 8.0 - 112.0, controls_y),
-            Vec2::new(112.0, 36.0),
-        );
-        let search_rect = Rect::from_min_max(
-            egui::pos2(model_rect.left() - 8.0 - 200.0, controls_y),
-            egui::pos2(model_rect.left() - 8.0, controls_y + 36.0),
+        let refresh_rect = Rect::from_min_size(
+            egui::pos2(sparkles_rect.right() + 6.0, controls_y),
+            Vec2::splat(36.0),
         );
 
-        let title_max_w = (search_rect.left() - left - 16.0).max(80.0);
+        let title_max_w = (right - left).max(80.0);
         let title_galley = widgets::single_line(
             &painter,
             &self.gallery_title(),
@@ -386,7 +385,7 @@ impl PrototypeApp {
         }
 
         // active filter chips
-        let chips_y = header_top + 68.0;
+        let chips_y = controls_y + 44.0;
         let active_tag_name = if self.active_tag_id.is_empty() {
             None
         } else {
