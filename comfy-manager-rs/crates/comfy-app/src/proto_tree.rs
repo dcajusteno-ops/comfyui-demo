@@ -705,6 +705,18 @@ impl PrototypeApp {
         let popover_rect =
             Rect::from_min_size(egui::pos2(x, y), Vec2::new(width, header_h + view_h + 16.0));
         let mut action: Option<String> = None;
+        let full = ctx.content_rect();
+        let mut backdrop_clicked = false;
+        egui::Area::new(Id::unique("sidebar-tags-backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(full.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(full.size(), Sense::click());
+                if response.clicked() {
+                    backdrop_clicked = true;
+                }
+            });
         egui::Area::new(Id::unique("sidebar-tags-popover"))
             .order(egui::Order::Foreground)
             .fixed_pos(egui::pos2(x, y))
@@ -846,6 +858,9 @@ impl PrototypeApp {
                         }
                     });
             });
+        if backdrop_clicked {
+            self.sidebar_tags_popover_open = false;
+        }
         if let Some(tag_id) = action {
             self.active_tag_id = if self.active_tag_id == tag_id {
                 String::new()
