@@ -257,6 +257,7 @@ impl PrototypeApp {
             "Trash2",
             "Sparkles",
             "FileJson",
+            "Download",
         ];
         let mut toolbar_action: Option<&str> = None;
         for (icon_index, icon) in toolbar_icons.iter().enumerate() {
@@ -336,6 +337,56 @@ impl PrototypeApp {
                         .unwrap_or("—"),
                 );
                 ctx.copy_text(summary);
+            }
+            Some("Download") => {
+                let source = if !item.abs_path.as_os_str().is_empty() {
+                    item.abs_path.clone()
+                } else if let Some(root) = &self.root_dir {
+                    root.join(&item.rel_path)
+                } else {
+                    std::path::PathBuf::new()
+                };
+                if source.as_os_str().is_empty() || !source.exists() {
+                    self.set_status("下载失败：找不到源文件");
+                } else {
+                    let downloads = std::env::var_os("USERPROFILE")
+                        .map(std::path::PathBuf::from)
+                        .map(|home| home.join("Downloads"))
+                        .filter(|dir| dir.exists())
+                        .or_else(|| {
+                            std::env::var_os("HOME")
+                                .map(std::path::PathBuf::from)
+                                .map(|home| home.join("Downloads"))
+                                .filter(|dir| dir.exists())
+                        })
+                        .unwrap_or_else(std::env::temp_dir);
+                    let file_name = source
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_else(|| item.name.clone());
+                    let mut destination = downloads.join(&file_name);
+                    if destination.exists() {
+                        let stem = source
+                            .file_stem()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "image".to_owned());
+                        let ext = source
+                            .extension()
+                            .map(|ext| format!(".{}", ext.to_string_lossy()))
+                            .unwrap_or_default();
+                        for index in 1..1000 {
+                            let candidate = downloads.join(format!("{stem}_{index}{ext}"));
+                            if !candidate.exists() {
+                                destination = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    match std::fs::copy(&source, &destination) {
+                        Ok(_) => self.set_status(format!("已下载到 {}", destination.display())),
+                        Err(error) => self.set_status(format!("下载失败：{error}")),
+                    }
+                }
             }
             Some("FileJson") => {
                 let workflow = detail
