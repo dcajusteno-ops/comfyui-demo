@@ -406,6 +406,17 @@ impl PrototypeApp {
         if advanced_active {
             chips.push(("高级筛选".to_owned(), true, 4));
         }
+        let has_clearable_filters = !self.date_preset.is_empty()
+            || !self.date_start.is_empty()
+            || !self.date_end.is_empty()
+            || !self.model_filter.is_empty()
+            || !self.lora_filter.is_empty()
+            || !self.active_tag_id.is_empty()
+            || !self.search_query.is_empty()
+            || advanced_active;
+        if has_clearable_filters {
+            chips.push(("清空全部筛选".to_owned(), false, 5));
+        }
         let mut chip_x = left;
         for (label, active, kind) in &chips {
             let label = label.as_str();
@@ -474,6 +485,22 @@ impl PrototypeApp {
                     }
                     2 => self.favorites_only = !self.favorites_only,
                     4 => {
+                        self.filter_date_start.clear();
+                        self.filter_date_end.clear();
+                        self.filter_size_min.clear();
+                        self.filter_size_max.clear();
+                        self.filter_min_w.clear();
+                        self.filter_min_h.clear();
+                    }
+                    5 => {
+                        self.date_preset.clear();
+                        self.date_start.clear();
+                        self.date_end.clear();
+                        self.model_filter.clear();
+                        self.lora_filter.clear();
+                        self.active_tag_id.clear();
+                        self.search_query.clear();
+                        self.last_search_applied.clear();
                         self.filter_date_start.clear();
                         self.filter_date_end.clear();
                         self.filter_size_min.clear();
