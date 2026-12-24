@@ -7,7 +7,7 @@ use comfy_ui::fonts;
 use comfy_ui::tokens;
 use comfy_ui::widgets;
 
-use crate::{cycle_filter, GateScreen, PrototypeApp};
+use crate::{GateScreen, PrototypeApp};
 
 const PRESETS: [(&str, &str); 5] = [
     ("all", "全部"),
@@ -650,31 +650,45 @@ impl PrototypeApp {
             egui::pos2(model_rect.right() + select_gap, left_rect.top() + 306.0),
             Vec2::new(select_w, 42.0),
         );
-        let model_label = if self.model_filter.is_empty() {
-            "全部模型".to_owned()
-        } else {
-            self.model_filter.clone()
-        };
-        if self.select_pill(ctx, ui, model_rect, &model_label, "date-model")
-            && !self.model_options.is_empty()
-        {
-            self.model_filter = cycle_filter(&self.model_options, &self.model_filter);
-            self.page = 1;
-            self.gallery_scroll = 0.0;
-            self.refresh_page(ctx);
+        let model_selected = self.model_filter.clone();
+        let model_options = self.model_options.clone();
+        if let Some(value) = self.searchable_select(
+            ctx,
+            ui,
+            model_rect,
+            "date-model",
+            &model_selected,
+            "全部模型",
+            &model_options,
+            true,
+            "搜索模型...",
+        ) {
+            if value != self.model_filter {
+                self.model_filter = value;
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
         }
-        let lora_label = if self.lora_filter.is_empty() {
-            "全部 LoRA".to_owned()
-        } else {
-            self.lora_filter.clone()
-        };
-        if self.select_pill(ctx, ui, lora_rect, &lora_label, "date-lora")
-            && !self.lora_options.is_empty()
-        {
-            self.lora_filter = cycle_filter(&self.lora_options, &self.lora_filter);
-            self.page = 1;
-            self.gallery_scroll = 0.0;
-            self.refresh_page(ctx);
+        let lora_selected = self.lora_filter.clone();
+        let lora_options = self.lora_options.clone();
+        if let Some(value) = self.searchable_select(
+            ctx,
+            ui,
+            lora_rect,
+            "date-lora",
+            &lora_selected,
+            "全部 LoRA",
+            &lora_options,
+            true,
+            "搜索 LoRA...",
+        ) {
+            if value != self.lora_filter {
+                self.lora_filter = value;
+                self.page = 1;
+                self.gallery_scroll = 0.0;
+                self.refresh_page(ctx);
+            }
         }
 
         // Right: recent dates card

@@ -375,8 +375,12 @@ impl PrototypeApp {
                 Vec2::new(3.0, tree_rect.height()),
             );
             widgets::fill_rounded(&tree_painter, track, 1.5, Color32::from_white_alpha(18));
-            let thumb_h =
-                (track.height() * tree_rect.height() / content_h).clamp(18.0, track.height());
+            let thumb_h = widgets::scrollbar_thumb_height(
+                track.height(),
+                tree_rect.height(),
+                content_h,
+                18.0,
+            );
             let thumb_y = track.top()
                 + (track.height() - thumb_h)
                     * (self.sidebar_tree_scroll / max_scroll).clamp(0.0, 1.0);
@@ -612,8 +616,12 @@ impl PrototypeApp {
                                 1.5,
                                 theme.muted_fg().gamma_multiply(0.25),
                             );
-                            let thumb_h =
-                                (track.height() * view_h / content_h).clamp(18.0, track.height());
+                            let thumb_h = widgets::scrollbar_thumb_height(
+                                track.height(),
+                                view_h,
+                                content_h,
+                                18.0,
+                            );
                             let thumb_y = track.top()
                                 + (track.height() - thumb_h)
                                     * (self.sidebar_hover_scroll / max_scroll).clamp(0.0, 1.0);
@@ -840,8 +848,12 @@ impl PrototypeApp {
                                 1.5,
                                 theme.muted_fg().gamma_multiply(0.25),
                             );
-                            let thumb_h =
-                                (track.height() * view_h / content_h).clamp(18.0, track.height());
+                            let thumb_h = widgets::scrollbar_thumb_height(
+                                track.height(),
+                                view_h,
+                                content_h,
+                                18.0,
+                            );
                             let thumb_y = track.top()
                                 + (track.height() - thumb_h)
                                     * (self.sidebar_tags_popover_scroll / max_scroll)

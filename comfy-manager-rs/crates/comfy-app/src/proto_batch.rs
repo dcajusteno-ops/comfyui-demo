@@ -228,7 +228,7 @@ impl PrototypeApp {
         ctx: &Context,
         ui: &mut Ui,
         painter: &egui::Painter,
-        right: f32,
+        left: f32,
         y: f32,
         theme: &Theme,
     ) {
@@ -244,7 +244,7 @@ impl PrototypeApp {
         let text_w = text.chars().count() as f32 * 12.0;
         let export_w = if count > 0 { 65.0 } else { 0.0 };
         let width = 24.0 + text_w + export_w;
-        let rect = Rect::from_min_size(egui::pos2(right - width, y), Vec2::new(width, 26.0));
+        let rect = Rect::from_min_size(egui::pos2(left, y), Vec2::new(width, 26.0));
         if count > 0 {
             let primary = theme.primary();
             widgets::fill_rounded(

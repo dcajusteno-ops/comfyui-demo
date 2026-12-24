@@ -1730,13 +1730,6 @@ impl CaptureConfig {
     }
 }
 
-const SORT_MODES: [(&str, &str, &str); 4] = [
-    ("time", "desc", "最新优先"),
-    ("time", "asc", "最早优先"),
-    ("name", "asc", "名称 A-Z"),
-    ("size", "desc", "最大体积"),
-];
-
 pub struct PrototypeApp {
     pub theme: Theme,
     pub icons: IconCache,
@@ -1787,7 +1780,15 @@ pub struct PrototypeApp {
     pub all_items: Vec<GalleryImage>,
     pub page_result: PageResult,
     pub page: u32,
-    pub sort_index: usize,
+    pub sort_by: String,
+    pub sort_order: String,
+    pub gallery_page_size: u32,
+    pub gallery_page_input: String,
+    pub gallery_page_input_page: u32,
+    pub select_open: Option<String>,
+    pub select_query: String,
+    pub select_scroll: f32,
+    pub select_focus: bool,
     pub stacking_enabled: bool,
     pub favorites_only: bool,
     pub favorite_group_filter: String,
@@ -1950,19 +1951,6 @@ pub struct PrototypeApp {
     diag_frames: u32,
 }
 
-pub fn cycle_filter(options: &[String], current: &str) -> String {
-    if options.is_empty() {
-        return current.to_owned();
-    }
-    if current.is_empty() {
-        return options[0].clone();
-    }
-    match options.iter().position(|option| option == current) {
-        Some(position) if position + 1 < options.len() => options[position + 1].clone(),
-        _ => String::new(),
-    }
-}
-
 pub fn format_size(size: i64) -> String {
     if size <= 0 {
         return "-".to_owned();
@@ -2006,6 +1994,7 @@ impl PrototypeApp {
         let settings = load_settings(&data_dir);
         let theme_pref = load_theme_preference(&data_dir);
         let stacking_enabled = load_stacking_preference(&data_dir);
+        let items_per_page = comfy_core::ui_state::load_items_per_page(&data_dir);
         let mut theme = if theme_pref == THEME_LIGHT {
             Theme::light()
         } else {
@@ -2127,11 +2116,19 @@ impl PrototypeApp {
             all_items: Vec::new(),
             page_result: PageResult {
                 page: 1,
-                page_size: perf.page_size.clamp(1, 500) as u32,
+                page_size: items_per_page,
                 ..PageResult::default()
             },
             page: 1,
-            sort_index: 0,
+            sort_by: "time".to_owned(),
+            sort_order: "desc".to_owned(),
+            gallery_page_size: items_per_page,
+            gallery_page_input: "1".to_owned(),
+            gallery_page_input_page: 1,
+            select_open: None,
+            select_query: String::new(),
+            select_scroll: 0.0,
+            select_focus: false,
             stacking_enabled,
             favorites_only: false,
             favorite_group_filter: String::new(),
@@ -2408,7 +2405,8 @@ impl PrototypeApp {
     }
 
     pub fn build_query(&self, page: u32, page_size: u32) -> PageQuery {
-        let (sort_by, sort_order, _) = SORT_MODES[self.sort_index.min(SORT_MODES.len() - 1)];
+        let sort_by = self.sort_by.as_str();
+        let sort_order = self.sort_order.as_str();
         let default_root = !self.favorites_only
             && (self.gallery_root_label.trim().is_empty() || self.gallery_root_label == "默认目录");
         let mut excluded_prefixes = Vec::new();

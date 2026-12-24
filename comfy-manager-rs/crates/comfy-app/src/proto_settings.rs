@@ -73,7 +73,7 @@ fn cycle_number(options: &[i64], current: i64) -> i64 {
 
 impl PrototypeApp {
     pub fn page_size(&self) -> u32 {
-        self.perf.page_size.clamp(1, 500) as u32
+        self.gallery_page_size.clamp(1, 500)
     }
 
     pub fn set_status(&mut self, text: impl Into<String>) {

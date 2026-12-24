@@ -1336,8 +1336,12 @@ impl PrototypeApp {
             );
             widgets::fill_rounded(&painter, track, 1.5, Color32::from_white_alpha(18));
             let content_h = (panel_content_bottom - panel_rect.top()).max(1.0);
-            let thumb_h =
-                (track.height() * panel_rect.height() / content_h).clamp(18.0, track.height());
+            let thumb_h = widgets::scrollbar_thumb_height(
+                track.height(),
+                panel_rect.height(),
+                content_h,
+                18.0,
+            );
             let thumb_y = track.top()
                 + (track.height() - thumb_h)
                     * (self.lightbox_panel_scroll / max_scroll).clamp(0.0, 1.0);
@@ -2028,8 +2032,12 @@ impl PrototypeApp {
                 Vec2::new(4.0, grid_rect.height()),
             );
             widgets::fill_rounded(&grid_painter, track, 2.0, Color32::from_white_alpha(24));
-            let thumb_h =
-                (track.height() * grid_rect.height() / content_h).clamp(24.0, track.height());
+            let thumb_h = widgets::scrollbar_thumb_height(
+                track.height(),
+                grid_rect.height(),
+                content_h,
+                24.0,
+            );
             let thumb_y = track.top()
                 + (track.height() - thumb_h)
                     * (self.lightbox_overview_scroll / max_scroll).clamp(0.0, 1.0);

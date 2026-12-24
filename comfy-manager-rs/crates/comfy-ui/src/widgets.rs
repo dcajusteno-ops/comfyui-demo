@@ -181,6 +181,21 @@ pub fn textured_quad(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// Computes a scrollbar thumb height that never exceeds the available track.
+pub fn scrollbar_thumb_height(
+    track_height: f32,
+    view_height: f32,
+    content_height: f32,
+    min_height: f32,
+) -> f32 {
+    let track = track_height.max(0.0);
+    if track <= 0.0 {
+        return 0.0;
+    }
+    let ratio = (view_height / content_height.max(1.0)).clamp(0.0, 1.0);
+    (track * ratio).clamp(min_height.min(track), track)
+}
+
 /// Draws a mirror reflection directly below `source_rect`, fading to transparent.
 /// Uses the bottom `height / source_rect.height()` slice of the texture flipped vertically.
 pub fn reflection_quad(

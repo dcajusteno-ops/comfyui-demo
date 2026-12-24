@@ -902,8 +902,12 @@ impl PrototypeApp {
                 1.5,
                 theme.muted_fg().gamma_multiply(0.18),
             );
-            let thumb_h =
-                (track.height() * picker_rect.height() / content_h).clamp(20.0, track.height());
+            let thumb_h = widgets::scrollbar_thumb_height(
+                track.height(),
+                picker_rect.height(),
+                content_h,
+                20.0,
+            );
             let thumb_y = track.top()
                 + (track.height() - thumb_h) * (icon_scroll / max_scroll).clamp(0.0, 1.0);
             let thumb =

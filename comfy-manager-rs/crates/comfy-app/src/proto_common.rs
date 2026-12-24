@@ -130,59 +130,6 @@ impl PrototypeApp {
         response.clicked()
     }
 
-    /// Text dropdown pill ("全部模型 ⌄"). Returns true when clicked.
-    pub fn select_pill(
-        &mut self,
-        ctx: &Context,
-        ui: &mut Ui,
-        rect: Rect,
-        label: &str,
-        id: impl std::hash::Hash + std::fmt::Debug,
-    ) -> bool {
-        let response = ui.interact(rect, Id::unique(("select-pill", id)), Sense::click());
-        let hovered = response.hovered();
-        if hovered {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        let theme = self.theme.clone();
-        let painter = ui.painter().clone();
-        widgets::fill_rounded(&painter, rect, 12.0, theme.secondary());
-        widgets::stroke_rounded(
-            &painter,
-            rect,
-            12.0,
-            if hovered {
-                theme.control_border()
-            } else {
-                theme.tokens.input.to_color32()
-            },
-            1.0,
-        );
-        let galley = widgets::single_line(
-            &painter,
-            label,
-            fonts::regular(12.5),
-            theme.fg(),
-            rect.width() - 40.0,
-        );
-        painter.galley(
-            egui::pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0),
-            galley,
-            theme.fg(),
-        );
-        self.paint_icon(
-            ctx,
-            &painter,
-            "ChevronDown",
-            Rect::from_center_size(
-                egui::pos2(rect.right() - 16.0, rect.center().y),
-                Vec2::splat(14.0),
-            ),
-            theme.muted_fg(),
-        );
-        response.clicked()
-    }
-
     /// Search input with leading search icon (real text edit so IME / typing can be verified).
     pub fn search_box(
         &mut self,
@@ -224,6 +171,555 @@ impl PrototypeApp {
                 .text_color(theme.fg())
                 .hint_text(egui::RichText::new(placeholder).color(theme.muted_fg())),
         );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn searchable_select(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        id: &str,
+        selected: &str,
+        placeholder: &str,
+        options: &[String],
+        searchable: bool,
+        search_placeholder: &str,
+    ) -> Option<String> {
+        let theme = self.theme.clone();
+        let painter = ui.painter().clone();
+        let open = self.select_open.as_deref() == Some(id);
+        if open && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.select_open = None;
+            return None;
+        }
+        let response = ui.interact(rect, Id::unique(("select-trigger", id)), Sense::click());
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        widgets::fill_rounded(&painter, rect, 18.0, theme.background());
+        widgets::stroke_rounded(
+            &painter,
+            rect,
+            18.0,
+            if open {
+                theme.primary()
+            } else if response.hovered() {
+                theme.control_border()
+            } else {
+                theme.tokens.input.to_color32()
+            },
+            1.0,
+        );
+        let label = if selected.trim().is_empty() {
+            placeholder
+        } else {
+            selected
+        };
+        let label_galley = widgets::single_line(
+            &painter,
+            label,
+            fonts::regular(12.0),
+            if selected.trim().is_empty() {
+                theme.muted_fg()
+            } else {
+                theme.fg()
+            },
+            rect.width() - 38.0,
+        );
+        painter.galley(
+            egui::pos2(
+                rect.left() + 14.0,
+                rect.center().y - label_galley.size().y / 2.0,
+            ),
+            label_galley,
+            theme.fg(),
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            "ChevronDown",
+            Rect::from_center_size(
+                egui::pos2(rect.right() - 16.0, rect.center().y),
+                Vec2::splat(13.0),
+            ),
+            theme.muted_fg(),
+        );
+        if response.clicked() {
+            if open {
+                self.select_open = None;
+                return None;
+            }
+            self.select_open = Some(id.to_owned());
+            self.select_query.clear();
+            self.select_scroll = 0.0;
+            self.select_focus = searchable;
+        }
+        if !open {
+            return None;
+        }
+
+        let full = ctx.content_rect();
+        let mut backdrop_clicked = false;
+        egui::Area::new(Id::unique(("select-backdrop", id)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(full.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(full.size(), Sense::click());
+                if response.clicked() {
+                    backdrop_clicked = true;
+                }
+            });
+        if backdrop_clicked {
+            self.select_open = None;
+            return None;
+        }
+
+        let mut entries: Vec<(String, String)> = vec![(String::new(), placeholder.to_owned())];
+        for option in options {
+            entries.push((option.clone(), option.clone()));
+        }
+        let query = self.select_query.trim().to_lowercase();
+        if searchable && !query.is_empty() {
+            entries.retain(|(value, label)| {
+                value.to_lowercase().contains(&query) || label.to_lowercase().contains(&query)
+            });
+        }
+        let width = rect.width().max(200.0);
+        let row_h = 32.0;
+        let search_h = if searchable { 38.0 } else { 0.0 };
+        let list_h = (entries.len() as f32 * row_h).clamp(row_h, 256.0);
+        let popup_h = 8.0 + search_h + list_h + 8.0;
+        let mut popup_pos = egui::pos2(rect.left(), rect.bottom() + 6.0);
+        if popup_pos.y + popup_h > full.bottom() - 8.0 {
+            popup_pos.y = (rect.top() - 6.0 - popup_h).max(full.top() + 8.0);
+        }
+        let popup_rect = Rect::from_min_size(popup_pos, Vec2::new(width, popup_h));
+        let mut picked: Option<String> = None;
+        egui::Area::new(Id::unique(("select-popup", id)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(popup_rect.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let popup_painter = ui.painter().with_clip_rect(popup_rect);
+                widgets::soft_shadow(&popup_painter, popup_rect, 14.0, 0.45);
+                widgets::fill_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
+                widgets::stroke_rounded(&popup_painter, popup_rect, 12.0, theme.border(), 1.0);
+                let mut list_top = popup_rect.top() + 8.0;
+                if searchable {
+                    let search_rect = Rect::from_min_size(
+                        egui::pos2(popup_rect.left() + 8.0, list_top),
+                        Vec2::new(width - 16.0, 30.0),
+                    );
+                    let search_id = Id::unique(("select-search", id));
+                    if self.select_focus {
+                        ui.memory_mut(|memory| memory.request_focus(search_id));
+                        self.select_focus = false;
+                    }
+                    let frame = egui::Frame::NONE
+                        .fill(theme.background())
+                        .stroke(Stroke::new(1.0, theme.tokens.input.to_color32()))
+                        .corner_radius(8.0)
+                        .inner_margin(egui::Margin::symmetric(8, 5));
+                    ui.put(
+                        search_rect,
+                        egui::TextEdit::singleline(&mut self.select_query)
+                            .id(search_id)
+                            .frame(frame)
+                            .desired_width(f32::INFINITY)
+                            .font(fonts::regular(12.0))
+                            .text_color(theme.fg())
+                            .hint_text(
+                                egui::RichText::new(search_placeholder).color(theme.muted_fg()),
+                            ),
+                    );
+                    list_top = search_rect.bottom() + 4.0;
+                }
+                let list_rect = Rect::from_min_size(
+                    egui::pos2(popup_rect.left() + 4.0, list_top),
+                    Vec2::new(width - 8.0, list_h),
+                );
+                let content_h = entries.len() as f32 * row_h;
+                let max_scroll = (content_h - list_rect.height()).max(0.0);
+                if let Some(pointer) = ctx.pointer_hover_pos() {
+                    if list_rect.contains(pointer) {
+                        let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                        if delta.abs() > 0.0 {
+                            self.select_scroll =
+                                (self.select_scroll - delta).clamp(0.0, max_scroll);
+                        }
+                    }
+                }
+                self.select_scroll = self.select_scroll.clamp(0.0, max_scroll);
+                let list_painter = ui.painter().with_clip_rect(list_rect);
+                if entries.is_empty() {
+                    list_painter.text(
+                        list_rect.center(),
+                        Align2::CENTER_CENTER,
+                        "没有匹配项",
+                        fonts::regular(11.5),
+                        theme.muted_fg(),
+                    );
+                }
+                for (index, (value, label)) in entries.iter().enumerate() {
+                    let row = Rect::from_min_size(
+                        egui::pos2(
+                            list_rect.left(),
+                            list_rect.top() + index as f32 * row_h - self.select_scroll,
+                        ),
+                        Vec2::new(list_rect.width(), row_h),
+                    );
+                    if row.bottom() < list_rect.top() || row.top() > list_rect.bottom() {
+                        continue;
+                    }
+                    let row_response = ui.interact(
+                        row,
+                        Id::unique(("select-option", id, index)),
+                        Sense::click(),
+                    );
+                    if row_response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let is_selected = value == selected;
+                    if is_selected {
+                        widgets::fill_rounded(&list_painter, row, 8.0, theme.accent());
+                    } else if row_response.hovered() {
+                        widgets::fill_rounded(
+                            &list_painter,
+                            row,
+                            8.0,
+                            theme.accent().gamma_multiply(0.6),
+                        );
+                    }
+                    let text_galley = widgets::single_line(
+                        &list_painter,
+                        label,
+                        if is_selected {
+                            fonts::bold(12.0)
+                        } else {
+                            fonts::regular(12.0)
+                        },
+                        theme.fg(),
+                        row.width() - 34.0,
+                    );
+                    list_painter.galley(
+                        egui::pos2(
+                            row.left() + 10.0,
+                            row.center().y - text_galley.size().y / 2.0,
+                        ),
+                        text_galley,
+                        theme.fg(),
+                    );
+                    if is_selected {
+                        self.paint_icon(
+                            ctx,
+                            &list_painter,
+                            "Check",
+                            Rect::from_center_size(
+                                egui::pos2(row.right() - 16.0, row.center().y),
+                                Vec2::splat(13.0),
+                            ),
+                            theme.primary(),
+                        );
+                    }
+                    if row_response.clicked() {
+                        picked = Some(value.clone());
+                    }
+                }
+                if max_scroll > 0.0 {
+                    let track = Rect::from_min_size(
+                        egui::pos2(list_rect.right() - 3.0, list_rect.top()),
+                        Vec2::new(3.0, list_rect.height()),
+                    );
+                    widgets::fill_rounded(
+                        &list_painter,
+                        track,
+                        1.5,
+                        theme.muted_fg().gamma_multiply(0.2),
+                    );
+                    let thumb_h = widgets::scrollbar_thumb_height(
+                        track.height(),
+                        list_rect.height(),
+                        content_h,
+                        18.0,
+                    );
+                    let thumb_y = track.top()
+                        + (track.height() - thumb_h)
+                            * (self.select_scroll / max_scroll).clamp(0.0, 1.0);
+                    widgets::fill_rounded(
+                        &list_painter,
+                        Rect::from_min_size(
+                            egui::pos2(track.left(), thumb_y),
+                            Vec2::new(3.0, thumb_h),
+                        ),
+                        1.5,
+                        theme.muted_fg().gamma_multiply(0.65),
+                    );
+                }
+            });
+        if let Some(value) = picked {
+            self.select_open = None;
+            return Some(value);
+        }
+        None
+    }
+
+    pub fn sort_dropdown(
+        &mut self,
+        ctx: &Context,
+        ui: &mut Ui,
+        rect: Rect,
+        id: &str,
+    ) -> Option<(String, String)> {
+        let theme = self.theme.clone();
+        let painter = ui.painter().clone();
+        let open = self.select_open.as_deref() == Some(id);
+        if open && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.select_open = None;
+            return None;
+        }
+        let response = ui.interact(rect, Id::unique(("sort-trigger", id)), Sense::click());
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        widgets::fill_rounded(&painter, rect, 10.0, theme.secondary());
+        widgets::stroke_rounded(
+            &painter,
+            rect,
+            10.0,
+            if open {
+                theme.primary()
+            } else if response.hovered() {
+                theme.control_border()
+            } else {
+                theme.tokens.input.to_color32()
+            },
+            1.0,
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            "ArrowUpDown",
+            Rect::from_center_size(
+                egui::pos2(rect.left() + 18.0, rect.center().y),
+                Vec2::splat(14.0),
+            ),
+            theme.muted_fg(),
+        );
+        let label = match self.sort_by.as_str() {
+            "size" => "大小",
+            "name" => "名称",
+            "dimensions" => "尺寸",
+            _ => "时间",
+        };
+        let label_galley = widgets::single_line(
+            &painter,
+            label,
+            fonts::regular(12.0),
+            theme.fg(),
+            rect.width() - 66.0,
+        );
+        painter.galley(
+            egui::pos2(
+                rect.left() + 32.0,
+                rect.center().y - label_galley.size().y / 2.0,
+            ),
+            label_galley,
+            theme.fg(),
+        );
+        self.paint_icon(
+            ctx,
+            &painter,
+            if self.sort_order == "asc" {
+                "ArrowUp"
+            } else {
+                "ArrowDown"
+            },
+            Rect::from_center_size(
+                egui::pos2(rect.right() - 16.0, rect.center().y),
+                Vec2::splat(12.0),
+            ),
+            theme.muted_fg(),
+        );
+        if response.clicked() {
+            if open {
+                self.select_open = None;
+                return None;
+            }
+            self.select_open = Some(id.to_owned());
+            self.select_query.clear();
+            self.select_scroll = 0.0;
+            self.select_focus = false;
+        }
+        if !open {
+            return None;
+        }
+        let full = ctx.content_rect();
+        let mut backdrop_clicked = false;
+        egui::Area::new(Id::unique(("sort-backdrop", id)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(full.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(full.size(), Sense::click());
+                if response.clicked() {
+                    backdrop_clicked = true;
+                }
+            });
+        if backdrop_clicked {
+            self.select_open = None;
+            return None;
+        }
+        let width = 196.0;
+        let header_h = 24.0;
+        let row_h = 32.0;
+        let sep_h = 9.0;
+        let popup_h = 8.0 + header_h + row_h * 4.0 + sep_h + header_h + row_h * 2.0 + 8.0;
+        let mut popup_pos = egui::pos2(rect.right() - width, rect.bottom() + 6.0);
+        if popup_pos.y + popup_h > full.bottom() - 8.0 {
+            popup_pos.y = (rect.top() - 6.0 - popup_h).max(full.top() + 8.0);
+        }
+        let popup_rect = Rect::from_min_size(popup_pos, Vec2::new(width, popup_h));
+        let mut picked: Option<(String, String)> = None;
+        egui::Area::new(Id::unique(("sort-popup", id)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(popup_rect.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let popup_painter = ui.painter().with_clip_rect(popup_rect);
+                widgets::soft_shadow(&popup_painter, popup_rect, 14.0, 0.45);
+                widgets::fill_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
+                widgets::stroke_rounded(&popup_painter, popup_rect, 12.0, theme.border(), 1.0);
+                let mut y = popup_rect.top() + 8.0;
+                popup_painter.text(
+                    egui::pos2(popup_rect.left() + 12.0, y + header_h / 2.0),
+                    Align2::LEFT_CENTER,
+                    "排序方式",
+                    fonts::bold(10.5),
+                    theme.muted_fg(),
+                );
+                y += header_h;
+                let fields = [
+                    ("time", "时间", "Clock"),
+                    ("size", "大小", "HardDrive"),
+                    ("name", "名称", "FileText"),
+                    ("dimensions", "尺寸", "Maximize"),
+                ];
+                for (value, label, icon) in fields {
+                    let row = Rect::from_min_size(
+                        egui::pos2(popup_rect.left() + 4.0, y),
+                        Vec2::new(width - 8.0, row_h),
+                    );
+                    let row_response =
+                        ui.interact(row, Id::unique(("sort-field", value)), Sense::click());
+                    if row_response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        widgets::fill_rounded(&popup_painter, row, 8.0, theme.accent());
+                    }
+                    self.paint_icon(
+                        ctx,
+                        &popup_painter,
+                        icon,
+                        Rect::from_center_size(
+                            egui::pos2(row.left() + 18.0, row.center().y),
+                            Vec2::splat(14.0),
+                        ),
+                        theme.muted_fg(),
+                    );
+                    popup_painter.text(
+                        egui::pos2(row.left() + 34.0, row.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        fonts::regular(12.0),
+                        theme.fg(),
+                    );
+                    if self.sort_by == value {
+                        self.paint_icon(
+                            ctx,
+                            &popup_painter,
+                            "Check",
+                            Rect::from_center_size(
+                                egui::pos2(row.right() - 16.0, row.center().y),
+                                Vec2::splat(13.0),
+                            ),
+                            theme.primary(),
+                        );
+                    }
+                    if row_response.clicked() {
+                        picked = Some((value.to_owned(), self.sort_order.clone()));
+                    }
+                    y += row_h;
+                }
+                y += sep_h / 2.0;
+                popup_painter.line_segment(
+                    [
+                        egui::pos2(popup_rect.left() + 8.0, y),
+                        egui::pos2(popup_rect.right() - 8.0, y),
+                    ],
+                    Stroke::new(1.0, theme.border()),
+                );
+                y += sep_h / 2.0;
+                popup_painter.text(
+                    egui::pos2(popup_rect.left() + 12.0, y + header_h / 2.0),
+                    Align2::LEFT_CENTER,
+                    "排序顺序",
+                    fonts::bold(10.5),
+                    theme.muted_fg(),
+                );
+                y += header_h;
+                let orders = [("asc", "升序", "ArrowUp"), ("desc", "降序", "ArrowDown")];
+                for (value, label, icon) in orders {
+                    let row = Rect::from_min_size(
+                        egui::pos2(popup_rect.left() + 4.0, y),
+                        Vec2::new(width - 8.0, row_h),
+                    );
+                    let row_response =
+                        ui.interact(row, Id::unique(("sort-order", value)), Sense::click());
+                    if row_response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        widgets::fill_rounded(&popup_painter, row, 8.0, theme.accent());
+                    }
+                    self.paint_icon(
+                        ctx,
+                        &popup_painter,
+                        icon,
+                        Rect::from_center_size(
+                            egui::pos2(row.left() + 18.0, row.center().y),
+                            Vec2::splat(14.0),
+                        ),
+                        theme.muted_fg(),
+                    );
+                    popup_painter.text(
+                        egui::pos2(row.left() + 34.0, row.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        fonts::regular(12.0),
+                        theme.fg(),
+                    );
+                    if self.sort_order == value {
+                        self.paint_icon(
+                            ctx,
+                            &popup_painter,
+                            "Check",
+                            Rect::from_center_size(
+                                egui::pos2(row.right() - 16.0, row.center().y),
+                                Vec2::splat(13.0),
+                            ),
+                            theme.primary(),
+                        );
+                    }
+                    if row_response.clicked() {
+                        picked = Some((self.sort_by.clone(), value.to_owned()));
+                    }
+                    y += row_h;
+                }
+            });
+        if let Some(pair) = picked {
+            self.select_open = None;
+            return Some(pair);
+        }
+        None
     }
 
     pub fn sidebar_width(&self) -> f32 {
@@ -756,8 +1252,12 @@ impl PrototypeApp {
                     1.5,
                     theme.muted_fg().gamma_multiply(0.25),
                 );
-                let thumb_h =
-                    (track.height() * tag_area.height() / content_h).clamp(18.0, track.height());
+                let thumb_h = widgets::scrollbar_thumb_height(
+                    track.height(),
+                    tag_area.height(),
+                    content_h,
+                    18.0,
+                );
                 let thumb_y = track.top()
                     + (track.height() - thumb_h)
                         * (self.sidebar_tags_scroll / max_scroll).clamp(0.0, 1.0);

@@ -16,6 +16,7 @@ pub const THEME_LIGHT: &str = "light";
 pub struct UiState {
     pub theme: String,
     pub stacking_enabled: bool,
+    pub items_per_page: u32,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -25,8 +26,16 @@ impl Default for UiState {
         Self {
             theme: THEME_DARK.to_owned(),
             stacking_enabled: true,
+            items_per_page: 50,
             extra: Map::new(),
         }
+    }
+}
+
+pub fn normalize_items_per_page(value: u32) -> u32 {
+    match value {
+        25 | 50 | 100 | 200 => value,
+        _ => 50,
     }
 }
 
@@ -48,6 +57,7 @@ pub fn load_ui_state(data_dir: &Path) -> UiState {
         .flatten()
         .unwrap_or_default();
     state.theme = normalize_theme(&state.theme);
+    state.items_per_page = normalize_items_per_page(state.items_per_page);
     state
 }
 
@@ -72,6 +82,16 @@ pub fn load_stacking_preference(data_dir: &Path) -> bool {
 pub fn save_stacking_preference(data_dir: &Path, enabled: bool) -> Result<()> {
     let mut state = load_ui_state(data_dir);
     state.stacking_enabled = enabled;
+    save_ui_state(data_dir, &state)
+}
+
+pub fn load_items_per_page(data_dir: &Path) -> u32 {
+    load_ui_state(data_dir).items_per_page
+}
+
+pub fn save_items_per_page(data_dir: &Path, value: u32) -> Result<()> {
+    let mut state = load_ui_state(data_dir);
+    state.items_per_page = normalize_items_per_page(value);
     save_ui_state(data_dir, &state)
 }
 
