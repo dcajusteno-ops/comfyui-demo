@@ -711,8 +711,15 @@ impl PrototypeApp {
         let max_scroll = (content_h - view_h).max(0.0);
         let x = anchor.right() + 4.0;
         let y = anchor.top();
-        let popover_rect =
-            Rect::from_min_size(egui::pos2(x, y), Vec2::new(width, header_h + view_h + 16.0));
+        let clear_h = if self.active_tag_id.is_empty() {
+            0.0
+        } else {
+            34.0
+        };
+        let popover_rect = Rect::from_min_size(
+            egui::pos2(x, y),
+            Vec2::new(width, header_h + view_h + 16.0 + clear_h),
+        );
         let mut action: Option<String> = None;
         let full = ctx.content_rect();
         let mut backdrop_clicked = false;
@@ -723,7 +730,12 @@ impl PrototypeApp {
             .show(ctx, |ui| {
                 let (_, response) = ui.allocate_exact_size(full.size(), Sense::click());
                 if response.clicked() {
-                    backdrop_clicked = true;
+                    let pos = ctx.input(|input| input.pointer.interact_pos());
+                    let inside_anchor = pos.map(|pos| anchor.contains(pos)).unwrap_or(false);
+                    let inside_popover = pos.map(|pos| popover_rect.contains(pos)).unwrap_or(false);
+                    if !inside_anchor && !inside_popover {
+                        backdrop_clicked = true;
+                    }
                 }
             });
         egui::Area::new(Id::unique("sidebar-tags-popover"))
@@ -838,6 +850,57 @@ impl PrototypeApp {
                                 cursor_y += row_h;
                             }
                         }
+                        if !self.active_tag_id.is_empty() {
+                            let clear_rect = Rect::from_min_size(
+                                egui::pos2(viewport.left(), viewport.bottom() + 4.0),
+                                Vec2::new(viewport.width(), 28.0),
+                            );
+                            let clear_response = ui.interact(
+                                clear_rect,
+                                Id::unique("sidebar-popover-clear-tag-filter"),
+                                Sense::click(),
+                            );
+                            if clear_response.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            widgets::fill_rounded(
+                                &painter,
+                                clear_rect,
+                                7.0,
+                                if clear_response.hovered() {
+                                    theme.accent()
+                                } else {
+                                    theme.secondary()
+                                },
+                            );
+                            widgets::stroke_rounded(
+                                &painter,
+                                clear_rect,
+                                7.0,
+                                theme.tokens.input.to_color32(),
+                                1.0,
+                            );
+                            self.paint_icon(
+                                ctx,
+                                &painter,
+                                "X",
+                                Rect::from_center_size(
+                                    egui::pos2(clear_rect.left() + 14.0, clear_rect.center().y),
+                                    Vec2::splat(12.0),
+                                ),
+                                theme.muted_fg(),
+                            );
+                            painter.text(
+                                egui::pos2(clear_rect.left() + 28.0, clear_rect.center().y),
+                                Align2::LEFT_CENTER,
+                                "清除标签筛选",
+                                fonts::regular(11.5),
+                                theme.fg(),
+                            );
+                            if clear_response.clicked() {
+                                action = Some(String::new());
+                            }
+                        }
                         if max_scroll > 0.0 {
                             let track = Rect::from_min_size(
                                 egui::pos2(viewport.right() - 4.0, viewport.top()),
@@ -875,11 +938,15 @@ impl PrototypeApp {
             self.sidebar_tags_popover_open = false;
         }
         if let Some(tag_id) = action {
-            self.active_tag_id = if self.active_tag_id == tag_id {
-                String::new()
+            if tag_id.is_empty() {
+                self.active_tag_id.clear();
             } else {
-                tag_id
-            };
+                self.active_tag_id = if self.active_tag_id == tag_id {
+                    String::new()
+                } else {
+                    tag_id
+                };
+            }
             self.page = 1;
             self.gallery_scroll = 0.0;
             self.gate = GateScreen::Gallery;

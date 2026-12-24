@@ -1150,6 +1150,12 @@ impl PrototypeApp {
                 }
             });
             let tag_limit_y = rect.bottom() - 150.0;
+            let clear_tag_active = !self.active_tag_id.is_empty();
+            let tag_bottom = if clear_tag_active {
+                tag_limit_y - 36.0
+            } else {
+                tag_limit_y
+            };
             if categories.is_empty() {
                 painter.text(
                     egui::pos2(rect.left() + 18.0, y + 4.0),
@@ -1161,7 +1167,7 @@ impl PrototypeApp {
             }
             let tag_area = Rect::from_min_max(
                 egui::pos2(rect.left() + 10.0, y),
-                egui::pos2(rect.right() - 10.0, tag_limit_y.max(y + 1.0)),
+                egui::pos2(rect.right() - 10.0, tag_bottom.max(y + 1.0)),
             );
             let category_h = 20.0;
             let tag_row_h = 28.0;
@@ -1287,6 +1293,62 @@ impl PrototypeApp {
             }
             if tag_toggled {
                 self.refresh_page(ctx);
+            }
+            if clear_tag_active {
+                let clear_rect = Rect::from_min_size(
+                    egui::pos2(rect.left() + 10.0, tag_limit_y - 30.0),
+                    Vec2::new(rect.width() - 20.0, 28.0),
+                );
+                let clear_response = ui.interact(
+                    clear_rect,
+                    Id::unique("sidebar-clear-tag-filter"),
+                    Sense::click(),
+                );
+                if clear_response.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                widgets::fill_rounded(
+                    &painter,
+                    clear_rect,
+                    8.0,
+                    if clear_response.hovered() {
+                        theme.accent()
+                    } else {
+                        theme.secondary()
+                    },
+                );
+                widgets::stroke_rounded(
+                    &painter,
+                    clear_rect,
+                    8.0,
+                    theme.tokens.input.to_color32(),
+                    1.0,
+                );
+                self.paint_icon(
+                    ctx,
+                    &painter,
+                    "X",
+                    Rect::from_center_size(
+                        egui::pos2(clear_rect.left() + 16.0, clear_rect.center().y),
+                        Vec2::splat(13.0),
+                    ),
+                    theme.muted_fg(),
+                );
+                painter.text(
+                    egui::pos2(clear_rect.left() + 30.0, clear_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    "清除标签筛选",
+                    fonts::regular(11.5),
+                    theme.fg(),
+                );
+                if clear_response.clicked() {
+                    self.active_tag_id.clear();
+                    self.page = 1;
+                    self.gallery_scroll = 0.0;
+                    if self.gate == GateScreen::Gallery {
+                        self.refresh_page(ctx);
+                    }
+                }
             }
         }
 
