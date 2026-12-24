@@ -48,11 +48,38 @@ impl Theme {
         }
     }
 
-    pub fn toggle(&mut self) {
-        *self = match self.mode {
-            ThemeMode::Light => Self::dark(),
-            ThemeMode::Dark => Self::light(),
+    pub fn set_mode(&mut self, mode: ThemeMode) {
+        let has_wallpaper = self.has_wallpaper;
+        let surface_alpha = self.surface_alpha;
+        let page_alpha = self.page_alpha;
+        *self = match mode {
+            ThemeMode::Light => Self::light(),
+            ThemeMode::Dark => Self::dark(),
         };
+        self.has_wallpaper = has_wallpaper;
+        self.surface_alpha = surface_alpha;
+        self.page_alpha = page_alpha;
+    }
+
+    pub fn toggle(&mut self) {
+        self.set_mode(match self.mode {
+            ThemeMode::Light => ThemeMode::Dark,
+            ThemeMode::Dark => ThemeMode::Light,
+        });
+    }
+
+    /// Applies the wallpaper transparency formula from `wallpaper.js`:
+    /// `--wp-surface-pct = surfaceAlpha`, `--wp-page-pct = clamp(surfaceAlpha * 0.45, 0.08, 0.45)`.
+    pub fn set_wallpaper(&mut self, active: bool, surface_alpha: f32) {
+        self.has_wallpaper = active;
+        if active {
+            let surface = surface_alpha.clamp(0.3, 1.0);
+            self.surface_alpha = surface;
+            self.page_alpha = (surface * 0.45).clamp(0.08, 0.45);
+        } else {
+            self.surface_alpha = 1.0;
+            self.page_alpha = 1.0;
+        }
     }
 
     pub fn is_dark(&self) -> bool {
@@ -219,5 +246,44 @@ impl Theme {
                 .text_styles
                 .insert(egui::TextStyle::Monospace, fonts::mono(12.0));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wallpaper_alpha_formula_matches_wallpaper_js() {
+        let mut theme = Theme::dark();
+        theme.set_wallpaper(true, 0.72);
+        assert!(theme.has_wallpaper);
+        assert!((theme.surface_alpha - 0.72).abs() < 1e-6);
+        assert!((theme.page_alpha - 0.324).abs() < 1e-6);
+
+        theme.set_wallpaper(true, 0.3);
+        assert!((theme.page_alpha - 0.135).abs() < 1e-6);
+
+        theme.set_wallpaper(true, 1.0);
+        assert!((theme.page_alpha - 0.45).abs() < 1e-6);
+
+        theme.set_wallpaper(false, 0.72);
+        assert!(!theme.has_wallpaper);
+        assert_eq!(theme.surface_alpha, 1.0);
+        assert_eq!(theme.page_alpha, 1.0);
+    }
+
+    #[test]
+    fn toggling_theme_preserves_wallpaper_state() {
+        let mut theme = Theme::dark();
+        theme.set_wallpaper(true, 0.6);
+        theme.toggle();
+        assert!(!theme.is_dark());
+        assert!(theme.has_wallpaper);
+        assert!((theme.surface_alpha - 0.6).abs() < 1e-6);
+        assert!((theme.page_alpha - 0.27).abs() < 1e-6);
+        theme.set_mode(ThemeMode::Dark);
+        assert!(theme.is_dark());
+        assert!(theme.has_wallpaper);
     }
 }

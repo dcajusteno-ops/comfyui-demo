@@ -4,6 +4,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::appearance::{normalize_user_profile, normalize_wallpaper_config};
 use crate::store::{read_json, write_json_atomic};
 use crate::types::{Settings, DEFAULT_TRASH_RETENTION_DAYS};
 
@@ -19,6 +20,8 @@ pub fn load_settings(data_dir: &Path) -> Settings {
     if settings.trash_retention_days <= 0 {
         settings.trash_retention_days = DEFAULT_TRASH_RETENTION_DAYS;
     }
+    settings.wallpaper = normalize_wallpaper_config(settings.wallpaper);
+    settings.user_profile = normalize_user_profile(settings.user_profile);
     settings
 }
 

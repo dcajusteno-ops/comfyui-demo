@@ -11,7 +11,9 @@ impl PrototypeApp {
     pub fn draw_gallery(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
         let theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(area);
-        painter.rect_filled(area, 0.0, theme.background());
+        if !theme.has_wallpaper {
+            painter.rect_filled(area, 0.0, theme.background());
+        }
 
         let sidebar_rect =
             Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));

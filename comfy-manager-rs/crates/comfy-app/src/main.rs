@@ -1,4 +1,5 @@
 mod app_paths;
+mod proto_appearance;
 mod proto_batch;
 mod proto_common;
 mod proto_compare;
@@ -26,6 +27,10 @@ use std::time::{Duration, Instant};
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
+use comfy_core::appearance::{
+    load_user_profile, load_wallpaper, save_user_profile, save_wallpaper,
+    select_user_profile_image, select_wallpaper_image, UserProfile, WallpaperConfig,
+};
 use comfy_core::auto_rules::{
     load_auto_rules_store, AutoRuleAction, AutoRuleCondition, AutoRulesRunSummary, AutoRulesStore,
 };
@@ -48,12 +53,13 @@ use comfy_core::types::{
     CustomRoot, DirectoryBinding, FavoriteGroup, ImageMetaCacheEntry, ImageMetadata, ImageNotesMap,
     ImageTagsMap, Tag,
 };
+use comfy_core::ui_state::{load_theme_preference, THEME_LIGHT};
 use comfy_core::utility_menu::{load_utility_menu_settings, UtilityMenuState};
 use comfy_platform::current_rss_bytes;
 use comfy_platform::hotkeys::HotkeyManager;
 use comfy_ui::fonts;
 use comfy_ui::icons::IconCache;
-use comfy_ui::theme::Theme;
+use comfy_ui::theme::{Theme, ThemeMode};
 use comfy_ui::widgets;
 
 use app_paths::{discover as discover_paths, AppPaths};
@@ -171,6 +177,7 @@ pub struct PreviewTexture {
 pub enum CaptureTheme {
     Dark,
     Light,
+    Persisted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -240,6 +247,12 @@ pub enum CaptureAction {
     DragOverlayPreview,
     FileOpsFlowUpload,
     FileOpsFlowOrganize,
+    AppearanceWallpaperFlow,
+    AppearanceWallpaperBlurFlow,
+    AppearanceProfileFlow,
+    AppearanceThemeFlow,
+    AppearanceResetFlow,
+    AppearanceClearFlow,
 }
 
 pub struct CaptureStep {
@@ -998,6 +1011,76 @@ impl CaptureConfig {
                 ];
                 return Some((dir, steps));
             }
+            if arg == "--shots-appearance" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "appearance-dark.png",
+                        action: CaptureAction::Settings(SettingsSection::Appearance),
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Light,
+                        file: "appearance-light.png",
+                        action: CaptureAction::Settings(SettingsSection::Appearance),
+                    },
+                ];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-appearance-persisted" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![CaptureStep {
+                    screen: GateScreen::Settings,
+                    theme: CaptureTheme::Persisted,
+                    file: "appearance-persisted.png",
+                    action: CaptureAction::Settings(SettingsSection::Appearance),
+                }];
+                return Some((dir, steps));
+            }
+            if arg == "--shots-appearance-flow" {
+                let dir = PathBuf::from(args.next()?);
+                let steps = vec![
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "appearance-flow-wallpaper.png",
+                        action: CaptureAction::AppearanceWallpaperFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "appearance-flow-blur.png",
+                        action: CaptureAction::AppearanceWallpaperBlurFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "appearance-flow-profile.png",
+                        action: CaptureAction::AppearanceProfileFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Light,
+                        file: "appearance-flow-light.png",
+                        action: CaptureAction::AppearanceThemeFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Light,
+                        file: "appearance-flow-reset.png",
+                        action: CaptureAction::AppearanceResetFlow,
+                    },
+                    CaptureStep {
+                        screen: GateScreen::Settings,
+                        theme: CaptureTheme::Dark,
+                        file: "appearance-flow-cleared.png",
+                        action: CaptureAction::AppearanceClearFlow,
+                    },
+                ];
+                return Some((dir, steps));
+            }
             if arg == "--shots" {
                 let dir = PathBuf::from(args.next()?);
                 let steps = vec![
@@ -1149,6 +1232,16 @@ pub struct PrototypeApp {
     pub compare_pending: HashSet<String>,
     pub compare_slider: f32,
     pub drag_overlay_preview: bool,
+    pub wallpaper: WallpaperConfig,
+    pub wallpaper_texture: Option<egui::TextureHandle>,
+    pub wallpaper_blur_texture: Option<egui::TextureHandle>,
+    pub wallpaper_texture_key: String,
+    pub wallpaper_load_failed: bool,
+    pub profile: UserProfile,
+    pub profile_saved: UserProfile,
+    pub profile_goal_draft: String,
+    pub profile_avatar_texture: Option<egui::TextureHandle>,
+    pub profile_avatar_key: String,
     pub launcher_icon_textures: HashMap<String, egui::TextureHandle>,
     pub trash_retention_days: i64,
     pub settings_section: SettingsSection,
@@ -1223,11 +1316,24 @@ impl PrototypeApp {
                 rss_mb()
             );
         }
-        let theme = Theme::dark();
-        theme.apply(ctx);
         let app_paths = discover_paths();
         let data_dir = app_paths.data_dir.clone();
         let settings = load_settings(&data_dir);
+        let theme_pref = load_theme_preference(&data_dir);
+        let mut theme = if theme_pref == THEME_LIGHT {
+            Theme::light()
+        } else {
+            Theme::dark()
+        };
+        let wallpaper = load_wallpaper(&data_dir);
+        theme.set_wallpaper(
+            wallpaper.enabled && !wallpaper.image_path.is_empty(),
+            wallpaper.surface_alpha as f32,
+        );
+        theme.apply(ctx);
+        let profile = load_user_profile(&data_dir);
+        let profile_saved = profile.clone();
+        let profile_goal_draft = profile.daily_goal.to_string();
         let perf = settings.gallery_performance();
         let always_on_top = settings.always_on_top;
         let trash_retention_days = settings.trash_retention_days;
@@ -1388,6 +1494,16 @@ impl PrototypeApp {
             compare_pending: HashSet::new(),
             compare_slider: 0.5,
             drag_overlay_preview: false,
+            wallpaper,
+            wallpaper_texture: None,
+            wallpaper_blur_texture: None,
+            wallpaper_texture_key: String::new(),
+            wallpaper_load_failed: false,
+            profile,
+            profile_saved,
+            profile_goal_draft,
+            profile_avatar_texture: None,
+            profile_avatar_key: String::new(),
             launcher_icon_textures: HashMap::new(),
             trash_retention_days,
             settings_section: SettingsSection::Appearance,
@@ -1411,6 +1527,8 @@ impl PrototypeApp {
             diag_frames: 0,
         };
 
+        app.reload_wallpaper_textures(ctx);
+        app.reload_profile_avatar(ctx);
         if demo_mode {
             app.prepare_demo(ctx);
         } else if configured {
@@ -2693,6 +2811,131 @@ impl PrototypeApp {
                 self.gate = GateScreen::Gallery;
                 let _ = self.organize_files_now(ctx, "month");
             }
+            CaptureAction::AppearanceWallpaperFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Appearance;
+                let path = std::env::temp_dir().join("comfy-manager-appearance-wallpaper.png");
+                let width = 640u32;
+                let height = 400u32;
+                let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+                for y in 0..height {
+                    for x in 0..width {
+                        let r = (30 + (x * 180 / width)) as u8;
+                        let g = (60 + (y * 120 / height)) as u8;
+                        let b = (150 + ((x + y) * 80 / (width + height))) as u8;
+                        rgba.extend_from_slice(&[r, g, b, 255]);
+                    }
+                }
+                if image::save_buffer(&path, &rgba, width, height, image::ColorType::Rgba8).is_ok()
+                {
+                    match select_wallpaper_image(&self.data_dir, &path) {
+                        Ok(saved) => {
+                            let mut config = saved;
+                            config.fit = "cover".to_owned();
+                            config.dim = 0.35;
+                            config.surface_alpha = 0.72;
+                            config.blur = false;
+                            match save_wallpaper(&self.data_dir, config) {
+                                Ok(saved) => {
+                                    self.wallpaper = saved;
+                                    self.apply_theme(ctx);
+                                    self.reload_wallpaper_textures(ctx);
+                                    self.set_status("壁纸已更新");
+                                }
+                                Err(error) => {
+                                    self.set_status(format!("保存壁纸设置失败：{error}"));
+                                }
+                            }
+                        }
+                        Err(error) => self.set_status(format!("选择壁纸失败: {error}")),
+                    }
+                }
+            }
+            CaptureAction::AppearanceWallpaperBlurFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Appearance;
+                let mut config = self.wallpaper.clone();
+                config.fit = "contain".to_owned();
+                config.dim = 0.45;
+                config.surface_alpha = 0.55;
+                config.blur = true;
+                match save_wallpaper(&self.data_dir, config) {
+                    Ok(saved) => {
+                        self.wallpaper = saved;
+                        self.apply_theme(ctx);
+                        self.reload_wallpaper_textures(ctx);
+                        self.set_status("已开启面板毛玻璃");
+                    }
+                    Err(error) => self.set_status(format!("保存壁纸设置失败：{error}")),
+                }
+            }
+            CaptureAction::AppearanceProfileFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Appearance;
+                self.profile = UserProfile {
+                    display_name: "秋玖".to_owned(),
+                    headline: "把灵感整理成稳定、清爽的作品集".to_owned(),
+                    bio: "这里保存你的出图节奏、偏好设置和常用入口，让工作流保持顺手。".to_owned(),
+                    location: "上海".to_owned(),
+                    website: "https://example.com/studio".to_owned(),
+                    daily_goal: 18,
+                    preferred_start_page: "statistics".to_owned(),
+                    image_path: self.profile.image_path.clone(),
+                };
+                self.sync_profile_goal_draft();
+                match save_user_profile(&self.data_dir, self.profile.clone()) {
+                    Ok(saved) => {
+                        self.profile = saved.clone();
+                        self.profile_saved = saved;
+                    }
+                    Err(error) => self.set_status(format!("保存失败: {error}")),
+                }
+                let avatar_path = std::env::temp_dir().join("comfy-manager-appearance-avatar.png");
+                let size = 96u32;
+                let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+                for y in 0..size {
+                    for x in 0..size {
+                        let dx = x as i32 - 48;
+                        let dy = y as i32 - 48;
+                        let inside = dx * dx + dy * dy <= 42 * 42;
+                        let r = if inside { 240 } else { 40 };
+                        let g = if inside { 150 } else { 70 };
+                        let b = if inside { 90 } else { 160 };
+                        rgba.extend_from_slice(&[r, g, b, 255]);
+                    }
+                }
+                if image::save_buffer(&avatar_path, &rgba, size, size, image::ColorType::Rgba8)
+                    .is_ok()
+                {
+                    match select_user_profile_image(&self.data_dir, &avatar_path) {
+                        Ok(saved) => {
+                            self.profile = saved.clone();
+                            self.profile_saved = saved;
+                            self.sync_profile_goal_draft();
+                            self.reload_profile_avatar(ctx);
+                            self.set_status("个人资料已保存");
+                        }
+                        Err(error) => self.set_status(format!("上传失败: {error}")),
+                    }
+                }
+            }
+            CaptureAction::AppearanceThemeFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Appearance;
+                self.set_theme_mode(ctx, ThemeMode::Light);
+                self.set_status("已切换为浅色模式");
+            }
+            CaptureAction::AppearanceResetFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Appearance;
+                self.reset_wallpaper_appearance_now(ctx);
+            }
+            CaptureAction::AppearanceClearFlow => {
+                self.gate = GateScreen::Settings;
+                self.settings_section = SettingsSection::Appearance;
+                self.set_theme_mode(ctx, ThemeMode::Dark);
+                self.clear_wallpaper_now(ctx);
+            }
             CaptureAction::BatchExportMoveModal => {
                 self.gate = GateScreen::Gallery;
                 self.select_first_two();
@@ -2753,11 +2996,18 @@ impl PrototypeApp {
             let first = self.first_rel_path();
             self.open_lightbox(ctx, &first);
         }
-        self.theme = match theme_kind {
-            CaptureTheme::Dark => Theme::dark(),
-            CaptureTheme::Light => Theme::light(),
-        };
-        self.theme.apply(ctx);
+        self.theme.set_mode(match theme_kind {
+            CaptureTheme::Dark => ThemeMode::Dark,
+            CaptureTheme::Light => ThemeMode::Light,
+            CaptureTheme::Persisted => {
+                if load_theme_preference(&self.data_dir) == THEME_LIGHT {
+                    ThemeMode::Light
+                } else {
+                    ThemeMode::Dark
+                }
+            }
+        });
+        self.apply_theme(ctx);
     }
 
     fn first_rel_path(&self) -> String {
@@ -2968,8 +3218,7 @@ impl PrototypeApp {
             Color32::from_rgb(226, 226, 232),
         );
         if response.clicked() {
-            self.theme.toggle();
-            self.theme.apply(ctx);
+            self.toggle_theme(ctx);
         }
 
         // subtle hint between badge and tabs (transient status messages take priority)
@@ -3014,7 +3263,9 @@ impl PrototypeApp {
     fn draw_binding(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
         let theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(area);
-        painter.rect_filled(area, 0.0, theme.background());
+        if !theme.has_wallpaper {
+            painter.rect_filled(area, 0.0, theme.background());
+        }
 
         let card_w = 560.0;
         let card_h = 320.0;
@@ -3128,6 +3379,7 @@ impl eframe::App for PrototypeApp {
         }
 
         let full = ui.max_rect();
+        self.draw_wallpaper_background(ui, full);
         let background = self.theme.background();
         ui.painter().rect_filled(full, 0.0, background);
 

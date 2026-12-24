@@ -196,7 +196,9 @@ impl PrototypeApp {
         }
         let theme = self.theme.clone();
         let bg_painter = ui.painter().with_clip_rect(area);
-        bg_painter.rect_filled(area, 0.0, theme.background());
+        if !theme.has_wallpaper {
+            bg_painter.rect_filled(area, 0.0, theme.background());
+        }
 
         let sidebar_rect =
             Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));

@@ -101,7 +101,7 @@ pub struct ImageMetadata {
 }
 
 /// Mirrors Go `Settings`. Unknown fields are preserved through `extra` so that fields owned by
-/// not-yet-ported features (userProfile, wallpaper, shortcutSettings, ...) survive round-trips.
+/// not-yet-ported features (shortcutSettings, utilityMenu, ...) survive round-trips.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -116,6 +116,8 @@ pub struct Settings {
     pub path_version: i32,
     #[serde(skip_serializing_if = "is_false")]
     pub always_on_top: bool,
+    pub wallpaper: crate::appearance::WallpaperConfig,
+    pub user_profile: crate::appearance::UserProfile,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -129,6 +131,8 @@ impl Default for Settings {
             output_configured: false,
             path_version: 0,
             always_on_top: false,
+            wallpaper: crate::appearance::default_wallpaper_config(),
+            user_profile: crate::appearance::default_user_profile(),
             extra: Map::new(),
         }
     }

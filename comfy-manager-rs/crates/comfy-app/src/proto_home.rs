@@ -174,7 +174,9 @@ impl PrototypeApp {
     pub fn draw_home(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
         let theme = self.theme.clone();
         let bg = ui.painter().with_clip_rect(area);
-        bg.rect_filled(area, 0.0, theme.background());
+        if !theme.has_wallpaper {
+            bg.rect_filled(area, 0.0, theme.background());
+        }
 
         let sidebar_rect =
             Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));

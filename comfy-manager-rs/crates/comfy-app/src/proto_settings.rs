@@ -210,7 +210,7 @@ impl PrototypeApp {
         response.clicked()
     }
 
-    fn paint_row_header(
+    pub(crate) fn paint_row_header(
         painter: &egui::Painter,
         x: f32,
         y: f32,
@@ -237,7 +237,9 @@ impl PrototypeApp {
     pub fn draw_settings(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
         let theme = self.theme.clone();
         let bg_painter = ui.painter().with_clip_rect(area);
-        bg_painter.rect_filled(area, 0.0, theme.background());
+        if !theme.has_wallpaper {
+            bg_painter.rect_filled(area, 0.0, theme.background());
+        }
 
         let sidebar_rect =
             Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));
@@ -337,83 +339,6 @@ impl PrototypeApp {
             SettingsSection::Shortcuts => self.draw_settings_shortcuts(ctx, ui, card, &theme),
             SettingsSection::Folders => self.draw_settings_folders(ctx, ui, card, &theme),
             SettingsSection::CacheHealth => self.draw_settings_cache(ctx, ui, card, &theme),
-        }
-    }
-
-    fn draw_settings_appearance(&mut self, ctx: &Context, ui: &mut Ui, card: Rect, theme: &Theme) {
-        let painter = ui.painter().with_clip_rect(card);
-        let x = card.left() + 24.0;
-        let right = card.right() - 24.0;
-        painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "外观",
-            fonts::bold(14.0),
-            theme.fg(),
-        );
-        painter.text(
-            egui::pos2(x, card.top() + 52.0),
-            Align2::LEFT_CENTER,
-            "主题与窗口行为；壁纸与个人资料外观将在后续切片移植。",
-            fonts::regular(11.5),
-            theme.muted_fg(),
-        );
-
-        let mut y = card.top() + 96.0;
-        Self::paint_row_header(
-            &painter,
-            x,
-            y,
-            "主题",
-            "在深色 / 浅色令牌之间切换（仅影响当前会话）",
-            theme,
-        );
-        let dark_active = self.theme.is_dark();
-        let dark_rect =
-            Rect::from_min_size(egui::pos2(right - 160.0, y - 14.0), Vec2::new(74.0, 30.0));
-        let light_rect =
-            Rect::from_min_size(egui::pos2(right - 74.0, y - 14.0), Vec2::new(74.0, 30.0));
-        if self.settings_button(ctx, ui, dark_rect, "深色", dark_active, false) && !dark_active {
-            self.theme = Theme::dark();
-            self.theme.apply(ctx);
-        }
-        if self.settings_button(ctx, ui, light_rect, "浅色", !dark_active, false) && dark_active {
-            self.theme = Theme::light();
-            self.theme.apply(ctx);
-        }
-        y += 72.0;
-        painter.line_segment(
-            [egui::pos2(x, y - 24.0), egui::pos2(right, y - 24.0)],
-            Stroke::new(1.0, theme.border()),
-        );
-
-        Self::paint_row_header(
-            &painter,
-            x,
-            y,
-            "窗口置顶",
-            "保持窗口在其他程序之上（写入 settings.json 的 alwaysOnTop）",
-            theme,
-        );
-        let toggle_rect =
-            Rect::from_min_size(egui::pos2(right - 46.0, y - 12.0), Vec2::new(46.0, 24.0));
-        if self.settings_toggle(ctx, ui, toggle_rect, self.always_on_top) {
-            self.always_on_top = !self.always_on_top;
-            let on = self.always_on_top;
-            match update_settings(&self.data_dir, |settings| settings.always_on_top = on) {
-                Ok(_) => self.set_status(if on {
-                    "已开启窗口置顶"
-                } else {
-                    "已取消窗口置顶"
-                }),
-                Err(error) => self.set_status(format!("保存设置失败：{error}")),
-            }
-            let level = if on {
-                egui::WindowLevel::AlwaysOnTop
-            } else {
-                egui::WindowLevel::Normal
-            };
-            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
         }
     }
 

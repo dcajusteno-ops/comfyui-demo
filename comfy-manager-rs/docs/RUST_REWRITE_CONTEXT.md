@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十二切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置已落地）
+最后更新：`2026-12-24`（Phase 0 完成；Phase 1 第十三切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -8,13 +8,13 @@
 
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
-> **最新状态（2026-12-24，Phase 1 第十二切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作（`file_ops.rs` upload_images/organize_files/get_relative_path/get_sub_folders；`proto_fileops.rs` 拖拽导入遮罩、上传、按日期整理、打开文件位置/文件/根目录；`comfy-platform` reveal_path/open_file；设置中心文件夹分区整理卡片与确认弹窗）。76 个测试通过（core 64 + media 3 + platform 3 + ui 6）。下一步是壁纸/个人资料/主题持久化、灵动小窗、托盘/单实例、收藏分组/自定义根目录/回收站批量/提示词扩展等剩余功能面。
+> **最新状态（2026-12-24，Phase 1 第十三切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作（`file_ops.rs` upload_images/organize_files/get_relative_path/get_sub_folders；`proto_fileops.rs` 拖拽导入遮罩、上传、按日期整理、打开文件位置/文件/根目录；`comfy-platform` reveal_path/open_file；设置中心文件夹分区整理卡片与确认弹窗）；第十三切片补齐壁纸、个人资料与主题持久化（`appearance.rs` WallpaperConfig/UserProfile 默认值/归一化/图片复制与清理/版本号；`ui_state.rs` 主题偏好读写 `data/ui-state.json`；`proto_appearance.rs` 设置中心「外观」双栏布局：主题切换持久化、窗口置顶、个人资料表单/头像/复制链接、壁纸预览/选择/移除/启用/填充方式/压暗/面板不透明度/毛玻璃/恢复默认；`Theme::set_wallpaper` 按 wallpaper.js 公式计算面板/页面透明度，壁纸纹理按最长边 2560 缩放、毛玻璃单次模糊近似；`--shots-appearance` / `--shots-appearance-flow` / `--shots-appearance-persisted`）。86 个测试通过（core 71 + media 4 + platform 3 + ui 8）。下一步是灵动小窗、托盘/单实例、收藏分组/自定义根目录/回收站批量/提示词扩展等剩余功能面。
 
 ---
 
 ## 1. 一句话现状
 
-用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）、第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）、第十一切片（批量选择、批量操作、A/B 对比、导出）与第十二切片（拖拽导入、按日期整理、打开文件位置/文件/根目录）已落地，位于 `F:\demo\comfy-manager-rs`。
+用户（Qijiu）希望把 Comfy Manager 的内存占用降到最低。之前长期做的是“保留 Go/Wails、做内存专项优化”（C 路线），但效果不显著；本次会话评估后**决定走 B 方案：用 Rust 原生 UI（egui + glow）完整重写桌面端，要求 UI 布局不变、功能不变、数据格式不变**。Phase 0 视觉原型、Phase 1 第一切片（真实数据读取：绑定/扫描/元数据/缩略图/图库/灯箱/提示词库/收藏）、第二切片（回收站、标签备注编辑、模板/自定义词条/导入、自定义根目录、收藏分组、设置中心与弹窗）、第三切片（后台元数据预热、数据视界）、第四切片（自动规则）、第五切片（工作台总览）、第六切片（内置文档）、第七切片（日期工作台）、第八切片（标签管理）、第九切片（外部工具启动器、工具菜单）、第十切片（工具菜单设置、快捷键设置、全局热键、侧边栏折叠）、第十一切片（批量选择、批量操作、A/B 对比、导出）、第十二切片（拖拽导入、按日期整理、打开文件位置/文件/根目录）与第十三切片（壁纸、个人资料、主题持久化）已落地，位于 `F:\demo\comfy-manager-rs`。
 
 ---
 
@@ -49,10 +49,9 @@
 
 ## 4. 下一步
 
-Phase 1 第十一切片已落地（见 §6 最近会话记录）。当前待办：
+Phase 1 第十三切片已落地（见 §6 最近会话记录）。当前待办：
 
 1. **继续 Phase 1 功能移植**（按优先级）：
-   - 壁纸与个人资料外观（Get/Save/Select/ClearWallpaperImage、Get/Save/Select/ClearUserProfileImage）、主题持久化（目前主题仅会话内生效）
    - 灵动小窗（CompactWindow：ShowCompactWindow / RestoreMainWindow，工具菜单中暂以状态提示占位）、托盘 / 单实例 / 关闭窗口行为（GetWindowBehaviorSettings / Shutdown）
    - 收藏分组重命名与图片分组管理（UpdateFavoriteGroup / SetImageFavoriteGroups / AddImageToFavoriteGroup / RemoveImageFromFavoriteGroup）
    - 自定义根目录编辑 / 移动 / 置顶（UpdateCustomRoot / MoveCustomRoot / PinCustomRoot）
@@ -92,11 +91,11 @@ Phase 1 第十一切片已落地（见 §6 最近会话记录）。当前待办�
 - 支持图片扩展名：`.png .jpg .jpeg .webp .gif`；跳过目录：`node_modules`、`.git`、`.trash`、`comfy-manager*`、应用自身目录。
 - 设置中心 8 个分区：`toolmenu`、`appearance`、`performance`、`favorites`、`shortcuts`、`health`、`cache`、`folders`。
 - 快捷键动作 9 个：`switch_dashboard`、`switch_gallery`、`switch_favorites`、`switch_documentation`、`refresh_images`、`toggle_sidebar`、`toggle_selection_mode`、`switch_auto_rules`、`switch_date_workbench`（默认 `Ctrl+Shift+F1..F9`）。
-- 主题：`localStorage.theme`；壁纸配置存 `settings.json` 的 `wallpaper` 字段，图片复制到 `data/wallpaper/`，路径前缀 `__wallpaper__/`；头像 `__profile__/`；回收站 `__trash__/`；变体 `__variant__/thumb|preview/`。
+- 主题：Go 版 `localStorage.theme`；Rust 版持久化到 `data/ui-state.json`（`{"theme":"dark"|"light"}`，默认 dark，保留未知字段）。壁纸配置存 `settings.json` 的 `wallpaper` 字段，图片复制到 `data/wallpaper/wallpaper.<ext>`，路径前缀 `__wallpaper__/`；个人资料存 `settings.json` 的 `userProfile` 字段，头像复制到 `data/profile/profile-image.<ext>`，路径前缀 `__profile__/`；回收站 `__trash__/`；变体 `__variant__/thumb|preview/`。
 
 ### 5.4 `data/` 持久化文件（Rust 版必须兼容）
 
-`settings.json`、`favorites.json`、`tags.json`、`image-tags.json`、`image-notes.json`、`custom-roots.json`、`auto-rules.json`、`trash-metadata.json`、`image-meta-cache.json`、`launcher-tools.json`、`prompt-tool-links.json`、`prompt-templates.json`、`custom-prompt-entries.json`、`prompt-assistant-state.json`、`prompt-library/all_prompts_merged.cleaned.json`、`profile/`、`wallpaper/`、`image-variants/{thumb,preview}/`、`icons/`；回收站目录 `.trash/`（位于 appDir）。
+`settings.json`、`favorites.json`、`tags.json`、`image-tags.json`、`image-notes.json`、`custom-roots.json`、`auto-rules.json`、`trash-metadata.json`、`image-meta-cache.json`、`launcher-tools.json`、`prompt-tool-links.json`、`prompt-templates.json`、`custom-prompt-entries.json`、`prompt-assistant-state.json`、`prompt-library/all_prompts_merged.cleaned.json`、`ui-state.json`（Rust 主题偏好）、`profile/`、`wallpaper/`、`image-variants/{thumb,preview}/`、`icons/`；回收站目录 `.trash/`（位于 appDir）。
 
 JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case（`text_en`、`text_zh`、`extra_id`、`search_text`）。写盘统一“临时文件 + rename”原子替换。
 
@@ -127,7 +126,7 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - Cargo workspace：`Cargo.toml`、`.cargo/config.toml`（rsproxy 镜像）、`.gitignore`、`README.md`
 - `crates/comfy-core`、`comfy-media`（Phase 0 仅占位 lib）、`comfy-platform`（进程内存读取）
 - `crates/comfy-ui`：`color.rs`（OKLCH→sRGB + 测试）、`tokens.rs`（生成）、`fonts.rs`（mmap 系统微软雅黑/雅黑粗体/Segoe/Consolas + 自定义 bold family）、`icons_data.rs`（生成 239 个 Lucide 图标 SVG）、`icons.rs`（resvg 栅格化 + 纹理缓存 + 测试）、`theme.rs`（明暗主题 + 壁纸透明混合 + egui 样式）、`widgets.rs`（圆角/阴影/文字/径向光晕/倒影网格等绘制工具）
-- `crates/comfy-app`：`main.rs`（eframe 入口、Gate 顶栏、主题切换、内存 HUD、`--shots` 自动截图模式、`COMFY_DIAG` 诊断、`COMFY_SIZE` 窗口尺寸）、`samples.rs`（程序生成占位图）、`proto_common.rs`（侧栏/控件）、`proto_gallery.rs`（图库卡片样张）、`proto_lightbox.rs`（灯箱样张）、`proto_prompt.rs`（提示词助手三栏样张）
+- `crates/comfy-app`：`main.rs`（eframe 入口、Gate 顶栏、主题切换、内存 HUD、`--shots` 自动截图模式、`COMFY_DIAG` 诊断、`COMFY_SIZE` 窗口尺寸）、`samples.rs`（程序生成占位图）、`proto_common.rs`（侧栏/控件）、`proto_gallery.rs`（图库卡片样张）、`proto_lightbox.rs`（灯箱样张）、`proto_prompt.rs`（提示词助手三栏样张）、`proto_appearance.rs`（设置中心外观：主题/壁纸/个人资料）
 - `scripts/`：`gen-tokens.mjs`、`gen-icons.mjs`、`package.json`（lucide-static 0.563.0 + lucide-vue-next 0.563.0）、`measure-memory.ps1`
 - `screenshots/`：5 张 Gate 样张 JPEG（gallery/lightbox/prompt × dark/light）
 - 仓库根 `.github/workflows/rust-ci.yml`（windows-latest：fmt / clippy -D warnings / test / build）
@@ -439,6 +438,26 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 截图：`screenshots/fileops-folders.jpg`、`fileops-organize-confirm.jpg`、`fileops-drag-overlay.jpg`、`fileops-lightbox.jpg`、`fileops-flow-uploaded.jpg`、`fileops-flow-organized.jpg`。
 - 测试 76 个（core 64 / media 3 / platform 3 / ui 6），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
 
+### 2026-12-24（第十三切片：壁纸 + 个人资料 + 主题持久化）
+
+**核心（comfy-core/src/appearance.rs、ui_state.rs；comfy-media/src/variants.rs；comfy-ui/src/theme.rs）**
+- `appearance.rs`：`WallpaperConfig`（camelCase，enabled/imagePath/fit/dim/surfaceAlpha/blur/version，字段省略规则对齐 Go omitempty）、`UserProfile`（displayName/headline/bio/location/website/dailyGoal/preferredStartPage/imagePath）、`default_wallpaper_config` / `default_user_profile`、`normalize_wallpaper_config`（空配置回默认、fit 仅 cover/contain/auto、dim 0..1、surfaceAlpha 0.3..1、无图强制 enabled=false）、`normalize_user_profile`（空值回默认、dailyGoal 1..999、默认进入页白名单与 Go 后端一致）、`is_supported_profile_image_ext`、`resolve_wallpaper_asset_path` / `resolve_profile_asset_path`、`wallpaper_for_client`（文件 mtime 纳秒作为 version；文件缺失清空 imagePath/enabled）、`load_wallpaper` / `save_wallpaper` / `select_wallpaper_image`（校验扩展名与 32MB 上限、复制到 `data/wallpaper/wallpaper.<ext>`、清理旧文件、选图即启用）/ `clear_wallpaper_image`、`load_user_profile` / `save_user_profile` / `select_user_profile_image`（复制到 `data/profile/profile-image.<ext>`）/ `clear_user_profile_image`；5 个单测。
+- `ui_state.rs`：`UiState { theme, extra }` 读写 `data/ui-state.json`，`normalize_theme`（light/dark，非法回 dark），`load_theme_preference` / `save_theme_preference` 保留未知字段；2 个单测。
+- `types.rs` / `settings.rs`：`Settings` 新增 typed `wallpaper` / `user_profile` 字段（始终序列化，与 Go JSON 字段一致；未知字段仍走 `extra`）；`load_settings` 归一化壁纸与个人资料。
+- `comfy-media/src/variants.rs`：`decode_scaled_rgba`（最长边缩放）、`blur_decoded`（单次高斯模糊）、`decode_wallpaper`（普通最长边 2560 / 毛玻璃 1280）、`AVATAR_MAX_DIMENSION=256`；1 个单测。
+- `comfy-ui/src/theme.rs`：`Theme::set_mode` 保留壁纸状态、`Theme::toggle` 不再重置壁纸、`Theme::set_wallpaper` 按 `wallpaper.js` 公式计算 `surface_alpha` 与 `page_alpha = clamp(surfaceAlpha * 0.45, 0.08, 0.45)`；2 个单测。
+
+**界面（comfy-app/src/proto_appearance.rs、main.rs、proto_settings.rs、各页面背景）**
+- 设置中心「外观」改为双栏布局：顶部「界面主题」（深色/浅色按钮，切换即写入 `ui-state.json`）与「窗口置顶」；左栏「个人资料」（头像预览/首字母、昵称、一句话简介、个人说明多行、所在地、每日目标、主页/链接+复制、默认进入页循环切换、保存资料/恢复上次保存/未保存提示）；右栏「背景壁纸」（16:10 预览、选择/更换壁纸、移除壁纸、启用开关、填充方式 铺满/完整/原始、压暗滑块 0..1 步进 0.05、面板不透明度滑块 0.3..1 步进 0.02、面板毛玻璃开关、恢复默认外观）；控件禁用态与 Go 版一致（无图时禁用壁纸参数）。
+- 壁纸渲染：根层先绘制壁纸（cover 中心裁切 / contain 居中留边 / auto 原始尺寸居中）+ 黑色压暗层，再叠加页面半透明底色；壁纸启用时各页面跳过重复的 `theme.background()` 填充，侧栏/卡片/浮层按 `surface_alpha` 半透明透出壁纸；毛玻璃开启时使用单次模糊纹理近似 CSS backdrop-filter；主题切换不重建纹理。
+- 启动时读取 `ui-state.json` 主题、`settings.json` 壁纸与个人资料并加载纹理；主题切换（顶栏/设置）持久化；`--shots-appearance`（明暗外观页）、`--shots-appearance-flow`（选壁纸→毛玻璃/完整/压暗→保存资料+头像→浅色主题→恢复默认外观→移除壁纸）、`--shots-appearance-persisted`（读取持久化主题/壁纸/头像）。
+
+**验证**
+- 合成夹具 `--shots-appearance` 明暗两张目视检查通过（修复了双栏标题被裁剪的问题）；`--shots-appearance-flow`（`target/appearance-flow-data` + `target/appearance-flow-root` 副本）6 张截图通过：壁纸选择后 `settings.json` 写入 `wallpaper`、`data/wallpaper/wallpaper.png` 生成；毛玻璃/完整/压暗/面板不透明度生效；个人资料保存后 `userProfile` 写入、`data/profile/profile-image.png` 生成；浅色主题写入 `ui-state.json`；恢复默认外观后 fit=cover/dim=0.35/surfaceAlpha=0.72/blur=false；移除壁纸后 `wallpaper` 文件删除、imagePath 清空、enabled=false；`customFieldFromGo` 保留。
+- 重启持久化验证（`target/appearance-persist-data`：真实壁纸 + 个人资料 + `ui-state.json` light）：`--shots-appearance-persisted` 截图显示浅色主题、真实壁纸背景、头像与资料全部恢复；真实库副本 `--shots` 图库/提示词页在壁纸开启下渲染正常（侧栏/卡片半透明、文字可读）。
+- 截图：`screenshots/appearance-dark.jpg`、`appearance-light.jpg`、`appearance-flow-wallpaper.jpg`、`appearance-flow-blur.jpg`、`appearance-flow-profile.jpg`、`appearance-flow-light.jpg`、`appearance-flow-reset.jpg`、`appearance-flow-cleared.jpg`、`appearance-persisted.jpg`、`appearance-gallery-wallpaper.jpg`；并更新 `settings-appearance.jpg`。
+- 测试 86 个（core 71 / media 4 / platform 3 / ui 8），fmt / clippy -D warnings / test 全绿；文档与截图已更新并镜像到主仓库 `docs/`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
@@ -469,13 +488,16 @@ cargo run --release -p comfy-app -- --shots-batch shots-batch
 cargo run --release -p comfy-app -- --shots-batch-flow shots-batch-flow
 cargo run --release -p comfy-app -- --shots-fileops shots-fileops
 cargo run --release -p comfy-app -- --shots-fileops-flow shots-fileops-flow
+cargo run --release -p comfy-app -- --shots-appearance shots-appearance
+cargo run --release -p comfy-app -- --shots-appearance-flow shots-appearance-flow
+cargo run --release -p comfy-app -- --shots-appearance-persisted shots-appearance-persisted
 cargo run --release -p comfy-app -- --shots-rules-modals shots-rules-modals
 cargo run --release -p comfy-app -- --shots-rules-run shots-rules-run
 cargo run --release -p comfy-app -- --shots-rules-flow shots-rules-flow
 cargo run --release -p comfy-app -- --shots-modals shots-modals
 cargo run --release -p comfy-app -- --shots-flow shots-flow
 cargo run --release -p comfy-app -- --shots-submit shots-submit
-cargo test --workspace                                 # 76 个测试
+cargo test --workspace                                 # 86 个测试
 node scripts/gen-tokens.mjs                            # style.css -> tokens.rs
 node scripts/gen-icons.mjs                             # 图标 -> icons_data.rs（需先 npm install）
 powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1 -Exe target\release\comfy-manager-rs.exe  # 测本程序内存

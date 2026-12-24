@@ -7,6 +7,9 @@ use md5::{Digest, Md5};
 
 pub const THUMB_MAX_DIMENSION: u32 = 640;
 pub const PREVIEW_MAX_DIMENSION: u32 = 1600;
+pub const WALLPAPER_MAX_DIMENSION: u32 = 2560;
+pub const WALLPAPER_BLUR_MAX_DIMENSION: u32 = 1280;
+pub const AVATAR_MAX_DIMENSION: u32 = 256;
 
 pub fn max_dimension(kind: &str) -> Option<u32> {
     match kind {
@@ -149,6 +152,76 @@ pub fn decode_rgba(path: &Path) -> Result<DecodedImage> {
     })
 }
 
+/// Decodes and downscales an image to at most `max_dimension` on its longest side.
+/// Used for wallpapers/avatars so a 4K/8K source does not stay resident as a huge texture.
+pub fn decode_scaled_rgba(
+    path: &Path,
+    max_dimension: u32,
+    filter: image::imageops::FilterType,
+) -> Result<DecodedImage> {
+    let image = image::ImageReader::open(path)
+        .with_context(|| format!("open {}", path.display()))?
+        .with_guessed_format()
+        .context("guess image format")?
+        .decode()
+        .with_context(|| format!("decode {}", path.display()))?;
+    let (width, height) = scaled_dimensions(image.width(), image.height(), max_dimension);
+    let resized = if width == image.width() && height == image.height() {
+        image.to_rgba8()
+    } else {
+        image::imageops::resize(&image, width, height, filter)
+    };
+    Ok(DecodedImage {
+        width: resized.width(),
+        height: resized.height(),
+        rgba: resized.into_raw(),
+    })
+}
+
+/// Downscales an already decoded image and applies a single Gaussian blur pass.
+pub fn blur_decoded(decoded: &DecodedImage) -> Result<DecodedImage> {
+    let (width, height) =
+        scaled_dimensions(decoded.width, decoded.height, WALLPAPER_BLUR_MAX_DIMENSION);
+    let buffer = image::RgbaImage::from_raw(decoded.width, decoded.height, decoded.rgba.clone())
+        .context("wallpaper rgba buffer")?;
+    let resized = if width == decoded.width && height == decoded.height {
+        buffer
+    } else {
+        image::imageops::resize(
+            &buffer,
+            width,
+            height,
+            image::imageops::FilterType::Triangle,
+        )
+    };
+    let blurred = image::imageops::blur(&resized, 10.0);
+    Ok(DecodedImage {
+        width: blurred.width(),
+        height: blurred.height(),
+        rgba: blurred.into_raw(),
+    })
+}
+
+/// Decodes a wallpaper for the UI. When `blur` is enabled the wallpaper is downscaled and
+/// blurred once (the plan's single-blur approximation of CSS backdrop-filter on panels).
+pub fn decode_wallpaper(path: &Path, blur: bool) -> Result<DecodedImage> {
+    let max_dimension = if blur {
+        WALLPAPER_BLUR_MAX_DIMENSION
+    } else {
+        WALLPAPER_MAX_DIMENSION
+    };
+    let filter = if blur {
+        image::imageops::FilterType::Triangle
+    } else {
+        image::imageops::FilterType::CatmullRom
+    };
+    let decoded = decode_scaled_rgba(path, max_dimension, filter)?;
+    if !blur {
+        return Ok(decoded);
+    }
+    blur_decoded(&decoded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +241,27 @@ mod tests {
         assert_eq!(scaled_dimensions(1280, 720, 640), (640, 360));
         assert_eq!(scaled_dimensions(720, 1280, 640), (360, 640));
         assert_eq!(scaled_dimensions(100, 4000, 640), (16, 640));
+    }
+
+    #[test]
+    fn decode_wallpaper_scales_and_blurs() {
+        let base = std::env::temp_dir().join(format!(
+            "comfy-wallpaper-decode-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let source = base.join("wallpaper.png");
+        let image = image::RgbaImage::from_pixel(3000, 1500, image::Rgba([10, 20, 30, 255]));
+        image.save(&source).unwrap();
+
+        let normal = decode_wallpaper(&source, false).unwrap();
+        assert_eq!((normal.width, normal.height), (2560, 1280));
+        assert_eq!(normal.rgba.len(), 2560 * 1280 * 4);
+
+        let blurred = decode_wallpaper(&source, true).unwrap();
+        assert_eq!((blurred.width, blurred.height), (1280, 640));
+        assert_eq!(blurred.rgba.len(), 1280 * 640 * 4);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
