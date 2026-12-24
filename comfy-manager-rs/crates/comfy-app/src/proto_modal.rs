@@ -181,6 +181,12 @@ impl PrototypeApp {
             Modal::ConfirmDelete { rel_path, .. } => {
                 self.perform_delete(ctx, &rel_path);
             }
+            Modal::ConfirmClearPreviewCache => {
+                self.run_cache_action(ctx, 1);
+            }
+            Modal::ConfirmCleanEmptyFolders => {
+                self.run_cache_action(ctx, 2);
+            }
             Modal::ConfirmEmptyTrash => {
                 match empty_trash(&self.app_paths.app_dir, &self.data_dir) {
                     Ok(removed) => self.set_status(format!("已清空回收站（{removed} 项）")),
@@ -472,6 +478,8 @@ impl PrototypeApp {
         let card_h = match &modal {
             Modal::ConfirmDelete { .. } => 206.0,
             Modal::ConfirmEmptyTrash => 196.0,
+            Modal::ConfirmClearPreviewCache => 206.0,
+            Modal::ConfirmCleanEmptyFolders => 206.0,
             Modal::SaveTemplate { .. } => 276.0,
             Modal::NewPromptEntry { .. } => 386.0,
             Modal::NewFavoriteGroup { .. } => 236.0,
@@ -506,6 +514,8 @@ impl PrototypeApp {
         let title = match &modal {
             Modal::ConfirmDelete { .. } => "移到回收站",
             Modal::ConfirmEmptyTrash => "清空回收站",
+            Modal::ConfirmClearPreviewCache => "清理预览缓存",
+            Modal::ConfirmCleanEmptyFolders => "清理空文件夹",
             Modal::SaveTemplate { .. } => "存为模板",
             Modal::NewPromptEntry { .. } => "新建词条",
             Modal::NewFavoriteGroup { .. } => "新建收藏分组",
@@ -555,6 +565,30 @@ impl PrototypeApp {
             }
             Modal::ConfirmEmptyTrash => {
                 let message = "确定永久删除回收站中的全部文件吗？此操作不可撤销。";
+                let galley = widgets::wrapped(
+                    &painter,
+                    message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::ConfirmClearPreviewCache => {
+                let message = "确定要清空预览缓存吗？下次查看时会重新生成。";
+                let galley = widgets::wrapped(
+                    &painter,
+                    message,
+                    fonts::regular(12.5),
+                    theme.muted_fg(),
+                    right - x,
+                    4,
+                );
+                painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
+            }
+            Modal::ConfirmCleanEmptyFolders => {
+                let message = "确定要清理所有空文件夹吗？";
                 let galley = widgets::wrapped(
                     &painter,
                     message,
@@ -1258,6 +1292,8 @@ impl PrototypeApp {
         let (confirm_label, primary, danger) = match &modal {
             Modal::ConfirmDelete { .. } => ("移到回收站", false, true),
             Modal::ConfirmEmptyTrash => ("清空", false, true),
+            Modal::ConfirmClearPreviewCache => ("确认清理", false, true),
+            Modal::ConfirmCleanEmptyFolders => ("确认清理", false, true),
             Modal::SaveTemplate { .. } => ("保存", true, false),
             Modal::NewPromptEntry { .. } => ("添加", true, false),
             Modal::NewFavoriteGroup { .. } => ("创建", true, false),

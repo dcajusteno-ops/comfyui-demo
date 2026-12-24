@@ -1288,7 +1288,11 @@ impl PrototypeApp {
             let rect = Rect::from_min_size(egui::pos2(btn_x, btn_y), Vec2::new(width, 32.0));
             let danger = action == 1 || action == 2;
             if self.settings_button(ctx, ui, rect, label, false, danger) {
-                self.run_cache_action(ctx, action);
+                match action {
+                    1 => self.modal = Some(Modal::ConfirmClearPreviewCache),
+                    2 => self.modal = Some(Modal::ConfirmCleanEmptyFolders),
+                    _ => self.run_cache_action(ctx, action),
+                }
             }
             btn_x += width + 8.0;
         }
@@ -1332,7 +1336,7 @@ impl PrototypeApp {
         }
     }
 
-    fn run_cache_action(&mut self, ctx: &Context, action: u8) {
+    pub(crate) fn run_cache_action(&mut self, ctx: &Context, action: u8) {
         let (Some(root), Some(output)) = (self.root_dir.clone(), self.output_dir.clone()) else {
             self.set_status("尚未绑定目录");
             return;

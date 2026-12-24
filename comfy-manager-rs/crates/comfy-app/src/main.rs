@@ -104,6 +104,8 @@ pub enum Modal {
         name: String,
     },
     ConfirmEmptyTrash,
+    ConfirmClearPreviewCache,
+    ConfirmCleanEmptyFolders,
     SaveTemplate {
         name: String,
         content: String,
