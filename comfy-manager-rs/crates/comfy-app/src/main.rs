@@ -1754,6 +1754,8 @@ pub struct PrototypeApp {
     pub lightbox_zoom: f32,
     pub lightbox_zoom_offset: Vec2,
     pub lightbox_zoom_dragging: bool,
+    pub lightbox_panel_scroll: f32,
+    pub lightbox_panel_max_scroll: f32,
     pub gallery_scroll: f32,
     pub home_recent: Vec<GalleryImage>,
     pub home_stats: Option<StatisticsSummary>,
@@ -2088,6 +2090,8 @@ impl PrototypeApp {
             lightbox_zoom: 1.0,
             lightbox_zoom_offset: Vec2::ZERO,
             lightbox_zoom_dragging: false,
+            lightbox_panel_scroll: 0.0,
+            lightbox_panel_max_scroll: 0.0,
             gallery_scroll: 0.0,
             home_recent: Vec::new(),
             home_stats: None,
@@ -3067,6 +3071,8 @@ impl PrototypeApp {
         self.lightbox_zoom = 1.0;
         self.lightbox_zoom_offset = Vec2::ZERO;
         self.lightbox_zoom_dragging = false;
+        self.lightbox_panel_scroll = 0.0;
+        self.lightbox_panel_max_scroll = 0.0;
         self.lightbox_return = if self.gate == GateScreen::Home {
             GateScreen::Home
         } else {

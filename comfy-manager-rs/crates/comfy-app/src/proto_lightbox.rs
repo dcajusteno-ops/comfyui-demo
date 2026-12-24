@@ -76,6 +76,8 @@ impl PrototypeApp {
         self.lightbox_index = (current + delta).rem_euclid(len as isize) as usize;
         self.lightbox_stack_index = 0;
         self.reset_lightbox_zoom();
+        self.lightbox_panel_scroll = 0.0;
+        self.lightbox_panel_max_scroll = 0.0;
         self.preview = None;
         self.preview_request = None;
     }
@@ -91,6 +93,8 @@ impl PrototypeApp {
         let current = self.lightbox_stack_index.min(total - 1) as isize;
         self.lightbox_stack_index = (current + delta).rem_euclid(total as isize) as usize;
         self.reset_lightbox_zoom();
+        self.lightbox_panel_scroll = 0.0;
+        self.lightbox_panel_max_scroll = 0.0;
         self.preview = None;
         self.preview_request = None;
     }
@@ -683,265 +687,197 @@ impl PrototypeApp {
         }
 
         // right HUD panel
-        let hud_rect = Rect::from_min_size(
+        let panel_rect = Rect::from_min_max(
             egui::pos2(hud_left, image_rect.top() + 4.0),
-            Vec2::new(248.0, 0.0),
+            egui::pos2(hud_left + 248.0, area.bottom() - filmstrip_h - 4.0),
         );
-        let model_text = if !item.model.trim().is_empty() {
-            item.model.clone()
-        } else {
-            "—".to_owned()
-        };
-        let lora_text = if !item.loras.is_empty() {
-            item.loras.join(", ")
-        } else {
-            "—".to_owned()
-        };
-        let sampler_text = if !item.sampler.trim().is_empty() {
-            item.sampler.clone()
-        } else {
-            "—".to_owned()
-        };
-        let scheduler_text = detail
-            .as_ref()
-            .map(|value| value.scheduler.clone())
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "—".to_owned());
-        let seed_text = detail
-            .as_ref()
-            .map(|value| value.seed.clone())
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "—".to_owned());
-        let steps_cfg_text = match &detail {
-            Some(value) if !value.steps.is_empty() || !value.cfg.is_empty() => format!(
-                "{} / {}",
-                if value.steps.is_empty() {
-                    "—"
-                } else {
-                    &value.steps
-                },
-                if value.cfg.is_empty() {
-                    "—"
-                } else {
-                    &value.cfg
+        if let Some(pointer) = ctx.pointer_hover_pos() {
+            if panel_rect.contains(pointer) {
+                let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+                if delta.abs() > 0.0 {
+                    self.lightbox_panel_scroll = (self.lightbox_panel_scroll - delta)
+                        .clamp(0.0, self.lightbox_panel_max_scroll);
                 }
-            ),
-            _ => "— / —".to_owned(),
-        };
-        let hud_rows: [(&str, String); 6] = [
-            ("模型", model_text),
-            ("LoRA", lora_text),
-            ("采样器", sampler_text),
-            ("调度器", scheduler_text),
-            ("种子", seed_text),
-            ("步数 / CFG", steps_cfg_text),
-        ];
-        let hud_height = 56.0 + hud_rows.len() as f32 * 26.0 + 54.0;
-        let hud_rect = Rect::from_min_size(hud_rect.min, Vec2::new(hud_rect.width(), hud_height));
-        widgets::fill_rounded(
-            &painter,
-            hud_rect,
-            tokens::RADIUS_XL,
-            Color32::from_rgba_unmultiplied(22, 22, 26, 215),
-        );
-        widgets::stroke_rounded(
-            &painter,
-            hud_rect,
-            tokens::RADIUS_XL,
-            Color32::from_white_alpha(16),
-            1.0,
-        );
-        painter.text(
-            egui::pos2(hud_rect.left() + 16.0, hud_rect.top() + 16.0),
-            Align2::LEFT_CENTER,
-            "生成参数",
-            fonts::bold(12.5),
-            Color32::from_gray(190),
-        );
-        let mut row_y = hud_rect.top() + 44.0;
-        for (label, display) in &hud_rows {
-            painter.text(
-                egui::pos2(hud_rect.left() + 16.0, row_y),
-                Align2::LEFT_CENTER,
-                *label,
-                fonts::regular(11.5),
-                Color32::from_gray(140),
+            }
+        }
+        self.lightbox_panel_scroll = self
+            .lightbox_panel_scroll
+            .clamp(0.0, self.lightbox_panel_max_scroll);
+        let panel_scroll = self.lightbox_panel_scroll;
+        let mut panel_content_bottom = image_rect.top() + 4.0;
+        {
+            let painter = painter.with_clip_rect(panel_rect);
+            let hud_rect = Rect::from_min_size(
+                egui::pos2(hud_left, image_rect.top() + 4.0 - panel_scroll),
+                Vec2::new(248.0, 0.0),
             );
-            let galley = widgets::single_line(
-                &painter,
-                display,
-                fonts::regular(11.5),
-                Color32::from_gray(235),
-                140.0,
-            );
-            painter.galley(
-                egui::pos2(
-                    hud_rect.right() - 16.0 - galley.size().x,
-                    row_y - galley.size().y / 2.0,
+            let model_text = if !item.model.trim().is_empty() {
+                item.model.clone()
+            } else {
+                "—".to_owned()
+            };
+            let lora_text = if !item.loras.is_empty() {
+                item.loras.join(", ")
+            } else {
+                "—".to_owned()
+            };
+            let sampler_text = if !item.sampler.trim().is_empty() {
+                item.sampler.clone()
+            } else {
+                "—".to_owned()
+            };
+            let scheduler_text = detail
+                .as_ref()
+                .map(|value| value.scheduler.clone())
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| "—".to_owned());
+            let seed_text = detail
+                .as_ref()
+                .map(|value| value.seed.clone())
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| "—".to_owned());
+            let steps_cfg_text = match &detail {
+                Some(value) if !value.steps.is_empty() || !value.cfg.is_empty() => format!(
+                    "{} / {}",
+                    if value.steps.is_empty() {
+                        "—"
+                    } else {
+                        &value.steps
+                    },
+                    if value.cfg.is_empty() {
+                        "—"
+                    } else {
+                        &value.cfg
+                    }
                 ),
-                galley,
-                Color32::from_gray(235),
-            );
-            row_y += 26.0;
-        }
-
-        // primary action button inside HUD
-        let action_rect = Rect::from_min_size(
-            egui::pos2(hud_rect.left() + 16.0, hud_rect.bottom() - 44.0),
-            Vec2::new(hud_rect.width() - 32.0, 30.0),
-        );
-        let action_response = ui.interact(
-            action_rect,
-            Id::unique("lightbox-use-prompt"),
-            Sense::click(),
-        );
-        if action_response.hovered() {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        widgets::fill_rounded(&painter, action_rect, 10.0, Color32::from_gray(245));
-        painter.text(
-            action_rect.center(),
-            Align2::CENTER_CENTER,
-            "用此提示词",
-            fonts::bold(12.0),
-            Color32::from_rgb(24, 24, 27),
-        );
-        if action_response.clicked() && !positive.starts_with('（') {
-            self.prompt_positive = positive.clone();
-            self.prompt_editor = PromptEditorTab::Positive;
-            self.gate = GateScreen::Prompt;
-            self.preview = None;
-            return;
-        }
-
-        // prompt card under HUD
-        let prompt_card = Rect::from_min_size(
-            egui::pos2(hud_rect.left(), hud_rect.bottom() + 14.0),
-            Vec2::new(hud_rect.width(), 148.0),
-        );
-        if prompt_card.bottom() < area.bottom() - filmstrip_h {
+                _ => "— / —".to_owned(),
+            };
+            let hud_rows: [(&str, String); 6] = [
+                ("模型", model_text),
+                ("LoRA", lora_text),
+                ("采样器", sampler_text),
+                ("调度器", scheduler_text),
+                ("种子", seed_text),
+                ("步数 / CFG", steps_cfg_text),
+            ];
+            let hud_height = 56.0 + hud_rows.len() as f32 * 26.0 + 54.0;
+            let hud_rect =
+                Rect::from_min_size(hud_rect.min, Vec2::new(hud_rect.width(), hud_height));
             widgets::fill_rounded(
                 &painter,
-                prompt_card,
+                hud_rect,
                 tokens::RADIUS_XL,
-                Color32::from_rgba_unmultiplied(22, 22, 26, 190),
+                Color32::from_rgba_unmultiplied(22, 22, 26, 215),
             );
             widgets::stroke_rounded(
                 &painter,
-                prompt_card,
+                hud_rect,
                 tokens::RADIUS_XL,
-                Color32::from_white_alpha(12),
+                Color32::from_white_alpha(16),
                 1.0,
             );
             painter.text(
-                egui::pos2(prompt_card.left() + 16.0, prompt_card.top() + 18.0),
+                egui::pos2(hud_rect.left() + 16.0, hud_rect.top() + 16.0),
                 Align2::LEFT_CENTER,
-                "正向提示词",
-                fonts::bold(12.0),
+                "生成参数",
+                fonts::bold(12.5),
                 Color32::from_gray(190),
             );
-            let mut prompt_action: Option<(&str, &str)> = None;
-            for (icon, id, action) in [
-                ("Copy", "lightbox-copy-positive", "copy-positive"),
-                ("Bookmark", "lightbox-save-positive", "save-positive"),
-            ] {
-                let button_rect = Rect::from_center_size(
-                    egui::pos2(
-                        prompt_card.right()
-                            - 20.0
-                            - if action == "copy-positive" { 24.0 } else { 0.0 },
-                        prompt_card.top() + 18.0,
-                    ),
-                    Vec2::splat(22.0),
+            let mut row_y = hud_rect.top() + 44.0;
+            for (label, display) in &hud_rows {
+                painter.text(
+                    egui::pos2(hud_rect.left() + 16.0, row_y),
+                    Align2::LEFT_CENTER,
+                    *label,
+                    fonts::regular(11.5),
+                    Color32::from_gray(140),
                 );
-                let response = ui.interact(button_rect, Id::unique(id), Sense::click());
-                if response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                    widgets::fill_rounded(
-                        &painter,
-                        button_rect,
-                        6.0,
-                        Color32::from_white_alpha(20),
-                    );
-                }
-                self.paint_icon(
-                    ctx,
+                let galley = widgets::single_line(
                     &painter,
-                    icon,
-                    Rect::from_center_size(button_rect.center(), Vec2::splat(13.0)),
-                    Color32::from_gray(180),
+                    display,
+                    fonts::regular(11.5),
+                    Color32::from_gray(235),
+                    140.0,
                 );
-                if response.clicked() {
-                    prompt_action = Some((action, "positive"));
-                }
+                painter.galley(
+                    egui::pos2(
+                        hud_rect.right() - 16.0 - galley.size().x,
+                        row_y - galley.size().y / 2.0,
+                    ),
+                    galley,
+                    Color32::from_gray(235),
+                );
+                row_y += 26.0;
             }
-            if let Some((action, kind)) = prompt_action {
-                if action.starts_with("copy") {
-                    if !positive.starts_with('（') {
-                        ctx.copy_text(positive.clone());
-                        self.set_status("已复制正向提示词");
-                    }
-                } else if !positive.starts_with('（') {
-                    self.modal = Some(Modal::SaveTemplate {
-                        name: format!("模板 {}", self.prompt_templates.len() + 1),
-                        content: positive.clone(),
-                        kind: kind.to_owned(),
-                        error: None,
-                    });
-                }
-            }
-            let galley = widgets::wrapped(
-                &painter,
-                &positive,
-                fonts::regular(11.5),
-                Color32::from_gray(200),
-                prompt_card.width() - 32.0,
-                4,
-            );
-            painter.galley(
-                egui::pos2(prompt_card.left() + 16.0, prompt_card.top() + 34.0),
-                galley,
-                Color32::from_gray(200),
-            );
 
-            let negative_card = Rect::from_min_size(
-                egui::pos2(prompt_card.left(), prompt_card.bottom() + 10.0),
-                Vec2::new(prompt_card.width(), 74.0),
+            // primary action button inside HUD
+            let action_rect = Rect::from_min_size(
+                egui::pos2(hud_rect.left() + 16.0, hud_rect.bottom() - 44.0),
+                Vec2::new(hud_rect.width() - 32.0, 30.0),
             );
-            if negative_card.bottom() < area.bottom() - filmstrip_h {
+            let action_response = ui.interact(
+                action_rect,
+                Id::unique("lightbox-use-prompt"),
+                Sense::click(),
+            );
+            if action_response.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            widgets::fill_rounded(&painter, action_rect, 10.0, Color32::from_gray(245));
+            painter.text(
+                action_rect.center(),
+                Align2::CENTER_CENTER,
+                "用此提示词",
+                fonts::bold(12.0),
+                Color32::from_rgb(24, 24, 27),
+            );
+            if action_response.clicked() && !positive.starts_with('（') {
+                self.prompt_positive = positive.clone();
+                self.prompt_editor = PromptEditorTab::Positive;
+                self.gate = GateScreen::Prompt;
+                self.preview = None;
+                return;
+            }
+
+            // prompt card under HUD
+            let prompt_card = Rect::from_min_size(
+                egui::pos2(hud_rect.left(), hud_rect.bottom() + 14.0),
+                Vec2::new(hud_rect.width(), 148.0),
+            );
+            if prompt_card.bottom() < area.bottom() - filmstrip_h {
                 widgets::fill_rounded(
                     &painter,
-                    negative_card,
-                    tokens::RADIUS_LG,
-                    Color32::from_rgba_unmultiplied(22, 22, 26, 150),
+                    prompt_card,
+                    tokens::RADIUS_XL,
+                    Color32::from_rgba_unmultiplied(22, 22, 26, 190),
                 );
                 widgets::stroke_rounded(
                     &painter,
-                    negative_card,
-                    tokens::RADIUS_LG,
-                    Color32::from_white_alpha(10),
+                    prompt_card,
+                    tokens::RADIUS_XL,
+                    Color32::from_white_alpha(12),
                     1.0,
                 );
                 painter.text(
-                    egui::pos2(negative_card.left() + 14.0, negative_card.top() + 15.0),
+                    egui::pos2(prompt_card.left() + 16.0, prompt_card.top() + 18.0),
                     Align2::LEFT_CENTER,
-                    "反向提示词",
-                    fonts::bold(11.0),
-                    Color32::from_gray(150),
+                    "正向提示词",
+                    fonts::bold(12.0),
+                    Color32::from_gray(190),
                 );
-                let mut negative_action: Option<&str> = None;
+                let mut prompt_action: Option<(&str, &str)> = None;
                 for (icon, id, action) in [
-                    ("Copy", "lightbox-copy-negative", "copy"),
-                    ("Bookmark", "lightbox-save-negative", "save"),
+                    ("Copy", "lightbox-copy-positive", "copy-positive"),
+                    ("Bookmark", "lightbox-save-positive", "save-positive"),
                 ] {
                     let button_rect = Rect::from_center_size(
                         egui::pos2(
-                            negative_card.right()
-                                - 18.0
-                                - if action == "copy" { 24.0 } else { 0.0 },
-                            negative_card.top() + 15.0,
+                            prompt_card.right()
+                                - 20.0
+                                - if action == "copy-positive" { 24.0 } else { 0.0 },
+                            prompt_card.top() + 18.0,
                         ),
-                        Vec2::splat(20.0),
+                        Vec2::splat(22.0),
                     );
                     let response = ui.interact(button_rect, Id::unique(id), Sense::click());
                     if response.hovered() {
@@ -957,249 +893,460 @@ impl PrototypeApp {
                         ctx,
                         &painter,
                         icon,
-                        Rect::from_center_size(button_rect.center(), Vec2::splat(12.0)),
-                        Color32::from_gray(170),
+                        Rect::from_center_size(button_rect.center(), Vec2::splat(13.0)),
+                        Color32::from_gray(180),
                     );
                     if response.clicked() {
-                        negative_action = Some(action);
+                        prompt_action = Some((action, "positive"));
                     }
                 }
-                if let Some(action) = negative_action {
-                    if action == "copy" {
-                        if !negative.starts_with('（') {
-                            ctx.copy_text(negative.clone());
-                            self.set_status("已复制反向提示词");
+                if let Some((action, kind)) = prompt_action {
+                    if action.starts_with("copy") {
+                        if !positive.starts_with('（') {
+                            ctx.copy_text(positive.clone());
+                            self.set_status("已复制正向提示词");
                         }
-                    } else if !negative.starts_with('（') {
+                    } else if !positive.starts_with('（') {
                         self.modal = Some(Modal::SaveTemplate {
                             name: format!("模板 {}", self.prompt_templates.len() + 1),
-                            content: negative.clone(),
-                            kind: "negative".to_owned(),
+                            content: positive.clone(),
+                            kind: kind.to_owned(),
                             error: None,
                         });
                     }
                 }
                 let galley = widgets::wrapped(
                     &painter,
-                    &negative,
-                    fonts::regular(11.0),
-                    Color32::from_gray(150),
-                    negative_card.width() - 28.0,
-                    2,
+                    &positive,
+                    fonts::regular(11.5),
+                    Color32::from_gray(200),
+                    prompt_card.width() - 32.0,
+                    4,
                 );
                 painter.galley(
-                    egui::pos2(negative_card.left() + 14.0, negative_card.top() + 28.0),
+                    egui::pos2(prompt_card.left() + 16.0, prompt_card.top() + 34.0),
                     galley,
-                    Color32::from_gray(150),
+                    Color32::from_gray(200),
                 );
-            }
-        }
 
-        // tags & note editor card (below prompt cards when space allows)
-        let prompt_bottom = hud_rect.bottom() + 14.0 + 148.0;
-        let negative_bottom = prompt_bottom + 10.0 + 74.0;
-        let info_top = negative_bottom + 10.0;
-        let info_bottom_limit = area.bottom() - filmstrip_h - 4.0;
-        if info_top + 76.0 <= info_bottom_limit {
-            let can_two_rows = info_top + 110.0 <= info_bottom_limit;
-            let tag_list: Vec<Tag> = self.tags.clone();
-            let assigned: Vec<String> = self
-                .image_tags
-                .get(&item.rel_path)
-                .cloned()
-                .unwrap_or_default();
-            let card_left = hud_rect.left();
-            let card_w = hud_rect.width();
-            let chips_left = card_left + 14.0;
-            let chips_right = card_left + card_w - 14.0;
-            let max_rows = if can_two_rows { 2usize } else { 1usize };
-            let chip_h = 22.0;
-            let row_step = 26.0;
-            let usable_right = chips_right - if tag_list.len() > 1 { 30.0 } else { 0.0 };
-            let mut placed: Vec<(Tag, Rect)> = Vec::new();
-            let mut hidden = 0usize;
-            let mut cx = chips_left;
-            let mut row = 0usize;
-            for tag in &tag_list {
-                let width = 20.0 + tag.name.chars().count() as f32 * 10.5;
-                if cx + width > usable_right && cx > chips_left + 0.5 {
-                    if row + 1 < max_rows {
-                        row += 1;
-                        cx = chips_left;
-                    } else {
-                        hidden += 1;
-                        continue;
-                    }
-                }
-                let chip_rect = Rect::from_min_size(
-                    egui::pos2(cx, info_top + 28.0 + row as f32 * row_step),
-                    Vec2::new(width.min(usable_right - chips_left), chip_h),
+                let negative_card = Rect::from_min_size(
+                    egui::pos2(prompt_card.left(), prompt_card.bottom() + 10.0),
+                    Vec2::new(prompt_card.width(), 74.0),
                 );
-                placed.push((tag.clone(), chip_rect));
-                cx += width + 6.0;
-            }
-            let used_rows = placed
-                .iter()
-                .map(|(_, rect)| ((rect.top() - info_top - 28.0) / row_step).round() as usize)
-                .max()
-                .map(|row| row + 1)
-                .unwrap_or(1);
-            let card_h = 84.0 + (used_rows.saturating_sub(1)) as f32 * row_step;
-            let info_card =
-                Rect::from_min_size(egui::pos2(card_left, info_top), Vec2::new(card_w, card_h));
-            widgets::fill_rounded(
-                &painter,
-                info_card,
-                tokens::RADIUS_LG,
-                Color32::from_rgba_unmultiplied(22, 22, 26, 170),
-            );
-            widgets::stroke_rounded(
-                &painter,
-                info_card,
-                tokens::RADIUS_LG,
-                Color32::from_white_alpha(10),
-                1.0,
-            );
-            painter.text(
-                egui::pos2(info_card.left() + 14.0, info_card.top() + 15.0),
-                Align2::LEFT_CENTER,
-                "标签与备注",
-                fonts::bold(11.5),
-                Color32::from_gray(170),
-            );
-
-            let mut clicked_tag: Option<String> = None;
-            for (tag, chip_rect) in &placed {
-                let active = assigned.iter().any(|id| id == &tag.id);
-                let response = ui.interact(
-                    *chip_rect,
-                    Id::unique(("lightbox-tag", &tag.id)),
-                    Sense::click(),
-                );
-                if response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                let color = parse_tag_color(&tag.color);
-                if active {
-                    widgets::fill_rounded(&painter, *chip_rect, 11.0, color);
-                    painter.text(
-                        chip_rect.center(),
-                        Align2::CENTER_CENTER,
-                        &tag.name,
-                        fonts::bold(10.5),
-                        Color32::from_rgb(18, 18, 22),
-                    );
-                } else {
+                if negative_card.bottom() < area.bottom() - filmstrip_h {
                     widgets::fill_rounded(
                         &painter,
-                        *chip_rect,
-                        11.0,
-                        Color32::from_white_alpha(18),
+                        negative_card,
+                        tokens::RADIUS_LG,
+                        Color32::from_rgba_unmultiplied(22, 22, 26, 150),
                     );
                     widgets::stroke_rounded(
                         &painter,
-                        *chip_rect,
-                        11.0,
-                        Color32::from_white_alpha(36),
+                        negative_card,
+                        tokens::RADIUS_LG,
+                        Color32::from_white_alpha(10),
                         1.0,
                     );
                     painter.text(
-                        chip_rect.center(),
-                        Align2::CENTER_CENTER,
-                        &tag.name,
-                        fonts::regular(10.5),
-                        Color32::from_gray(210),
+                        egui::pos2(negative_card.left() + 14.0, negative_card.top() + 15.0),
+                        Align2::LEFT_CENTER,
+                        "反向提示词",
+                        fonts::bold(11.0),
+                        Color32::from_gray(150),
+                    );
+                    let mut negative_action: Option<&str> = None;
+                    for (icon, id, action) in [
+                        ("Copy", "lightbox-copy-negative", "copy"),
+                        ("Bookmark", "lightbox-save-negative", "save"),
+                    ] {
+                        let button_rect = Rect::from_center_size(
+                            egui::pos2(
+                                negative_card.right()
+                                    - 18.0
+                                    - if action == "copy" { 24.0 } else { 0.0 },
+                                negative_card.top() + 15.0,
+                            ),
+                            Vec2::splat(20.0),
+                        );
+                        let response = ui.interact(button_rect, Id::unique(id), Sense::click());
+                        if response.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            widgets::fill_rounded(
+                                &painter,
+                                button_rect,
+                                6.0,
+                                Color32::from_white_alpha(20),
+                            );
+                        }
+                        self.paint_icon(
+                            ctx,
+                            &painter,
+                            icon,
+                            Rect::from_center_size(button_rect.center(), Vec2::splat(12.0)),
+                            Color32::from_gray(170),
+                        );
+                        if response.clicked() {
+                            negative_action = Some(action);
+                        }
+                    }
+                    if let Some(action) = negative_action {
+                        if action == "copy" {
+                            if !negative.starts_with('（') {
+                                ctx.copy_text(negative.clone());
+                                self.set_status("已复制反向提示词");
+                            }
+                        } else if !negative.starts_with('（') {
+                            self.modal = Some(Modal::SaveTemplate {
+                                name: format!("模板 {}", self.prompt_templates.len() + 1),
+                                content: negative.clone(),
+                                kind: "negative".to_owned(),
+                                error: None,
+                            });
+                        }
+                    }
+                    let galley = widgets::wrapped(
+                        &painter,
+                        &negative,
+                        fonts::regular(11.0),
+                        Color32::from_gray(150),
+                        negative_card.width() - 28.0,
+                        2,
+                    );
+                    painter.galley(
+                        egui::pos2(negative_card.left() + 14.0, negative_card.top() + 28.0),
+                        galley,
+                        Color32::from_gray(150),
                     );
                 }
-                if response.clicked() {
-                    clicked_tag = Some(tag.id.clone());
-                }
-            }
-            if let Some(tag_id) = clicked_tag {
-                let is_active = self
-                    .image_tags
-                    .get(&item.rel_path)
-                    .map(|ids| ids.iter().any(|id| id == &tag_id))
-                    .unwrap_or(false);
-                let result = if is_active {
-                    comfy_core::library::remove_tag_from_image(
-                        &self.data_dir,
-                        &item.rel_path,
-                        &tag_id,
-                    )
-                } else {
-                    comfy_core::library::add_tag_to_image(&self.data_dir, &item.rel_path, &tag_id)
-                };
-                match result {
-                    Ok(_) => {
-                        self.image_tags = comfy_core::library::load_image_tags(&self.data_dir);
-                        self.refresh_page(ctx);
-                        ctx.request_repaint();
-                    }
-                    Err(error) => self.set_status(format!("更新标签失败：{error}")),
-                }
-            }
-            if tag_list.is_empty() {
-                painter.text(
-                    egui::pos2(info_card.left() + 14.0, info_card.top() + 39.0),
-                    Align2::LEFT_CENTER,
-                    "还没有标签（可在个人中心的标签管理中创建）",
-                    fonts::regular(10.5),
-                    Color32::from_gray(130),
-                );
-            } else if hidden > 0 {
-                let last_row_y =
-                    info_card.top() + 28.0 + (used_rows.saturating_sub(1)) as f32 * row_step;
-                painter.text(
-                    egui::pos2(chips_right, last_row_y + chip_h / 2.0),
-                    Align2::RIGHT_CENTER,
-                    format!("+{hidden}"),
-                    fonts::regular(10.0),
-                    Color32::from_gray(140),
-                );
             }
 
-            if self.note_draft_rel != item.rel_path {
-                self.note_draft_rel = item.rel_path.clone();
-                self.note_draft = self.notes.get(&item.rel_path).cloned().unwrap_or_default();
-            }
-            let note_rect = Rect::from_min_size(
-                egui::pos2(
-                    info_card.left() + 14.0,
-                    info_card.top() + 54.0 + (used_rows.saturating_sub(1)) as f32 * row_step,
-                ),
-                Vec2::new(info_card.width() - 28.0, 22.0),
-            );
-            let note_frame = egui::Frame::NONE
-                .fill(Color32::from_rgba_unmultiplied(12, 12, 16, 180))
-                .stroke(egui::Stroke::new(1.0, Color32::from_white_alpha(22)))
-                .corner_radius(7.0)
-                .inner_margin(egui::Margin::symmetric(8, 3));
-            let note_response = ui.put(
-                note_rect,
-                egui::TextEdit::singleline(&mut self.note_draft)
-                    .id(Id::unique(("lightbox-note", &item.rel_path)))
-                    .frame(note_frame)
-                    .desired_width(f32::INFINITY)
-                    .font(fonts::regular(11.0))
-                    .text_color(Color32::from_gray(225))
-                    .hint_text(
-                        egui::RichText::new("添加备注（自动保存）").color(Color32::from_gray(120)),
+            // tags & note editor card (below prompt cards when space allows)
+            let prompt_bottom = hud_rect.bottom() + 14.0 + 148.0;
+            let negative_bottom = prompt_bottom + 10.0 + 74.0;
+            let info_top = negative_bottom + 10.0;
+            let info_bottom_limit = panel_rect.bottom() + panel_scroll + 1000.0;
+            if info_top + 76.0 <= info_bottom_limit {
+                let can_two_rows = info_top + 110.0 <= info_bottom_limit;
+                let tag_list: Vec<Tag> = self.tags.clone();
+                let assigned: Vec<String> = self
+                    .image_tags
+                    .get(&item.rel_path)
+                    .cloned()
+                    .unwrap_or_default();
+                let card_left = hud_rect.left();
+                let card_w = hud_rect.width();
+                let chips_left = card_left + 14.0;
+                let chips_right = card_left + card_w - 14.0;
+                let max_rows = if can_two_rows { 2usize } else { 1usize };
+                let chip_h = 22.0;
+                let row_step = 26.0;
+                let usable_right = chips_right - if tag_list.len() > 1 { 30.0 } else { 0.0 };
+                let mut placed: Vec<(Tag, Rect)> = Vec::new();
+                let mut hidden = 0usize;
+                let mut cx = chips_left;
+                let mut row = 0usize;
+                for tag in &tag_list {
+                    let width = 20.0 + tag.name.chars().count() as f32 * 10.5;
+                    if cx + width > usable_right && cx > chips_left + 0.5 {
+                        if row + 1 < max_rows {
+                            row += 1;
+                            cx = chips_left;
+                        } else {
+                            hidden += 1;
+                            continue;
+                        }
+                    }
+                    let chip_rect = Rect::from_min_size(
+                        egui::pos2(cx, info_top + 28.0 + row as f32 * row_step),
+                        Vec2::new(width.min(usable_right - chips_left), chip_h),
+                    );
+                    placed.push((tag.clone(), chip_rect));
+                    cx += width + 6.0;
+                }
+                let used_rows = placed
+                    .iter()
+                    .map(|(_, rect)| ((rect.top() - info_top - 28.0) / row_step).round() as usize)
+                    .max()
+                    .map(|row| row + 1)
+                    .unwrap_or(1);
+                let card_h = 84.0 + (used_rows.saturating_sub(1)) as f32 * row_step;
+                let info_card =
+                    Rect::from_min_size(egui::pos2(card_left, info_top), Vec2::new(card_w, card_h));
+                panel_content_bottom = info_card.bottom();
+                widgets::fill_rounded(
+                    &painter,
+                    info_card,
+                    tokens::RADIUS_LG,
+                    Color32::from_rgba_unmultiplied(22, 22, 26, 170),
+                );
+                widgets::stroke_rounded(
+                    &painter,
+                    info_card,
+                    tokens::RADIUS_LG,
+                    Color32::from_white_alpha(10),
+                    1.0,
+                );
+                painter.text(
+                    egui::pos2(info_card.left() + 14.0, info_card.top() + 15.0),
+                    Align2::LEFT_CENTER,
+                    "标签与备注",
+                    fonts::bold(11.5),
+                    Color32::from_gray(170),
+                );
+
+                let mut clicked_tag: Option<String> = None;
+                for (tag, chip_rect) in &placed {
+                    let active = assigned.iter().any(|id| id == &tag.id);
+                    let response = ui.interact(
+                        *chip_rect,
+                        Id::unique(("lightbox-tag", &tag.id)),
+                        Sense::click(),
+                    );
+                    if response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let color = parse_tag_color(&tag.color);
+                    if active {
+                        widgets::fill_rounded(&painter, *chip_rect, 11.0, color);
+                        painter.text(
+                            chip_rect.center(),
+                            Align2::CENTER_CENTER,
+                            &tag.name,
+                            fonts::bold(10.5),
+                            Color32::from_rgb(18, 18, 22),
+                        );
+                    } else {
+                        widgets::fill_rounded(
+                            &painter,
+                            *chip_rect,
+                            11.0,
+                            Color32::from_white_alpha(18),
+                        );
+                        widgets::stroke_rounded(
+                            &painter,
+                            *chip_rect,
+                            11.0,
+                            Color32::from_white_alpha(36),
+                            1.0,
+                        );
+                        painter.text(
+                            chip_rect.center(),
+                            Align2::CENTER_CENTER,
+                            &tag.name,
+                            fonts::regular(10.5),
+                            Color32::from_gray(210),
+                        );
+                    }
+                    if response.clicked() {
+                        clicked_tag = Some(tag.id.clone());
+                    }
+                }
+                if let Some(tag_id) = clicked_tag {
+                    let is_active = self
+                        .image_tags
+                        .get(&item.rel_path)
+                        .map(|ids| ids.iter().any(|id| id == &tag_id))
+                        .unwrap_or(false);
+                    let result = if is_active {
+                        comfy_core::library::remove_tag_from_image(
+                            &self.data_dir,
+                            &item.rel_path,
+                            &tag_id,
+                        )
+                    } else {
+                        comfy_core::library::add_tag_to_image(
+                            &self.data_dir,
+                            &item.rel_path,
+                            &tag_id,
+                        )
+                    };
+                    match result {
+                        Ok(_) => {
+                            self.image_tags = comfy_core::library::load_image_tags(&self.data_dir);
+                            self.refresh_page(ctx);
+                            ctx.request_repaint();
+                        }
+                        Err(error) => self.set_status(format!("更新标签失败：{error}")),
+                    }
+                }
+                if tag_list.is_empty() {
+                    painter.text(
+                        egui::pos2(info_card.left() + 14.0, info_card.top() + 39.0),
+                        Align2::LEFT_CENTER,
+                        "还没有标签（可在个人中心的标签管理中创建）",
+                        fonts::regular(10.5),
+                        Color32::from_gray(130),
+                    );
+                } else if hidden > 0 {
+                    let last_row_y =
+                        info_card.top() + 28.0 + (used_rows.saturating_sub(1)) as f32 * row_step;
+                    painter.text(
+                        egui::pos2(chips_right, last_row_y + chip_h / 2.0),
+                        Align2::RIGHT_CENTER,
+                        format!("+{hidden}"),
+                        fonts::regular(10.0),
+                        Color32::from_gray(140),
+                    );
+                }
+
+                if self.note_draft_rel != item.rel_path {
+                    self.note_draft_rel = item.rel_path.clone();
+                    self.note_draft = self.notes.get(&item.rel_path).cloned().unwrap_or_default();
+                }
+                let note_rect = Rect::from_min_size(
+                    egui::pos2(
+                        info_card.left() + 14.0,
+                        info_card.top() + 54.0 + (used_rows.saturating_sub(1)) as f32 * row_step,
                     ),
-            );
-            if note_response.changed() {
-                if self.note_draft.trim().is_empty() {
-                    self.notes.remove(&item.rel_path);
-                } else {
-                    self.notes
-                        .insert(item.rel_path.clone(), self.note_draft.clone());
+                    Vec2::new(info_card.width() - 28.0, 22.0),
+                );
+                let note_frame = egui::Frame::NONE
+                    .fill(Color32::from_rgba_unmultiplied(12, 12, 16, 180))
+                    .stroke(egui::Stroke::new(1.0, Color32::from_white_alpha(22)))
+                    .corner_radius(7.0)
+                    .inner_margin(egui::Margin::symmetric(8, 3));
+                let note_response = ui.put(
+                    note_rect,
+                    egui::TextEdit::singleline(&mut self.note_draft)
+                        .id(Id::unique(("lightbox-note", &item.rel_path)))
+                        .frame(note_frame)
+                        .desired_width(f32::INFINITY)
+                        .font(fonts::regular(11.0))
+                        .text_color(Color32::from_gray(225))
+                        .hint_text(
+                            egui::RichText::new("添加备注（自动保存）")
+                                .color(Color32::from_gray(120)),
+                        ),
+                );
+                if note_response.changed() {
+                    if self.note_draft.trim().is_empty() {
+                        self.notes.remove(&item.rel_path);
+                    } else {
+                        self.notes
+                            .insert(item.rel_path.clone(), self.note_draft.clone());
+                    }
+                    if let Err(error) =
+                        comfy_core::library::save_image_notes(&self.data_dir, &self.notes)
+                    {
+                        self.set_status(format!("保存备注失败：{error}"));
+                    }
                 }
-                if let Err(error) =
-                    comfy_core::library::save_image_notes(&self.data_dir, &self.notes)
-                {
-                    self.set_status(format!("保存备注失败：{error}"));
+                if let Some(detail) = &detail {
+                    let entries: Vec<(String, String)> = detail
+                        .extra_fields
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect();
+                    if !entries.is_empty() {
+                        let rows = entries.len().min(8);
+                        let extra_h = 38.0 + rows as f32 * 24.0;
+                        let extra_card = Rect::from_min_size(
+                            egui::pos2(info_card.left(), info_card.bottom() + 10.0),
+                            Vec2::new(info_card.width(), extra_h),
+                        );
+                        widgets::fill_rounded(
+                            &painter,
+                            extra_card,
+                            tokens::RADIUS_LG,
+                            Color32::from_rgba_unmultiplied(22, 22, 26, 170),
+                        );
+                        widgets::stroke_rounded(
+                            &painter,
+                            extra_card,
+                            tokens::RADIUS_LG,
+                            Color32::from_white_alpha(10),
+                            1.0,
+                        );
+                        painter.text(
+                            egui::pos2(extra_card.left() + 14.0, extra_card.top() + 15.0),
+                            Align2::LEFT_CENTER,
+                            "额外字段",
+                            fonts::bold(11.5),
+                            Color32::from_gray(170),
+                        );
+                        for (index, (key, value)) in entries.iter().take(8).enumerate() {
+                            let row = Rect::from_min_size(
+                                egui::pos2(
+                                    extra_card.left() + 8.0,
+                                    extra_card.top() + 30.0 + index as f32 * 24.0,
+                                ),
+                                Vec2::new(extra_card.width() - 16.0, 22.0),
+                            );
+                            let response = ui.interact(
+                                row,
+                                Id::unique(("lightbox-extra-field", index)),
+                                Sense::click(),
+                            );
+                            if response.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                widgets::fill_rounded(
+                                    &painter,
+                                    row,
+                                    6.0,
+                                    Color32::from_white_alpha(14),
+                                );
+                            }
+                            let key_galley = widgets::single_line(
+                                &painter,
+                                key,
+                                fonts::regular(10.5),
+                                Color32::from_gray(150),
+                                74.0,
+                            );
+                            painter.galley(
+                                egui::pos2(
+                                    row.left() + 6.0,
+                                    row.center().y - key_galley.size().y / 2.0,
+                                ),
+                                key_galley,
+                                Color32::from_gray(150),
+                            );
+                            let value_galley = widgets::single_line(
+                                &painter,
+                                value,
+                                fonts::regular(10.5),
+                                Color32::from_gray(210),
+                                row.width() - 88.0,
+                            );
+                            painter.galley(
+                                egui::pos2(
+                                    row.left() + 82.0,
+                                    row.center().y - value_galley.size().y / 2.0,
+                                ),
+                                value_galley,
+                                Color32::from_gray(210),
+                            );
+                            if response.clicked() {
+                                ctx.copy_text(value.clone());
+                                self.set_status(format!("已复制 {key}"));
+                            }
+                        }
+                        panel_content_bottom = extra_card.bottom();
+                    }
                 }
             }
+        }
+        let max_scroll = (panel_content_bottom - panel_rect.bottom()).max(0.0);
+        self.lightbox_panel_max_scroll = max_scroll;
+        self.lightbox_panel_scroll = self.lightbox_panel_scroll.clamp(0.0, max_scroll);
+        if max_scroll > 0.0 {
+            let track = Rect::from_min_size(
+                egui::pos2(panel_rect.right() - 4.0, panel_rect.top()),
+                Vec2::new(3.0, panel_rect.height()),
+            );
+            widgets::fill_rounded(&painter, track, 1.5, Color32::from_white_alpha(18));
+            let content_h = (panel_content_bottom - panel_rect.top()).max(1.0);
+            let thumb_h =
+                (track.height() * panel_rect.height() / content_h).clamp(18.0, track.height());
+            let thumb_y = track.top()
+                + (track.height() - thumb_h)
+                    * (self.lightbox_panel_scroll / max_scroll).clamp(0.0, 1.0);
+            widgets::fill_rounded(
+                &painter,
+                Rect::from_min_size(egui::pos2(track.left(), thumb_y), Vec2::new(3.0, thumb_h)),
+                1.5,
+                Color32::from_white_alpha(90),
+            );
         }
 
         // filmstrip
@@ -1284,6 +1431,8 @@ impl PrototypeApp {
                 self.lightbox_index = thumb_index;
                 self.lightbox_stack_index = 0;
                 self.reset_lightbox_zoom();
+                self.lightbox_panel_scroll = 0.0;
+                self.lightbox_panel_max_scroll = 0.0;
                 self.preview = None;
                 self.preview_request = None;
             }
@@ -1865,6 +2014,8 @@ impl PrototypeApp {
             self.lightbox_index = index.min(self.lightbox_items.len().saturating_sub(1));
             self.lightbox_stack_index = 0;
             self.reset_lightbox_zoom();
+            self.lightbox_panel_scroll = 0.0;
+            self.lightbox_panel_max_scroll = 0.0;
             self.preview = None;
             self.preview_request = None;
             self.lightbox_overview_open = false;
