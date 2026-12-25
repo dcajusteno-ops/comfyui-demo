@@ -845,6 +845,12 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - `comfy-ui` 新增 `textured_circle`；图库 hover 按钮在非悬停态先用模糊贴图按按钮区域 UV 绘制圆形背景，再叠 60% 黑底，近似原项目 `bg-black/60 backdrop-blur-md`；悬停白底/彩色图标、滑入、阴影、按压保持不变。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png`、放大裁剪 `rust-57-hover-buttons.png` 确认按钮内背景已模糊。
 
+### 2026-12-25（第四十四切片：卡片阴影与鼠标高光对齐）
+
+- `comfy-ui` 新增 `card_shadow`：静止态近似 Tailwind `shadow-sm`（`0 1px 2px rgb(0 0 0 / 0.05)`），hover 态近似原项目 `0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)`；图库卡片改用该阴影。
+- 卡片鼠标高光按原项目 `w-64 h-64 bg-white/20 blur-3xl opacity-0.4` 调整为 128px 半径、峰值 0.08，避免此前 110px / 0.16 过亮。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

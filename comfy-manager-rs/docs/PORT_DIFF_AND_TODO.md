@@ -55,7 +55,7 @@
 - [x] 卡片悬浮操作细节：hover 白底 + 红/橙/蓝/红图标、滑入 8px、阴影、按压 0.9 缩放；移除原项目没有的左上角心形指示。
 - [x] 卡片常驻轻阴影 + hover 加深；设置中心右侧标题图标与分隔线。
 - [x] 灯箱换图 paper-develop 近似（0.55s 淡入 + 1.04→1 缩放）。
-- [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；阴影/毛玻璃仍为近似实现）。
+- [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；图库卡片阴影已按原项目 `shadow-sm` / hover `0 20px 25px -5px + 0 8px 10px -6px` 重做，鼠标高光已按 `bg-white/20 blur-3xl opacity-0.4` 调为 128px / 0.08；弹窗/毛玻璃仍为近似实现）。
 - [x] 卡片图片 hover 1.10 缩放 + 3D tilt 近似（缩放改为缩小 UV 子矩形、图片矩形保持 `image_rect`，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成；透视投影 scale 限制 ≤ 1，避免近侧圆角被 `image_clip` 裁成方角）；卡片边框改到图片/底栏之后绘制。
 - [x] hover 按钮 backdrop-blur 近似：worker 解码缩略图时生成 16×16 模糊贴图，按钮用 `textured_circle` 采样模糊贴图后再叠 60% 黑底；悬停白底/彩色图标保持不变。
 
@@ -98,3 +98,8 @@
 - worker 解码缩略图时额外生成 16×16 模糊贴图（盒式降采样 + 3×3 模糊），随 `ThumbReady` 传给 UI，存入 `thumb_blurs`；删除/清缓存时同步清理。
 - `comfy-ui` 新增 `textured_circle`；图库 hover 按钮在非悬停态先用模糊贴图按按钮区域 UV 绘制圆形背景，再叠 60% 黑底，近似原项目 `bg-black/60 backdrop-blur-md`；悬停白底/彩色图标、滑入、阴影、按压保持不变。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png`、放大裁剪 `rust-57-hover-buttons.png` 确认按钮内背景已模糊。
+
+### 第四十四切片（2026-12-25）：卡片阴影与鼠标高光对齐
+- `comfy-ui` 新增 `card_shadow`：静止态近似 Tailwind `shadow-sm`（`0 1px 2px rgb(0 0 0 / 0.05)`），hover 态近似原项目 `0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)`；图库卡片改用该阴影。
+- 卡片鼠标高光按原项目 `w-64 h-64 bg-white/20 blur-3xl opacity-0.4` 调整为 128px 半径、峰值 0.08，避免此前 110px / 0.16 过亮。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png`。

@@ -232,6 +232,46 @@ pub fn soft_shadow(painter: &Painter, rect: Rect, radius: f32, strength: f32) {
     }
 }
 
+/// Tailwind-like card shadow: subtle `shadow-sm` at rest and the original
+/// `0 20px 25px -5px / 0 8px 10px -6px` hover shadow.
+pub fn card_shadow(painter: &Painter, rect: Rect, radius: f32, hover_t: f32) {
+    let hover_t = hover_t.clamp(0.0, 1.0);
+    let rest_alpha = 0.05 * (1.0 - hover_t);
+    if rest_alpha > 0.001 {
+        let steps = 3;
+        for index in (0..steps).rev() {
+            let spread = index as f32 * 0.8;
+            let alpha = rest_alpha * (1.0 - index as f32 / steps as f32) * 0.5;
+            let shadow_rect = rect
+                .expand(spread)
+                .translate(egui::vec2(0.0, 1.0 + index as f32 * 0.5));
+            fill_rounded(
+                painter,
+                shadow_rect,
+                radius + spread,
+                Color32::from_black_alpha((alpha * 255.0) as u8),
+            );
+        }
+    }
+    if hover_t > 0.001 {
+        let layers = [(20.0_f32, 20.0_f32, 0.10_f32), (8.0, 4.0, 0.10)];
+        for (offset_y, spread_max, alpha) in layers {
+            let steps = 6;
+            for index in (0..steps).rev() {
+                let spread = spread_max * (index as f32 / steps as f32);
+                let layer_alpha = alpha * hover_t * (1.0 - index as f32 / steps as f32) * 0.35;
+                let shadow_rect = rect.expand(spread).translate(egui::vec2(0.0, offset_y));
+                fill_rounded(
+                    painter,
+                    shadow_rect,
+                    radius + spread,
+                    Color32::from_black_alpha((layer_alpha * 255.0) as u8),
+                );
+            }
+        }
+    }
+}
+
 /// Single-line text with ellipsis when wider than `max_width`.
 pub fn single_line(
     painter: &Painter,

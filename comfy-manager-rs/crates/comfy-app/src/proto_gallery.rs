@@ -826,7 +826,7 @@ impl PrototypeApp {
             let mut action_clicked = false;
 
             // subtle resting shadow + stronger hover shadow
-            widgets::soft_shadow(&grid_painter, draw_rect, 10.0, 0.18 + 0.32 * hover_t);
+            widgets::card_shadow(&grid_painter, draw_rect, tokens::RADIUS_XL, hover_t);
 
             // card background
             let card_bg = if selected {
@@ -1169,9 +1169,9 @@ impl PrototypeApp {
                     widgets::radial_glow(
                         &grid_painter,
                         glare,
-                        110.0,
+                        128.0,
                         Color32::from_rgb(255, 255, 255),
-                        0.16 * hover_t,
+                        0.08 * hover_t,
                     );
                 }
             }
