@@ -13,7 +13,7 @@ use crate::proto_common::cover_uv;
 use crate::{GateScreen, PrototypeApp};
 
 fn paint_card(painter: &egui::Painter, rect: Rect, fill: Color32, border: Color32, radius: f32) {
-    widgets::fill_rounded(painter, rect, radius, fill);
+    widgets::fill_glass_rounded(painter, rect, radius, fill);
     widgets::stroke_rounded(painter, rect, radius, border, 1.0);
 }
 
@@ -598,12 +598,6 @@ impl PrototypeApp {
             self.stat_card(ctx, ui, rect, title, value, caption, icon, true);
         }
         y += header_h + 24.0;
-        let content_rect = Rect::from_min_max(
-            egui::pos2(main_rect.left(), y.max(main_rect.top())),
-            main_rect.max,
-        );
-        self.draw_content_glass(&painter, content_rect);
-
         // Latest creation + insights
         let row2_h = 154.0;
         let latest_w = (page_w * 0.44).floor();

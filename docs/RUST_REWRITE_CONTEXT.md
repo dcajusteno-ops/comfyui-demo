@@ -871,6 +871,15 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 各页面只对内容区调用：图库网格区（`grid_rect`，仅 `!items.is_empty()`）、提示词助手头部卡片以下、工作台总览头部以下、数据视界头部卡片以下、自动规则列表区（`list_rect`，仅 `!rules.is_empty()`）、内置文档顶栏以下（`view_rect`）、日期工作台头部卡片以下、个人中心主区；页头/工具栏/筛选条/侧栏保持默认；空内容区（收藏夹 0 张、规则列表为空）保持默认清晰壁纸；设置中心、灯箱、灵动小窗、绑定页不加。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-59-prompt-glass.png`（提示词助手：头部清晰、内容区深色磨砂）、`rust-61-favorites-glass.png`（收藏夹 0 张：默认清晰壁纸）、`rust-63-gallery-glass-dark.png`（图库有图：头部/筛选清晰、网格区深色磨砂）。
 
+### 2026-12-26（第四十八切片：移除内容区整块磨砂，改为卡片/面板边框内磨砂 + 按钮阴影 + 工具菜单点击修复）
+
+- 用户反馈：1）按钮阴影有问题；2）去掉刚加的整块内容区磨砂框，但非图片查看区仍要有磨砂，且必须限制在卡片/面板边框内（边框内磨砂、边框外默认）；3）工具菜单中的按键点击没有反应。
+- 移除 `PrototypeApp::draw_content_glass` 及所有页面内容区整块毛玻璃调用；页面背景恢复默认清晰壁纸。
+- 非图片查看区卡片/面板改用 `fill_glass_rounded`（边框内磨砂）：工作台总览三张统计卡（新增 `paint_glass_card`；hero 与最近更新缩略图卡保持默认）、数据视界 `paint_card`、个人中心 `profile_card`、提示词助手 header/library/pagination/empty/template/editor 卡片、内置文档 5 处卡片、日期工作台 header/summary/left/right/empty 卡片、自动规则 stat/progress/rule 卡片；图库图片卡片保持默认不加磨砂；设置中心/灯箱/灵动小窗/绑定页保持各自背景。
+- 图库 hover 按钮阴影从固定 8px 改为 `draw_size / 2.0`，圆形按钮阴影不再呈方形。
+- 工具菜单点击无反应根因：popup `Area` 的 rect 只覆盖内容最小尺寸，未覆盖整个 `popup_rect`，全屏 backdrop `Area` 抢走点击；在 `draw_utility_menu` 的 popup `Area` 内加 `ui.set_min_size(popup_rect.size())`，使 popup 覆盖整块菜单区域。验证点击「设置」打开设置中心、点击「回收站管理」打开回收站弹窗、点击「提示词模板」打开提示词模板库。
+- 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-67-button-shadow.png`（圆形按钮阴影）、`rust-70-profile-card-glass.png`（个人中心卡片边框内磨砂）、`rust-72-toolmenu-settings-click.png`（工具菜单点击设置）、`rust-73-prompt-card-glass.png`、`rust-74-stats-card-glass.png`、`rust-75-docs-card-glass.png`、`rust-76-rules-card-glass.png`、`rust-77-date-card-glass.png`、`rust-78-home-card-glass.png`、`rust-79-toolmenu-trash-click.png`、`rust-82-toolmenu-templates-click.png`、`rust-85-button-shadow-download.png`、`rust-87-final-home.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

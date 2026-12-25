@@ -398,7 +398,7 @@ impl PrototypeApp {
                 egui::pos2(left + index as f32 * (stat_w + stat_gap), stat_y),
                 Vec2::new(stat_w, stat_h),
             );
-            widgets::fill_rounded(&painter, card, tokens::RADIUS_XL, theme.card());
+            widgets::fill_glass_rounded(&painter, card, tokens::RADIUS_XL, theme.card());
             widgets::stroke_rounded(
                 &painter,
                 card,
@@ -435,7 +435,7 @@ impl PrototypeApp {
         if let Some(progress) = self.auto_rules_progress.clone() {
             let progress_rect =
                 Rect::from_min_size(egui::pos2(left, search_y), Vec2::new(content_w, 86.0));
-            widgets::fill_rounded(&painter, progress_rect, tokens::RADIUS_XL, theme.card());
+            widgets::fill_glass_rounded(&painter, progress_rect, tokens::RADIUS_XL, theme.card());
             widgets::stroke_rounded(
                 &painter,
                 progress_rect,
@@ -682,9 +682,6 @@ impl PrototypeApp {
         }
         self.rules_scroll = self.rules_scroll.clamp(0.0, max_scroll);
         let list_painter = ui.painter().with_clip_rect(list_rect);
-        if !rules.is_empty() {
-            self.draw_content_glass(&list_painter, list_rect);
-        }
 
         if rules.is_empty() {
             list_painter.text(
@@ -715,7 +712,7 @@ impl PrototypeApp {
             {
                 continue;
             }
-            widgets::fill_rounded(&list_painter, card_rect, tokens::RADIUS_XL, theme.card());
+            widgets::fill_glass_rounded(&list_painter, card_rect, tokens::RADIUS_XL, theme.card());
             widgets::stroke_rounded(
                 &list_painter,
                 card_rect,

@@ -657,9 +657,6 @@ impl PrototypeApp {
         let grid_painter = ui
             .painter()
             .with_clip_rect(grid_rect.expand2(egui::vec2(0.0, 12.0)));
-        if !items.is_empty() {
-            self.draw_content_glass(&grid_painter, grid_rect);
-        }
         let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();
@@ -1130,7 +1127,12 @@ impl PrototypeApp {
                     };
                     if button_hovered {
                         let projected_button = projected_bounds(project, draw_rect);
-                        widgets::soft_shadow(&grid_painter, projected_button, 8.0, 0.35);
+                        widgets::soft_shadow(
+                            &grid_painter,
+                            projected_button,
+                            draw_size / 2.0,
+                            0.35,
+                        );
                     } else if let (Some(blur_handle), Some(thumb_handle)) = (
                         self.thumb_blurs.get(&item.rel_path),
                         self.thumbs.get(&item.rel_path),

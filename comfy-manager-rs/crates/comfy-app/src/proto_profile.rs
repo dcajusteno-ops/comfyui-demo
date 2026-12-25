@@ -48,7 +48,7 @@ fn profile_format_size(bytes: i64) -> String {
 
 impl PrototypeApp {
     fn profile_card(&self, painter: &egui::Painter, rect: Rect, theme: &Theme) {
-        widgets::fill_rounded(painter, rect, 16.0, theme.card());
+        widgets::fill_glass_rounded(painter, rect, 16.0, theme.card());
         widgets::stroke_rounded(painter, rect, 16.0, theme.border(), 1.0);
     }
 
@@ -183,7 +183,6 @@ impl PrototypeApp {
         if !theme.has_wallpaper {
             painter.rect_filled(main_rect, 0.0, theme.background());
         }
-        self.draw_content_glass(&painter, main_rect);
 
         if let Some(pointer) = ctx.pointer_hover_pos() {
             if main_rect.contains(pointer) {

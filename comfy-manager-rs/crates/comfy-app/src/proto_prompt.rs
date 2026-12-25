@@ -945,7 +945,7 @@ impl PrototypeApp {
         // header card
         let header_h = 112.0;
         let header = Rect::from_min_size(egui::pos2(page_left, y), Vec2::new(page_w, header_h));
-        widgets::fill_rounded(&painter, header, 16.0, theme.card());
+        widgets::fill_glass_rounded(&painter, header, 16.0, theme.card());
         widgets::stroke_rounded(&painter, header, 16.0, theme.border(), 1.0);
         let icon_box = Rect::from_min_size(
             egui::pos2(header.left() + 20.0, header.top() + 20.0),
@@ -1040,12 +1040,6 @@ impl PrototypeApp {
             self.save_prompt_template("other");
         }
         y += header_h + 24.0;
-        let content_rect = Rect::from_min_max(
-            egui::pos2(main_rect.left(), y.max(main_rect.top())),
-            main_rect.max,
-        );
-        self.draw_content_glass(&painter, content_rect);
-
         // positive editor
         let positive_h =
             self.prompt_editor_card_height(&painter, &self.prompt_positive_parts, page_w);
@@ -1249,7 +1243,7 @@ impl PrototypeApp {
         };
         let library_h = 24.0 + 56.0 + 16.0 + top_area_h + 16.0 + 48.0 + 16.0 + grid_h + 24.0;
         let library = Rect::from_min_size(egui::pos2(page_left, y), Vec2::new(page_w, library_h));
-        widgets::fill_rounded(&painter, library, 16.0, theme.card());
+        widgets::fill_glass_rounded(&painter, library, 16.0, theme.card());
         widgets::stroke_rounded(&painter, library, 16.0, theme.border(), 1.0);
         painter.text(
             egui::pos2(library.left() + 24.0, library.top() + 32.0),
@@ -1757,7 +1751,7 @@ impl PrototypeApp {
             egui::pos2(library.left() + 24.0, pagination_y),
             Vec2::new(page_w - 48.0, 48.0),
         );
-        widgets::fill_rounded(&painter, pagination, 16.0, theme.card());
+        widgets::fill_glass_rounded(&painter, pagination, 16.0, theme.card());
         widgets::stroke_rounded(&painter, pagination, 16.0, theme.border(), 1.0);
         painter.text(
             egui::pos2(pagination.left() + 16.0, pagination.center().y),
@@ -1908,7 +1902,7 @@ impl PrototypeApp {
                 egui::pos2(library.left() + 24.0, grid_y),
                 Vec2::new(page_w - 48.0, 100.0),
             );
-            widgets::fill_rounded(&painter, empty, 16.0, theme.card());
+            widgets::fill_glass_rounded(&painter, empty, 16.0, theme.card());
             widgets::stroke_rounded(&painter, empty, 16.0, theme.border(), 1.0);
             painter.text(
                 empty.center(),
@@ -2206,7 +2200,7 @@ impl PrototypeApp {
         let template_h = 160.0;
         let template_card =
             Rect::from_min_size(egui::pos2(page_left, y), Vec2::new(page_w, template_h));
-        widgets::fill_rounded(&painter, template_card, 16.0, theme.card());
+        widgets::fill_glass_rounded(&painter, template_card, 16.0, theme.card());
         widgets::stroke_rounded(&painter, template_card, 16.0, theme.border(), 1.0);
         painter.text(
             egui::pos2(template_card.left() + 24.0, template_card.top() + 30.0),
@@ -2376,7 +2370,7 @@ impl PrototypeApp {
         };
         let result = combine_prompt(&base, &parts);
 
-        widgets::fill_rounded(painter, rect, 16.0, theme.card());
+        widgets::fill_glass_rounded(painter, rect, 16.0, theme.card());
         widgets::stroke_rounded(painter, rect, 16.0, theme.border(), 1.0);
         let inner_x = rect.left() + 24.0;
         let inner_w = rect.width() - 48.0;
@@ -3171,7 +3165,7 @@ impl PrototypeApp {
         let card = Rect::from_center_size(full.center(), Vec2::new(520.0, 600.0))
             .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         widgets::dialog_shadow(&painter, card, 10.0);
-        widgets::fill_rounded(&painter, card, 10.0, theme.card());
+        widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
         widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let x = card.left() + 22.0;
         let right = card.right() - 22.0;

@@ -1432,6 +1432,7 @@ impl PrototypeApp {
             .fade_in(false)
             .fixed_pos(popup_rect.min)
             .show(ctx, |ui| {
+                ui.set_min_size(popup_rect.size());
                 let (rect, _) = ui.allocate_exact_size(popup_rect.size(), Sense::hover());
                 let painter = ui.painter().with_clip_rect(rect);
                 widgets::soft_shadow(&painter, rect, 16.0, 0.45);

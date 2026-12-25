@@ -364,7 +364,7 @@ impl PrototypeApp {
             egui::pos2(left, content_top),
             Vec2::new(content_w, header_h),
         );
-        widgets::fill_rounded(&painter, header_rect, tokens::RADIUS_XL, theme.card());
+        widgets::fill_glass_rounded(&painter, header_rect, tokens::RADIUS_XL, theme.card());
         widgets::stroke_rounded(&painter, header_rect, tokens::RADIUS_XL, border, 1.0);
         painter.text(
             egui::pos2(left + 24.0, header_rect.top() + 24.0),
@@ -450,15 +450,6 @@ impl PrototypeApp {
             go_gallery = true;
         }
 
-        let content_rect = Rect::from_min_max(
-            egui::pos2(
-                main_rect.left(),
-                (content_top + summary_top).max(main_rect.top()),
-            ),
-            main_rect.max,
-        );
-        self.draw_content_glass(&painter, content_rect);
-
         // Summary cards
         let card_gap = 16.0;
         let card_w = (content_w - card_gap * 3.0) / 4.0;
@@ -481,7 +472,7 @@ impl PrototypeApp {
             if response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            widgets::fill_rounded(&painter, rect, tokens::RADIUS_XL, theme.card());
+            widgets::fill_glass_rounded(&painter, rect, tokens::RADIUS_XL, theme.card());
             widgets::stroke_rounded(
                 &painter,
                 rect,
@@ -527,7 +518,7 @@ impl PrototypeApp {
             egui::pos2(left, content_top + section_top),
             Vec2::new(left_w, left_h),
         );
-        widgets::fill_rounded(&painter, left_rect, tokens::RADIUS_XL, theme.card());
+        widgets::fill_glass_rounded(&painter, left_rect, tokens::RADIUS_XL, theme.card());
         widgets::stroke_rounded(&painter, left_rect, tokens::RADIUS_XL, border, 1.0);
         painter.text(
             egui::pos2(left_rect.left() + 24.0, left_rect.top() + 24.0),
@@ -705,7 +696,7 @@ impl PrototypeApp {
             egui::pos2(left_rect.right() + gap, content_top + section_top),
             Vec2::new(right_w, right_h),
         );
-        widgets::fill_rounded(&painter, right_rect, tokens::RADIUS_XL, theme.card());
+        widgets::fill_glass_rounded(&painter, right_rect, tokens::RADIUS_XL, theme.card());
         widgets::stroke_rounded(&painter, right_rect, tokens::RADIUS_XL, border, 1.0);
         painter.text(
             egui::pos2(right_rect.left() + 24.0, right_rect.top() + 24.0),
@@ -734,7 +725,7 @@ impl PrototypeApp {
                 egui::pos2(right_rect.left() + 24.0, right_rect.top() + 96.0),
                 Vec2::new(right_w - 48.0, 64.0),
             );
-            widgets::fill_rounded(&painter, empty_rect, 12.0, theme.secondary());
+            widgets::fill_glass_rounded(&painter, empty_rect, 12.0, theme.secondary());
             widgets::stroke_rounded(
                 &painter,
                 empty_rect,

@@ -470,7 +470,6 @@ impl PrototypeApp {
         self.doc_scroll = self.doc_scroll.clamp(0.0, max_scroll);
         let content_top = view_rect.top() + 24.0 - self.doc_scroll;
         let view_painter = ui.painter().with_clip_rect(view_rect);
-        self.draw_content_glass(&view_painter, view_rect);
         let primary = theme.primary();
         let muted = theme.muted_fg();
         let border = theme.border().gamma_multiply(0.7);
@@ -487,7 +486,12 @@ impl PrototypeApp {
                     {
                         continue;
                     }
-                    widgets::fill_rounded(&view_painter, rect, tokens::RADIUS_XL, theme.card());
+                    widgets::fill_glass_rounded(
+                        &view_painter,
+                        rect,
+                        tokens::RADIUS_XL,
+                        theme.card(),
+                    );
                     widgets::stroke_rounded(&view_painter, rect, tokens::RADIUS_XL, border, 1.0);
                     self.paint_icon(
                         ctx,
@@ -569,7 +573,12 @@ impl PrototypeApp {
                     {
                         continue;
                     }
-                    widgets::fill_rounded(&view_painter, rect, tokens::RADIUS_XL, theme.card());
+                    widgets::fill_glass_rounded(
+                        &view_painter,
+                        rect,
+                        tokens::RADIUS_XL,
+                        theme.card(),
+                    );
                     widgets::stroke_rounded(&view_painter, rect, tokens::RADIUS_XL, border, 1.0);
                     let icon_box = Rect::from_min_size(
                         egui::pos2(rect.left() + 16.0, rect.top() + 16.0),
@@ -623,7 +632,12 @@ impl PrototypeApp {
                     {
                         continue;
                     }
-                    widgets::fill_rounded(&view_painter, rect, tokens::RADIUS_XL, theme.card());
+                    widgets::fill_glass_rounded(
+                        &view_painter,
+                        rect,
+                        tokens::RADIUS_XL,
+                        theme.card(),
+                    );
                     widgets::stroke_rounded(&view_painter, rect, tokens::RADIUS_XL, border, 1.0);
                     view_painter.text(
                         egui::pos2(rect.left() + 16.0, rect.top() + 24.0),
@@ -658,7 +672,12 @@ impl PrototypeApp {
                     {
                         continue;
                     }
-                    widgets::fill_rounded(&view_painter, rect, tokens::RADIUS_XL, theme.card());
+                    widgets::fill_glass_rounded(
+                        &view_painter,
+                        rect,
+                        tokens::RADIUS_XL,
+                        theme.card(),
+                    );
                     widgets::stroke_rounded(&view_painter, rect, tokens::RADIUS_XL, border, 1.0);
                     let key_galley = widgets::single_line(
                         &view_painter,
@@ -714,7 +733,12 @@ impl PrototypeApp {
                     {
                         continue;
                     }
-                    widgets::fill_rounded(&view_painter, rect, tokens::RADIUS_XL, theme.card());
+                    widgets::fill_glass_rounded(
+                        &view_painter,
+                        rect,
+                        tokens::RADIUS_XL,
+                        theme.card(),
+                    );
                     widgets::stroke_rounded(&view_painter, rect, tokens::RADIUS_XL, border, 1.0);
                     view_painter.text(
                         egui::pos2(rect.left() + 20.0, rect.top() + 28.0),
