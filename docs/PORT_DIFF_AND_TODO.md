@@ -61,4 +61,5 @@
 - 图库卡片悬浮操作改为 4 项 + Tooltip；卡片底部改为文件名 + 备注图标 + 大小徽章 + `from-card to-card/50` 渐变；头部改为「当前结果 N 张」；分页改为「每页 N」。
 - 侧栏「+ 管理标签」、标签分组 `DEFAULT`。
 - 灯箱加模糊背景近似、鼠标视差浮动、缩略图平均主色氛围光；保留已有倒影。
-- 验证：release 构建通过；真实窗口截图 `target/ui-full-shots/rust-29-trash.png`、`rust-30-trash.png`、`rust-31-custom-roots.png`、`rust-34-binding.png`、`live-frosted.png` 等；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、47 flag 回归见后续记录。
+- 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；真实窗口截图 `target/ui-full-shots/rust-29-trash.png`、`rust-30-trash.png`、`rust-31-custom-roots.png`、`rust-34-binding.png`、`rust-35-gallery-footer.png`、`rust-36-lightbox.png`、`rust-37-compact-default.png`、`rust-38-settings.png`、`rust-39-settings-toolmenu.png`、`rust-40-lightbox-accent.png`、`live-frosted.png`；真实数据 RSS 170.7 MB（原项目 386.9 MB）。
+- 提交：`09bf7fe9 feat(rust): align UI with original app (top bar, settings, modals, cards, lightbox)`。
