@@ -65,6 +65,19 @@ impl PrototypeApp {
         self.icons.draw(ctx, painter, name, rect, color);
     }
 
+    pub fn paint_icon_projected(
+        &mut self,
+        ctx: &Context,
+        painter: &Painter,
+        name: &str,
+        rect: Rect,
+        color: Color32,
+        project: impl Fn(egui::Pos2) -> egui::Pos2,
+    ) {
+        self.icons
+            .draw_projected(ctx, painter, name, rect, color, project);
+    }
+
     /// Circular/rounded square icon button matching the 36x36 rounded-xl toolbar buttons.
     pub fn icon_button(
         &mut self,

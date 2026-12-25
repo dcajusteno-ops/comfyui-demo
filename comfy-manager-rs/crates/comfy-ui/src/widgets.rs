@@ -272,6 +272,53 @@ pub fn card_shadow(painter: &Painter, rect: Rect, radius: f32, hover_t: f32) {
     }
 }
 
+/// Projected version of [`card_shadow`] for 3D-tilted cards.
+pub fn card_shadow_projected(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    hover_t: f32,
+    project: impl Fn(Pos2) -> Pos2,
+) {
+    let hover_t = hover_t.clamp(0.0, 1.0);
+    let rest_alpha = 0.05 * (1.0 - hover_t);
+    if rest_alpha > 0.001 {
+        let steps = 3;
+        for index in (0..steps).rev() {
+            let spread = index as f32 * 0.8;
+            let alpha = rest_alpha * (1.0 - index as f32 / steps as f32) * 0.5;
+            let shadow_rect = rect
+                .expand(spread)
+                .translate(egui::vec2(0.0, 1.0 + index as f32 * 0.5));
+            projected_rounded_rect(
+                painter,
+                shadow_rect,
+                radius + spread,
+                Color32::from_black_alpha((alpha * 255.0) as u8),
+                &project,
+            );
+        }
+    }
+    if hover_t > 0.001 {
+        let layers = [(20.0_f32, 20.0_f32, 0.10_f32), (8.0, 4.0, 0.10)];
+        for (offset_y, spread_max, alpha) in layers {
+            let steps = 6;
+            for index in (0..steps).rev() {
+                let spread = spread_max * (index as f32 / steps as f32);
+                let layer_alpha = alpha * hover_t * (1.0 - index as f32 / steps as f32) * 0.35;
+                let shadow_rect = rect.expand(spread).translate(egui::vec2(0.0, offset_y));
+                projected_rounded_rect(
+                    painter,
+                    shadow_rect,
+                    radius + spread,
+                    Color32::from_black_alpha((layer_alpha * 255.0) as u8),
+                    &project,
+                );
+            }
+        }
+    }
+}
+
 /// Tailwind-like `shadow-lg` for dialogs:
 /// `0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)`.
 pub fn dialog_shadow(painter: &Painter, rect: Rect, radius: f32) {
@@ -582,6 +629,234 @@ pub fn textured_circle(
         let b = 1 + ((index + 1) % segments) as u32;
         mesh.add_triangle(0, a, b);
     }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+fn push_arc(points: &mut Vec<Pos2>, cx: f32, cy: f32, start: f32, end: f32, r: f32) {
+    let segments = 8usize;
+    for index in 0..=segments {
+        let t = index as f32 / segments as f32;
+        let angle = start + (end - start) * t;
+        points.push(egui::pos2(cx + angle.cos() * r, cy + angle.sin() * r));
+    }
+}
+
+fn rounded_rect_boundary(rect: Rect, radius: f32, corners: [bool; 4]) -> Vec<Pos2> {
+    let r = radius
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0)
+        .max(0.0);
+    let mut points = Vec::new();
+    if corners[3] && r > 0.5 {
+        push_arc(
+            &mut points,
+            rect.left() + r,
+            rect.bottom() - r,
+            std::f32::consts::PI,
+            std::f32::consts::FRAC_PI_2,
+            r,
+        );
+    } else {
+        points.push(rect.left_bottom());
+    }
+    if corners[2] && r > 0.5 {
+        push_arc(
+            &mut points,
+            rect.right() - r,
+            rect.bottom() - r,
+            std::f32::consts::FRAC_PI_2,
+            0.0,
+            r,
+        );
+    } else {
+        points.push(rect.right_bottom());
+    }
+    if corners[1] && r > 0.5 {
+        push_arc(
+            &mut points,
+            rect.right() - r,
+            rect.top() + r,
+            0.0,
+            -std::f32::consts::FRAC_PI_2,
+            r,
+        );
+    } else {
+        points.push(rect.right_top());
+    }
+    if corners[0] && r > 0.5 {
+        push_arc(
+            &mut points,
+            rect.left() + r,
+            rect.top() + r,
+            -std::f32::consts::FRAC_PI_2,
+            -std::f32::consts::PI,
+            r,
+        );
+    } else {
+        points.push(rect.left_top());
+    }
+    points
+}
+
+/// Projected rounded rectangle with a vertical gradient (used for 3D-tilted cards).
+/// `corners` is `[nw, ne, se, sw]`.
+pub fn projected_rounded_rect_corners(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    corners: [bool; 4],
+    top_color: Color32,
+    bottom_color: Color32,
+    project: impl Fn(Pos2) -> Pos2,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let boundary = rounded_rect_boundary(rect, radius, corners);
+    if boundary.len() < 3 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    let center = rect.center();
+    mesh.colored_vertex(project(center), lerp_color(top_color, bottom_color, 0.5));
+    for pos in &boundary {
+        let t = ((pos.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+        mesh.colored_vertex(project(*pos), lerp_color(top_color, bottom_color, t));
+    }
+    let count = boundary.len() as u32;
+    for index in 0..count {
+        mesh.add_triangle(0, 1 + index, 1 + (index + 1) % count);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// Projected rounded rectangle with a solid color.
+pub fn projected_rounded_rect(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    color: Color32,
+    project: impl Fn(Pos2) -> Pos2,
+) {
+    projected_rounded_rect_corners(
+        painter,
+        rect,
+        radius,
+        [true, true, true, true],
+        color,
+        color,
+        project,
+    );
+}
+
+/// Projected rounded rectangle outline.
+pub fn projected_rounded_rect_stroke(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    color: Color32,
+    width: f32,
+    project: impl Fn(Pos2) -> Pos2,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let boundary = rounded_rect_boundary(rect, radius, [true, true, true, true]);
+    if boundary.len() < 2 {
+        return;
+    }
+    let mut points: Vec<Pos2> = boundary.iter().map(|pos| project(*pos)).collect();
+    if let Some(first) = points.first().copied() {
+        points.push(first);
+    }
+    painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+}
+
+/// Projected textured circle (backdrop-blur approximation on tilted cards).
+pub fn textured_circle_projected(
+    painter: &Painter,
+    texture: egui::TextureId,
+    rect: Rect,
+    uv_rect: Rect,
+    tint: Color32,
+    project: impl Fn(Pos2) -> Pos2,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let center = rect.center();
+    let radius = rect.width().min(rect.height()) / 2.0;
+    let segments = 24usize;
+    let uv_for = |pos: Pos2| -> Pos2 {
+        let u = (pos.x - rect.left()) / rect.width();
+        let v = (pos.y - rect.top()) / rect.height();
+        egui::pos2(
+            uv_rect.left() + u * uv_rect.width(),
+            uv_rect.top() + v * uv_rect.height(),
+        )
+    };
+    let mut mesh = egui::Mesh {
+        texture_id: texture,
+        ..Default::default()
+    };
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: project(center),
+        uv: uv_for(center),
+        color: tint,
+    });
+    for index in 0..segments {
+        let angle = std::f32::consts::TAU * (index as f32 / segments as f32);
+        let pos = center + egui::vec2(angle.cos(), angle.sin()) * radius;
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: project(pos),
+            uv: uv_for(pos),
+            color: tint,
+        });
+    }
+    for index in 0..segments {
+        let a = 1 + index as u32;
+        let b = 1 + ((index + 1) % segments) as u32;
+        mesh.add_triangle(0, a, b);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// Projected textured quad (icons on tilted cards).
+pub fn projected_textured_quad(
+    painter: &Painter,
+    texture: egui::TextureId,
+    rect: Rect,
+    uv_rect: Rect,
+    tint: Color32,
+    project: impl Fn(Pos2) -> Pos2,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let corners = [
+        (rect.left_top(), egui::pos2(uv_rect.left(), uv_rect.top())),
+        (rect.right_top(), egui::pos2(uv_rect.right(), uv_rect.top())),
+        (
+            rect.right_bottom(),
+            egui::pos2(uv_rect.right(), uv_rect.bottom()),
+        ),
+        (
+            rect.left_bottom(),
+            egui::pos2(uv_rect.left(), uv_rect.bottom()),
+        ),
+    ];
+    let mut mesh = egui::Mesh {
+        texture_id: texture,
+        ..Default::default()
+    };
+    for (pos, uv) in corners {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: project(pos),
+            uv,
+            color: tint,
+        });
+    }
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
     painter.add(egui::Shape::mesh(mesh));
 }
 

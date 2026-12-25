@@ -857,6 +857,13 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 设置中心、通用模态、管理自定义目录、外部工具/确认弹窗、提示词模板库、标签管理、提示词编辑弹窗、灵动小窗确认弹窗改用 `dialog_shadow`，替代此前偏重偏紧的 `soft_shadow`。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-47-settings-final.png`。
 
+### 2026-12-26（第四十六切片：整卡 3D tilt）
+
+- 用户反馈「为啥只有图片在动」：原项目 `ImageCard.vue` 的 `perspective(1000px) rotateX/rotateY` 作用在整张卡片上，Rust 之前只投影了图片。
+- `comfy-ui` 新增 `projected_rounded_rect_corners` / `projected_rounded_rect` / `projected_rounded_rect_stroke` / `textured_circle_projected` / `projected_textured_quad` / `card_shadow_projected`；`IconCache::draw_projected` 与 `paint_icon_projected` 支持投影图标。
+- 图库卡片改为整卡投影：卡片背景、图片、底栏渐变、边框、选中环、文件名/大小文字（`TextShape::with_angle_and_anchor` 旋转 + 局部缩放）、备注/叠图图标、悬浮按钮与模糊背景、选中圆点全部使用同一 `project`；移除原卡片整体 1.025 缩放，投影中心改为卡片中心，网格裁剪顶部扩展 12px 避免倾斜顶边被裁。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-57-card-tilt-left.png`、`rust-57-card-tilt-mid.png` 确认整卡（含底栏/文字/按钮/边框）随鼠标倾斜。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

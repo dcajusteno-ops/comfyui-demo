@@ -654,7 +654,9 @@ impl PrototypeApp {
         }
         self.gallery_scroll = self.gallery_scroll.clamp(0.0, max_scroll);
 
-        let grid_painter = ui.painter().with_clip_rect(grid_rect);
+        let grid_painter = ui
+            .painter()
+            .with_clip_rect(grid_rect.expand2(egui::vec2(0.0, 12.0)));
         let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();
@@ -817,16 +819,53 @@ impl PrototypeApp {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             let hover_t = ctx.animate_bool_with_time(id.with("hover"), hovered, 0.18);
-            let scale = 1.0 + 0.025 * hover_t;
-            let draw_rect = Rect::from_center_size(card_rect.center(), card_rect.size() * scale);
+            let draw_rect = card_rect;
 
             let selecting = self.selection_mode;
             let selected = selecting && self.selected_paths.contains(&item.rel_path);
             let favorite = self.is_favorite(&item.rel_path);
             let mut action_clicked = false;
 
-            // subtle resting shadow + stronger hover shadow
-            widgets::card_shadow(&grid_painter, draw_rect, tokens::RADIUS_XL, hover_t);
+            let (nx, ny) = if hover_t > 0.01 {
+                pointer
+                    .map(|p| {
+                        let nx = ((p.x - card_rect.center().x)
+                            / (card_rect.width() / 2.0).max(1.0))
+                        .clamp(-1.0, 1.0);
+                        let ny = ((p.y - card_rect.center().y)
+                            / (card_rect.height() / 2.0).max(1.0))
+                        .clamp(-1.0, 1.0);
+                        (nx, ny)
+                    })
+                    .unwrap_or((0.0, 0.0))
+            } else {
+                (0.0, 0.0)
+            };
+            let rot_y = nx * 10.0_f32.to_radians() * hover_t;
+            let rot_x = -ny * 10.0_f32.to_radians() * hover_t;
+            let (sin_x, cos_x) = rot_x.sin_cos();
+            let (sin_y, cos_y) = rot_y.sin_cos();
+            let focal = 1000.0;
+            let center = draw_rect.center();
+            let project = |pos: egui::Pos2| -> egui::Pos2 {
+                let dx = pos.x - center.x;
+                let dy = pos.y - center.y;
+                let x1 = dx * cos_y;
+                let z1 = -dx * sin_y;
+                let y2 = dy * cos_x - z1 * sin_x;
+                let z2 = dy * sin_x + z1 * cos_x;
+                let scale = focal / (focal + z2);
+                egui::pos2(center.x + x1 * scale, center.y + y2 * scale)
+            };
+
+            // subtle resting shadow + stronger hover shadow (tilted with the card)
+            widgets::card_shadow_projected(
+                &grid_painter,
+                draw_rect,
+                tokens::RADIUS_XL,
+                hover_t,
+                project,
+            );
 
             // card background
             let card_bg = if selected {
@@ -834,14 +873,20 @@ impl PrototypeApp {
             } else {
                 theme.card()
             };
-            widgets::fill_rounded(&grid_painter, draw_rect, tokens::RADIUS_XL, card_bg);
+            widgets::projected_rounded_rect(
+                &grid_painter,
+                draw_rect,
+                tokens::RADIUS_XL,
+                card_bg,
+                project,
+            );
 
             // image (rounded top corners)
             let image_rect = Rect::from_min_size(
                 draw_rect.min,
                 Vec2::new(draw_rect.width(), draw_rect.height() - footer_h),
             );
-            let image_clip = image_rect.intersect(grid_rect);
+            let image_clip = grid_rect.expand2(egui::vec2(0.0, 12.0));
             let texture = self
                 .thumbs
                 .get(&item.rel_path)
@@ -850,37 +895,6 @@ impl PrototypeApp {
                 let zoom = 1.0 + 0.10 * hover_t;
                 let uv = cover_uv(thumb_size, image_rect.size());
                 let uv = Rect::from_center_size(uv.center(), uv.size() / zoom);
-                let (nx, ny) = if hover_t > 0.01 {
-                    pointer
-                        .map(|p| {
-                            let nx = ((p.x - card_rect.center().x)
-                                / (card_rect.width() / 2.0).max(1.0))
-                            .clamp(-1.0, 1.0);
-                            let ny = ((p.y - card_rect.center().y)
-                                / (card_rect.height() / 2.0).max(1.0))
-                            .clamp(-1.0, 1.0);
-                            (nx, ny)
-                        })
-                        .unwrap_or((0.0, 0.0))
-                } else {
-                    (0.0, 0.0)
-                };
-                let rot_y = nx * 10.0_f32.to_radians() * hover_t;
-                let rot_x = -ny * 10.0_f32.to_radians() * hover_t;
-                let (sin_x, cos_x) = rot_x.sin_cos();
-                let (sin_y, cos_y) = rot_y.sin_cos();
-                let focal = 1000.0;
-                let center = image_rect.center();
-                let project = |corner: egui::Pos2| -> egui::Pos2 {
-                    let dx = corner.x - center.x;
-                    let dy = corner.y - center.y;
-                    let x1 = dx * cos_y;
-                    let z1 = -dx * sin_y;
-                    let y2 = dy * cos_x - z1 * sin_x;
-                    let z2 = dy * sin_x + z1 * cos_x;
-                    let scale = (focal / (focal + z2)).min(1.0);
-                    egui::pos2(center.x + x1 * scale, center.y + y2 * scale)
-                };
                 ui.scope_builder(egui::UiBuilder::new().max_rect(image_clip), |image_ui| {
                     image_ui.set_clip_rect(image_clip);
                     widgets::textured_rounded_top_quad(
@@ -894,13 +908,22 @@ impl PrototypeApp {
                     );
                 });
             } else {
-                widgets::fill_rounded(&grid_painter, image_rect, tokens::RADIUS_XL, theme.muted());
-                self.paint_icon(
+                widgets::projected_rounded_rect_corners(
+                    &grid_painter,
+                    image_rect,
+                    tokens::RADIUS_XL,
+                    [true, true, false, false],
+                    theme.muted(),
+                    theme.muted(),
+                    project,
+                );
+                self.paint_icon_projected(
                     ctx,
                     &grid_painter,
                     "ImageIcon",
                     Rect::from_center_size(image_rect.center(), Vec2::splat(34.0)),
                     theme.muted_fg(),
+                    project,
                 );
             }
 
@@ -914,20 +937,22 @@ impl PrototypeApp {
                     ),
                     Vec2::new(badge_w, badge_h),
                 );
-                widgets::fill_rounded(
+                widgets::projected_rounded_rect(
                     &grid_painter,
                     badge_rect,
                     12.0,
                     Color32::from_black_alpha(153),
+                    project,
                 );
-                widgets::stroke_rounded(
+                widgets::projected_rounded_rect_stroke(
                     &grid_painter,
                     badge_rect,
                     12.0,
                     Color32::from_white_alpha(102),
                     2.0,
+                    project,
                 );
-                self.paint_icon(
+                self.paint_icon_projected(
                     ctx,
                     &grid_painter,
                     "Layers",
@@ -936,14 +961,23 @@ impl PrototypeApp {
                         Vec2::splat(14.0),
                     ),
                     Color32::WHITE,
+                    project,
                 );
-                grid_painter.text(
-                    egui::pos2(badge_rect.left() + 28.0, badge_rect.center().y),
-                    Align2::LEFT_CENTER,
-                    item.stack_count.to_string(),
-                    fonts::mono(11.0),
+                let badge_text_anchor =
+                    project(egui::pos2(badge_rect.left() + 28.0, badge_rect.center().y));
+                let badge_angle = projected_angle(project, badge_rect.center());
+                let badge_scale = projected_scale(project, badge_rect.center());
+                let badge_galley = widgets::single_line(
+                    &grid_painter,
+                    &item.stack_count.to_string(),
+                    fonts::mono(11.0 * badge_scale),
                     Color32::WHITE,
+                    100.0,
                 );
+                grid_painter.add(egui::Shape::Text(
+                    egui::epaint::TextShape::new(badge_text_anchor, badge_galley, Color32::WHITE)
+                        .with_angle_and_anchor(badge_angle, Align2::LEFT_CENTER),
+                ));
             }
 
             // footer background: from-card to-card/50 gradient with rounded bottom corners
@@ -953,63 +987,72 @@ impl PrototypeApp {
             );
             let footer_bottom =
                 Color32::from_rgba_unmultiplied(card_bg.r(), card_bg.g(), card_bg.b(), 128);
-            widgets::fill_rounded(&grid_painter, footer_rect, tokens::RADIUS_XL, footer_bottom);
-            let radius = tokens::RADIUS_XL;
-            let gradient_rect = Rect::from_min_max(
-                footer_rect.min,
-                egui::pos2(
-                    footer_rect.right(),
-                    (footer_rect.bottom() - radius).max(footer_rect.top()),
-                ),
+            widgets::projected_rounded_rect_corners(
+                &grid_painter,
+                footer_rect,
+                tokens::RADIUS_XL,
+                [false, false, true, true],
+                card_bg,
+                footer_bottom,
+                project,
             );
-            widgets::vertical_gradient(&grid_painter, gradient_rect, card_bg, footer_bottom);
 
             // filename + note icon + size badge
+            let footer_center = footer_rect.center();
+            let footer_angle = projected_angle(project, footer_center);
+            let footer_scale = projected_scale(project, footer_center);
+            let name_color = theme.fg().gamma_multiply(0.92);
+            let name_anchor = project(egui::pos2(footer_rect.left() + 16.0, footer_center.y));
             let name_galley = widgets::single_line(
                 &grid_painter,
                 &item.name,
-                fonts::bold(14.0),
-                theme.fg().gamma_multiply(0.92),
-                footer_rect.width() - 92.0,
+                fonts::bold(14.0 * footer_scale),
+                name_color,
+                (footer_rect.width() - 92.0) * footer_scale,
             );
-            grid_painter.galley(
-                egui::pos2(
-                    footer_rect.left() + 16.0,
-                    footer_rect.center().y - name_galley.size().y / 2.0,
-                ),
-                name_galley,
-                theme.fg().gamma_multiply(0.92),
-            );
+            grid_painter.add(egui::Shape::Text(
+                egui::epaint::TextShape::new(name_anchor, name_galley, name_color)
+                    .with_angle_and_anchor(footer_angle, Align2::LEFT_CENTER),
+            ));
             let has_note = self
                 .notes
                 .get(&item.rel_path)
                 .map(|note| !note.trim().is_empty())
                 .unwrap_or(false);
             if has_note {
-                self.paint_icon(
+                self.paint_icon_projected(
                     ctx,
                     &grid_painter,
                     "StickyNote",
                     Rect::from_center_size(
-                        egui::pos2(footer_rect.right() - 80.0, footer_rect.center().y),
+                        egui::pos2(footer_rect.right() - 80.0, footer_center.y),
                         Vec2::splat(13.0),
                     ),
                     Color32::from_rgb(217, 119, 6),
+                    project,
                 );
             }
             let badge_rect = Rect::from_center_size(
-                egui::pos2(footer_rect.right() - 40.0, footer_rect.center().y),
+                egui::pos2(footer_rect.right() - 40.0, footer_center.y),
                 Vec2::new(52.0, 20.0),
             );
-            widgets::fill_rounded(&grid_painter, badge_rect, 6.0, theme.muted());
-            grid_painter.text(
-                badge_rect.center(),
-                Align2::CENTER_CENTER,
-                format_size(item.size),
-                fonts::mono(11.0),
-                theme.fg().gamma_multiply(0.7),
+            widgets::projected_rounded_rect(&grid_painter, badge_rect, 6.0, theme.muted(), project);
+            let size_anchor = project(badge_rect.center());
+            let size_angle = projected_angle(project, badge_rect.center());
+            let size_scale = projected_scale(project, badge_rect.center());
+            let size_color = theme.fg().gamma_multiply(0.7);
+            let size_galley = widgets::single_line(
+                &grid_painter,
+                &format_size(item.size),
+                fonts::mono(11.0 * size_scale),
+                size_color,
+                100.0,
             );
-            widgets::stroke_rounded(
+            grid_painter.add(egui::Shape::Text(
+                egui::epaint::TextShape::new(size_anchor, size_galley, size_color)
+                    .with_angle_and_anchor(size_angle, Align2::CENTER_CENTER),
+            ));
+            widgets::projected_rounded_rect_stroke(
                 &grid_painter,
                 draw_rect,
                 tokens::RADIUS_XL,
@@ -1021,6 +1064,7 @@ impl PrototypeApp {
                     theme.border()
                 },
                 if selected { 2.0 } else { 1.0 },
+                project,
             );
 
             // hover actions (right column of round buttons)
@@ -1034,7 +1078,7 @@ impl PrototypeApp {
                         image_rect.top() + 30.0 + action_index as f32 * 44.0,
                     );
                     let button_rect = Rect::from_center_size(button_center, Vec2::splat(36.0));
-                    let button_hit = button_rect.intersect(grid_rect);
+                    let button_hit = projected_bounds(project, button_rect).intersect(grid_rect);
                     if !button_hit.is_positive() {
                         continue;
                     }
@@ -1082,7 +1126,8 @@ impl PrototypeApp {
                         Color32::from_rgba_unmultiplied(0, 0, 0, (160.0 * hover_t) as u8)
                     };
                     if button_hovered {
-                        widgets::soft_shadow(&grid_painter, draw_rect, 8.0, 0.35);
+                        let projected_button = projected_bounds(project, draw_rect);
+                        widgets::soft_shadow(&grid_painter, projected_button, 8.0, 0.35);
                     } else if let (Some(blur_handle), Some(thumb_handle)) = (
                         self.thumb_blurs.get(&item.rel_path),
                         self.thumbs.get(&item.rel_path),
@@ -1099,15 +1144,22 @@ impl PrototypeApp {
                             egui::pos2(uv.left() + u0 * uv.width(), uv.top() + v0 * uv.height()),
                             egui::pos2(uv.left() + u1 * uv.width(), uv.top() + v1 * uv.height()),
                         );
-                        widgets::textured_circle(
+                        widgets::textured_circle_projected(
                             &grid_painter,
                             blur_handle.id(),
                             draw_rect,
                             blur_uv,
                             Color32::from_white_alpha(alpha),
+                            project,
                         );
                     }
-                    widgets::fill_rounded(&grid_painter, draw_rect, draw_size / 2.0, bg);
+                    widgets::projected_rounded_rect(
+                        &grid_painter,
+                        draw_rect,
+                        draw_size / 2.0,
+                        bg,
+                        project,
+                    );
                     let color = if button_hovered {
                         Color32::from_rgba_unmultiplied(
                             hover_fg.r(),
@@ -1120,12 +1172,13 @@ impl PrototypeApp {
                     } else {
                         Color32::from_rgba_unmultiplied(255, 255, 255, alpha)
                     };
-                    self.paint_icon(
+                    self.paint_icon_projected(
                         ctx,
                         &grid_painter,
                         icon,
                         Rect::from_center_size(button_center, Vec2::splat(16.0)),
                         color,
+                        project,
                     );
                     if !overlay_open
                         && !batch_bar_guard
@@ -1179,33 +1232,58 @@ impl PrototypeApp {
             if selecting {
                 let center = egui::pos2(image_rect.left() + 24.0, image_rect.top() + 24.0);
                 let radius = if selected { 13.0 } else { 12.0 };
+                let circle_rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
                 if selected {
-                    grid_painter.circle_filled(center, radius, theme.primary());
-                    grid_painter.circle_stroke(center, radius, Stroke::new(2.0, theme.primary()));
-                    self.paint_icon(
+                    widgets::projected_rounded_rect(
+                        &grid_painter,
+                        circle_rect,
+                        radius,
+                        theme.primary(),
+                        project,
+                    );
+                    widgets::projected_rounded_rect_stroke(
+                        &grid_painter,
+                        circle_rect,
+                        radius,
+                        theme.primary(),
+                        2.0,
+                        project,
+                    );
+                    self.paint_icon_projected(
                         ctx,
                         &grid_painter,
                         "Check",
                         Rect::from_center_size(center, Vec2::splat(14.0)),
                         theme.primary_fg(),
+                        project,
                     );
                 } else {
-                    grid_painter.circle_filled(center, radius, Color32::from_black_alpha(102));
-                    grid_painter.circle_stroke(
-                        center,
+                    widgets::projected_rounded_rect(
+                        &grid_painter,
+                        circle_rect,
                         radius,
-                        Stroke::new(2.0, Color32::from_white_alpha(204)),
+                        Color32::from_black_alpha(102),
+                        project,
+                    );
+                    widgets::projected_rounded_rect_stroke(
+                        &grid_painter,
+                        circle_rect,
+                        radius,
+                        Color32::from_white_alpha(204),
+                        2.0,
+                        project,
                     );
                 }
             }
 
             if selected {
-                widgets::stroke_rounded(
+                widgets::projected_rounded_rect_stroke(
                     &grid_painter,
                     draw_rect.expand(1.0),
                     tokens::RADIUS_XL + 1.0,
                     theme.primary(),
                     2.0,
+                    project,
                 );
             }
 
@@ -1676,4 +1754,34 @@ fn filter_text_edit(
             .hint_text(RichText::new(placeholder).color(theme.muted_fg())),
     );
     response.changed()
+}
+
+fn projected_angle(project: impl Fn(egui::Pos2) -> egui::Pos2, center: egui::Pos2) -> f32 {
+    let p0 = project(center);
+    let p1 = project(center + egui::vec2(1.0, 0.0));
+    (p1.y - p0.y).atan2(p1.x - p0.x)
+}
+
+fn projected_scale(project: impl Fn(egui::Pos2) -> egui::Pos2, center: egui::Pos2) -> f32 {
+    let p0 = project(center);
+    let px = project(center + egui::vec2(1.0, 0.0));
+    let py = project(center + egui::vec2(0.0, 1.0));
+    let sx = (px - p0).length();
+    let sy = (py - p0).length();
+    ((sx + sy) * 0.5).clamp(0.5, 1.5)
+}
+
+fn projected_bounds(project: impl Fn(egui::Pos2) -> egui::Pos2, rect: Rect) -> Rect {
+    let points = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ]
+    .map(project);
+    let min_x = points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+    let min_y = points.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+    let max_x = points.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+    let max_y = points.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+    Rect::from_min_max(egui::pos2(min_x, min_y), egui::pos2(max_x, max_y))
 }

@@ -90,6 +90,37 @@ impl IconCache {
             );
         }
     }
+    /// Draws an icon inside `rect` with a projected quad (for 3D-tilted cards).
+    pub fn draw_projected(
+        &mut self,
+        ctx: &Context,
+        painter: &Painter,
+        name: &str,
+        rect: Rect,
+        color: Color32,
+        project: impl Fn(egui::Pos2) -> egui::Pos2,
+    ) {
+        let side = rect.width().min(rect.height());
+        let centered = Rect::from_center_size(rect.center(), egui::vec2(side, side));
+        let px = (side * ctx.pixels_per_point()).ceil() as u16;
+        if let Some(texture) = self.texture(ctx, name, px.max(12)) {
+            crate::widgets::projected_textured_quad(
+                painter,
+                texture.id(),
+                centered,
+                Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                color,
+                project,
+            );
+        } else {
+            painter.rect_stroke(
+                centered.shrink(2.0),
+                egui::CornerRadius::same(2),
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
 }
 
 fn rasterize(svg: &str, px: u16, color: Color32) -> Option<ColorImage> {

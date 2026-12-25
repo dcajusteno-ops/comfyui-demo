@@ -56,7 +56,7 @@
 - [x] 卡片常驻轻阴影 + hover 加深；设置中心右侧标题图标与分隔线。
 - [x] 灯箱换图 paper-develop 近似（0.55s 淡入 + 1.04→1 缩放）。
 - [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；图库卡片阴影已按原项目 `shadow-sm` / hover `0 20px 25px -5px + 0 8px 10px -6px` 重做，鼠标高光已按 `bg-white/20 blur-3xl opacity-0.4` 调为 128px / 0.08；弹窗阴影已按 `shadow-lg` 重做；毛玻璃仍为近似实现）。
-- [x] 卡片图片 hover 1.10 缩放 + 3D tilt 近似（缩放改为缩小 UV 子矩形、图片矩形保持 `image_rect`，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成；透视投影 scale 限制 ≤ 1，避免近侧圆角被 `image_clip` 裁成方角）；卡片边框改到图片/底栏之后绘制。
+- [x] 卡片图片 hover 1.10 缩放 + 整卡 3D tilt（缩放改为缩小 UV 子矩形、图片矩形保持 `image_rect`，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成；整卡背景/图片/底栏/边框/文字/图标/悬浮按钮统一用同一透视投影，移除卡片整体 1.025 缩放，投影中心改为卡片中心）；卡片边框改到图片/底栏之后绘制。
 - [x] hover 按钮 backdrop-blur 近似：worker 解码缩略图时生成 16×16 模糊贴图，按钮用 `textured_circle` 采样模糊贴图后再叠 60% 黑底；悬停白底/彩色图标保持不变。
 
 ## 三、修改记录
@@ -108,3 +108,9 @@
 - `comfy-ui` 新增 `dialog_shadow`：近似 Tailwind `shadow-lg`（`0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)`）。
 - 设置中心、通用模态、管理自定义目录、外部工具/确认弹窗、提示词模板库、标签管理、提示词编辑弹窗、灵动小窗确认弹窗改用 `dialog_shadow`，替代此前偏重偏紧的 `soft_shadow`。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-47-settings-final.png`。
+
+### 第四十六切片（2026-12-26）：整卡 3D tilt
+- 用户反馈「为啥只有图片在动」：原项目 `ImageCard.vue` 的 `perspective(1000px) rotateX/rotateY` 作用在整张卡片上，Rust 之前只投影了图片。
+- `comfy-ui` 新增 `projected_rounded_rect_corners` / `projected_rounded_rect` / `projected_rounded_rect_stroke` / `textured_circle_projected` / `projected_textured_quad` / `card_shadow_projected`；`IconCache::draw_projected` 与 `paint_icon_projected` 支持投影图标。
+- 图库卡片改为整卡投影：卡片背景、图片、底栏渐变、边框、选中环、文件名/大小文字（`TextShape::with_angle_and_anchor` 旋转 + 局部缩放）、备注/叠图图标、悬浮按钮与模糊背景、选中圆点全部使用同一 `project`；移除原卡片整体 1.025 缩放，投影中心改为卡片中心，网格裁剪顶部扩展 12px 避免倾斜顶边被裁。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-57-card-tilt-left.png`、`rust-57-card-tilt-mid.png` 确认整卡（含底栏/文字/按钮/边框）随鼠标倾斜。
