@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-25`（Phase 0 完成；Phase 1 第三十八切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化 + 收藏分组/自定义目录/回收站批量 + 提示词扩展 + 灵动小窗/批次概览/连拍叠图/性能开关 + 文件夹树/自定义根目录/收藏分组导航 + 高级筛选 + 缩略图滑块 + 灯箱缩放/平移/方向键 + 图库提示词工具/助手入口 + 标签分类分组 + 折叠侧栏悬停抽屉 + 灯箱提示词复制/存模板 + 折叠侧栏自定义根目录图标与悬停抽屉 + 图库清空全部筛选 chip + 折叠侧栏标签筛选弹层 + 灯箱下载 + 灯箱右侧面板滚动与额外字段卡片 + 图库两行头部布局 + 提示词模板库弹窗 + 自动规则统计/搜索/状态筛选/多条件多动作编辑 + 图库空状态清空筛选 + 缺失图标修复 + 灯箱全屏/提示词助手单页/数据视界完整布局/个人中心独立页 + 47 个截图 flag 全量回归与真实窗口自动化验证 + 自动规则异步进度/移动弹窗非法字符自动移除/数据视界大夹具裁剪与加载更多/侧栏个人中心移到底部 + 侧栏 Go 风格文件树主导航（工作台总览/日期产出 + 收藏夹/默认目录/自定义根及子级 + 标签 + 底部个人中心/工具菜单/批量模式） + 侧栏头部对齐「灵动图库」/自定义根按年份分组/确认灵动小窗与 Go 同为单窗口切换 + 侧栏清除标签筛选按钮（展开/折叠弹层）与折叠标签弹层点击穿透修复 + 壁纸毛玻璃真实 backdrop-filter 近似（侧栏/弹窗/浮层模糊壁纸）与中文 IME/原生文件选择框真实桌面验证 + 真实鼠标点击回归修复（图库卡片命中裁剪/悬浮操作按钮/目录折叠/日期归档目录筛选/真实数据提示词加载 + 模态框/弹层点击穿透与灯箱/图库/提示词交互修复 + 全量真实鼠标审计与筛选面板/分页条穿透、下拉弹层无法选中、数据视界删除确认修复）已落地）
+最后更新：`2026-12-26`（Phase 0 完成；Phase 1 第四十九切片：首页 Hero 圆角修复 + 侧栏内存显示；第四十八切片：卡片/面板边框内磨砂 + 圆形按钮阴影 + 工具菜单点击修复；第四十七切片：内容区毛玻璃（已在第四十八切片移除）；第三十八切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化 + 收藏分组/自定义目录/回收站批量 + 提示词扩展 + 灵动小窗/批次概览/连拍叠图/性能开关 + 文件夹树/自定义根目录/收藏分组导航 + 高级筛选 + 缩略图滑块 + 灯箱缩放/平移/方向键 + 图库提示词工具/助手入口 + 标签分类分组 + 折叠侧栏悬停抽屉 + 灯箱提示词复制/存模板 + 折叠侧栏自定义根目录图标与悬停抽屉 + 图库清空全部筛选 chip + 折叠侧栏标签筛选弹层 + 灯箱下载 + 灯箱右侧面板滚动与额外字段卡片 + 图库两行头部布局 + 提示词模板库弹窗 + 自动规则统计/搜索/状态筛选/多条件多动作编辑 + 图库空状态清空筛选 + 缺失图标修复 + 灯箱全屏/提示词助手单页/数据视界完整布局/个人中心独立页 + 47 个截图 flag 全量回归与真实窗口自动化验证 + 自动规则异步进度/移动弹窗非法字符自动移除/数据视界大夹具裁剪与加载更多/侧栏个人中心移到底部 + 侧栏 Go 风格文件树主导航（工作台总览/日期产出 + 收藏夹/默认目录/自定义根及子级 + 标签 + 底部个人中心/工具菜单/批量模式） + 侧栏头部对齐「灵动图库」/自定义根按年份分组/确认灵动小窗与 Go 同为单窗口切换 + 侧栏清除标签筛选按钮（展开/折叠弹层）与折叠标签弹层点击穿透修复 + 壁纸毛玻璃真实 backdrop-filter 近似（侧栏/弹窗/浮层模糊壁纸）与中文 IME/原生文件选择框真实桌面验证 + 真实鼠标点击回归修复（图库卡片命中裁剪/悬浮操作按钮/目录折叠/日期归档目录筛选/真实数据提示词加载 + 模态框/弹层点击穿透与灯箱/图库/提示词交互修复 + 全量真实鼠标审计与筛选面板/分页条穿透、下拉弹层无法选中、数据视界删除确认修复）已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -9,6 +9,82 @@
 > 这份文档是给后续会话 / 其他 AI 的“上下文快照”：读完本文件 + `RUST_REWRITE_PLAN.md` 即可继续工作，不需要重新通读整个项目。
 >
 > **最新状态（2026-12-25，Phase 1 第三十八切片）**：第一切片完成真实数据读取；第二切片补齐回收站、标签备注、模板/词条、自定义根目录、收藏分组、设置中心与弹窗；第三切片补齐后台元数据预热与数据视界；第四切片补齐自动规则；第五切片补齐工作台总览；第六切片补齐内置文档查看器；第七切片补齐日期工作台；第八切片补齐标签管理 UI；第九切片补齐外部工具启动器与侧栏工具菜单；第十切片补齐设置中心「工具菜单」「快捷键」两个分区与侧边栏折叠；第十一切片补齐批量选择与批量操作、A/B 对比、导出；第十二切片补齐文件操作与图片动作；第十三切片补齐壁纸、个人资料与主题持久化；第十四切片补齐收藏分组管理、自定义目录编辑/排序/置顶与回收站批量操作；第十五切片补齐提示词扩展（工具链接下拉与管理弹窗、模板编辑/删除、自定义词条删除确认、清除外部导入、助手状态持久化与每页 8/12/24/48 切换）；第十六切片补齐灵动小窗、灯箱批次概览与性能开关接入；第十七切片补齐连拍叠图（图库折叠/角标、灯箱 StackFan 与 ↑/↓ 组内切换、`ui-state.json` 持久化）；第十八切片补齐文件夹树 / 自定义根目录 / 收藏分组导航、高级筛选弹层、缩略图尺寸滑块与灯箱缩放/平移/方向键/重置视图；第十九切片补齐图库提示词工具下拉与提示词助手入口、侧栏标签分类分组与滚动、折叠侧栏悬停抽屉、灯箱提示词复制/存为模板与提示词助手入口；第二十切片补齐折叠侧栏自定义根目录图标与悬停抽屉（含自定义根目录/日期归档文件夹树）；第二十一切片补齐图库「清空全部筛选」chip；第二十二切片补齐折叠侧栏标签筛选弹层（按分类分组、计数、滚动、点击筛选）；第二十三切片补齐灯箱下载按钮（复制当前图片到系统 Downloads 目录，重名追加序号）；第二十四切片补齐灯箱右侧面板滚轮滚动、滚动条与「额外字段」卡片（点击复制值）；第二十五切片将图库头部改为两行布局（标题/副标题独占一行，搜索+工具栏第二行，chips 第三行）；第二十六切片补齐提示词模板库弹窗（搜索、类型/分类筛选、添加/编辑/删除/复制、从灯箱元数据面板预填内容、工具菜单入口）；第二十七切片补齐自动规则页统计卡、搜索、状态筛选与多条件/多动作编辑；第二十八切片补齐图库空状态区分与「清空搜索和筛选」按钮，并修复缺失的 Image/ImageOff 图标（统一使用 ImageIcon）；第二十九切片完成灯箱全屏覆盖与 PromptDebug/元数据面板滚动/Tags 弹层/笔记关闭保存、提示词助手单页布局与分页/筛选/反向编辑/收藏/最近、数据视界完整布局与趋势按年/月/日切换、个人中心独立页与侧栏/滚动条/壁纸面板，并完成 47 个截图 flag 全量回归与真实窗口自动化验证；第三十切片补齐自动规则后台异步执行与实时进度卡（当前图片/当前规则/命中/更新/失败/进度条、运行中禁用「立即运行」、完成/失败刷新标签收藏笔记与扫描）、移动弹窗非法字符 `< > " | ? *` 自动移除与 2 秒提示及确认按钮禁用、数据视界时间线与节点详情滚动裁剪修复与大夹具「加载更多节点/加载更多作品」验证、侧栏个人中心移到底部（工具菜单/批量模式上方）并移除底部内存目标文案。第三十一切片将侧栏改为 Go 风格文件树主导航：固定顶部仅保留「工作台总览」「日期产出」，其下为「收藏夹」「默认目录」与自定义根目录（含子级：收藏分组 / 文件夹树 / 自定义根文件夹树，选中根时展开），数据视界/提示词助手/自动规则/内置文档统一走工具菜单；折叠态补充默认目录/收藏夹图标与悬停抽屉。第三十二切片将侧栏头部对齐 Go「灵动图库」图标与标题，自定义根目录子级改为按年份分组（日期文件夹归入年份节点，非日期文件夹保留嵌套树），并核对 Go `ShowCompactWindow` 源码确认灵动小窗与 Go 一致为单窗口尺寸/置顶/右下角吸附切换（非独立窗口）。第三十三切片补齐侧栏「清除标签筛选」按钮（展开态固定在标签区底部，折叠态标签弹层底部），并修复折叠标签弹层 backdrop 在打开当帧吞掉点击导致弹层立即关闭的问题。第三十四切片实现壁纸毛玻璃的真实 backdrop-filter 近似：`comfy-ui` 新增 `Backdrop` 线程局部状态与 `fill_glass_rounded`/`fill_glass_rounded_dim`，按屏幕对齐 UV 绘制模糊壁纸圆角 mesh（含 contain/auto 留边底色与弹窗遮罩压暗），仅作用于侧栏、弹窗、下拉/浮层，避免图库卡片逐张模糊；`proto_appearance` 在 `wallpaper.blur` 时设置 backdrop，关闭/无壁纸/灵动小窗时清除。真实桌面验证：Microsoft Pinyin 候选窗输入 `nihao` 选词保存为「你好」；原生文件框选择壁纸与 output 文件夹均成功写盘。第三十五切片根据用户真实鼠标验证反馈修复：图库卡片交互矩形裁剪到网格视口（滚动后不再遮挡顶部搜索/排序/筛选）；悬浮操作按钮在指针位于卡片/按钮内时保持悬停并支持点击兜底（收藏、打开位置、收藏分组、复制、信息、删除均可用）；侧栏目录点击已展开节点可折叠并选中父级（同时清理后代展开状态）；内置「日期归档目录」根选择时按严格日期目录过滤并排除自定义目录前缀，根节点可显示全部 3561 张归档图片；真实数据副本验证提示词页加载 24,038 条词库并按持久化 `activeSource=外部导入` 过滤为 6,816 条，与 Go 原项目一致。第三十六切片根据用户「能点的都点了并且点击后的功能正常」与「磨砂效果怎么没了」反馈，修复模态框/弹层点击穿透（标签管理/提示词模板/外部工具/收藏分组/自动规则/灵动小窗/批量确认/灯箱概览/工具菜单均注册全屏 backdrop 拦截）、顶部「灯箱」tab 空列表时打开首图、提示词页下拉重复占位项、灯箱概览按钮当帧被立即关闭、Esc 同时关闭模态框与灯箱、图库卡片/批量栏/工具菜单点击穿透（overlay_was_open 与 batch_bar_guard 守卫）、侧栏标签筛选未生效（build_query 使用 active_tag_id）；并恢复真实数据副本的壁纸毛玻璃（wallpaper.blur=true）验证。第三十七切片完成全量真实鼠标点击审计，修复筛选面板/分页条点击穿透、searchable_select/sort_dropdown 弹层 Area 尺寸导致选项无法选中、数据视界删除改为确认弹窗并刷新统计。第三十八切片真实运行原项目（Go/Wails + Vue，真实数据 14020 张）并逐页对照，记录布局/交互/视觉差距与优先级，详见 `docs/ORIGINAL_VS_RUST_AUDIT.md`。103 个测试通过（core 86 + media 4 + platform 3 + ui 8 + app 2）。Go v3.3.1 的 117 个导出方法与 42 个业务组件已全部覆盖；剩余仅最终回归、已知视觉近似项与鼠标实际交互确认。
+
+---
+
+## 0. 最新交接总结（2026-12-26，新会话先读这里）
+
+### 0.1 当前状态
+- 项目目标：将 Comfy Manager（Wails v2 + Go + Vue 3，v3.3.1）重写为低内存 Rust 原生 UI（egui + glow/OpenGL），保持 UI 布局、功能、数据格式不变。用户已确认：像素不必严格对齐，但不能布局错乱；渲染后端保持 glow，不改回 wgpu；`system_font_fallback: false`；字体 mmap。
+- 主仓库：`F:\demo\comfyui-demo-main`（origin `https://github.com/dcajusteno-ops/comfyui-demo.git`，branch `master`）。
+- Rust workspace：`F:\demo\comfy-manager-rs`（主仓库内 `comfy-manager-rs` 为 junction；在 junction 下不能跑 git，git 命令需在主仓库执行）。
+- 最新提交：`64b55cef`（首页 Hero 圆角 + 侧栏内存显示）、`0abb580f`（卡片边框内磨砂 + 圆形按钮阴影 + 工具菜单点击修复）、`c5c8859d`（上一轮内容区磨砂）。
+- 文档：`comfy-manager-rs/docs/` 与主仓库 `docs/` 已同步镜像，重点看 `PORT_DIFF_AND_TODO.md`、`RUST_REWRITE_CONTEXT.md`、`ORIGINAL_VS_RUST_AUDIT.md`、`PROJECT_SUMMARY.md`。
+
+### 0.2 本次会话完成的用户反馈
+**A. 按钮阴影问题**
+- 图库卡片悬浮圆形按钮阴影从固定 8px 改为 `draw_size / 2.0`，修复圆形按钮阴影呈方形的问题。
+- 已用真实窗口悬停「收藏」「打开文件位置」确认阴影为柔和圆形。
+
+**B. 去掉整块内容区磨砂，改为卡片/面板边框内磨砂**
+- 删除 `PrototypeApp::draw_content_glass` 及所有页面内容区整块毛玻璃，页面背景恢复默认清晰壁纸。
+- 非图片查看区卡片/面板改用 `fill_glass_rounded`：工作台总览三张统计卡（新增 `paint_glass_card`；hero 与最近更新缩略图保持默认）、数据视界 `paint_card`、个人中心 `profile_card`、提示词助手 header/library/pagination/empty/template/editor 卡片、内置文档 5 处卡片、日期工作台 header/summary/left/right/empty 卡片、自动规则 stat/progress/rule 卡片。
+- 图库图片卡片保持默认不加磨砂；设置中心/灯箱/灵动小窗/绑定页保持各自背景。
+- 已逐页真实窗口截图确认：个人中心、提示词助手、数据视界、内置文档、自动规则、日期工作台、工作台总览。
+
+**C. 工具菜单点击无反应**
+- 根因：工具菜单 popup 的 `Area` 实际 rect 未覆盖整个菜单区域，全屏 backdrop `Area` 抢走点击。
+- 修复：`draw_utility_menu` 的 popup `Area` 内加 `ui.set_min_size(popup_rect.size())`。
+- 已实测点击「设置」打开设置中心、「回收站管理」打开回收站弹窗、「提示词模板」打开提示词模板库。
+
+**D. 首页 Hero 卡片圆角**
+- 根因：Hero 背景图直接用 `painter.image` 画在方形 `hero_rect` 上，未裁剪到圆角，且是清晰原图；底部渐变也是方形，盖住底部圆角。
+- `comfy-ui` 新增 `textured_rounded_quad`（四角圆角纹理网格）与 `vertical_gradient_rounded` / `vertical_gradient_rounded_from`（圆角裁剪渐变）。
+- Hero 背景改用 `thumb_blurs` 模糊贴图（UV 0.05..0.95 近似 `scale-110`，深色 20% / 浅色 40% 不透明度）并裁剪到 `RADIUS_XL` 圆角；底部渐变圆角裁剪；卡片填充改为 `background/50` 半透明；边框在背景/渐变之后绘制；前景图保持 8px 圆角。
+- 已放大检查左上/右下角，深色/浅色主题均正常。
+
+**E. 内存显示加回来**
+- 放在侧栏底部「个人中心」按钮上方，显示 `RSS xx.x MB · 纹理 xx.x MB · N 字体`，每秒刷新；侧栏折叠时隐藏。
+- 当前 live 画面显示 `RSS 204.0 MB · 纹理 11.9 MB · 4 字体`。
+
+### 0.3 验证结果
+- `cargo fmt --all -- --check` 通过
+- `cargo clippy --workspace --all-targets -- -D warnings` 通过
+- `cargo test --workspace` 通过（103 个测试）
+- `cargo build --release -p comfy-app --bin comfy-manager-rs` 通过
+- `python target/run_all_captures.py` 47 个 flag 回归 `DONE bad= 0`
+- 真实窗口截图：`target/ui-full-shots/rust-67-button-shadow.png`、`rust-70-profile-card-glass.png`、`rust-72-toolmenu-settings-click.png`、`rust-73-prompt-card-glass.png`、`rust-74-stats-card-glass.png`、`rust-75-docs-card-glass.png`、`rust-76-rules-card-glass.png`、`rust-77-date-card-glass.png`、`rust-78-home-card-glass.png`、`rust-79-toolmenu-trash-click.png`、`rust-82-toolmenu-templates-click.png`、`rust-85-button-shadow-download.png`、`rust-88-home-hero-rounded-memory.png`、`rust-88-hero-tl.png`、`rust-88-hero-br.png`、`rust-89-final-home-hero-memory.png`
+
+### 0.4 当前运行状态
+- live app 正在运行：pid `28504`，`target/release/comfy-manager-rs.exe`，使用 `target/ui-verify-live2/app` 与 `target/ui-verify-live2/data`，启动页 `home`（工作台总览）。
+- 注意：该 live app 读取真实 output，提醒用户不要在其中执行删除/移动真实文件。
+
+### 0.5 关键修改文件
+- `crates/comfy-ui/src/widgets.rs`：新增 `textured_rounded_quad`、`vertical_gradient_rounded`、`vertical_gradient_rounded_from`
+- `crates/comfy-app/src/proto_home.rs`：Hero 圆角/模糊背景/渐变/边框；统计卡 `paint_glass_card`
+- `crates/comfy-app/src/proto_common.rs`：移除 `draw_content_glass`；侧栏底部内存显示
+- `crates/comfy-app/src/main.rs`：`texture_bytes` 改为 `pub(crate)`
+- `crates/comfy-app/src/proto_gallery.rs`：hover 按钮圆形阴影；移除内容区毛玻璃
+- `crates/comfy-app/src/proto_prompt.rs`、`proto_stats.rs`、`proto_profile.rs`、`proto_docs.rs`、`proto_date.rs`、`proto_rules.rs`：移除内容区毛玻璃，卡片改 `fill_glass_rounded`
+- `crates/comfy-app/src/proto_launcher.rs`：工具菜单 popup `ui.set_min_size(popup_rect.size())`
+
+### 0.6 约束与注意事项
+- 不要修改 `desktop-source/` 的 Go/Vue 代码，只改 `comfy-manager-rs/` 与 docs。
+- 主仓库不要 `git add .`；保留 `.trae/`、`.workbuddy/`、`target/` 未跟踪。
+- 真实 output `F:\AIimg\ComfyUI-aki-v3.2\ComfyUI\output` 绝不修改；真实模式/流程截图必须用 scratch app/data 副本。
+- 不要改回 wgpu；保持 `system_font_fallback: false`、glow-only features、mmap 字体。
+- JSON 字段名/类型保持与 Go `data/` 兼容；未知 settings 字段通过 `Settings.extra` 保留；写盘用 `store::write_json_atomic`。
+- 模态框/弹层必须注册全屏 interaction blocker；`searchable_select`/`sort_dropdown`/工具菜单 popup 的 `Area` 必须 `ui.set_min_size(popup_rect.size())` 才能避免 backdrop 抢点击。
+- 自定义模态在 `draw_modal` 里 `self.modal.take()` 后必须在绘制函数末尾把 `self.modal` 放回。
+- `egui::Area` 默认 `fade_in(true)` 会导致截图半透明，始终 `.fade_in(false)`。
+- 真实窗口自动化用 PowerShell + user32；脚本含中文需保存为 UTF-8 BOM；测试时把 app 设为 topmost；窗口 client 2160x1350、逻辑 1440x900（ppp=1.5），`rust_live_helpers.ps1` 的 `ClickRL` 按 1600x1000 映射，坐标换算需注意。
+- cargo 输出重定向到 `target/*.log`；release 构建可能超过 60s；若 build 报 `os error 5`，先杀残留 `comfy-manager-rs.exe`/`comfy-manager-rs-audit.exe`。
+- 网络偶尔 TLS 失败，push 需重试。
+
+### 0.7 后续建议
+- 功能与用户本轮反馈均已闭环，无已知阻塞。
+- 剩余主要是视觉像素级微调（毛玻璃质感、阴影/圆角细节、hover 过渡等），可继续按用户新反馈迭代。
+- 新会话开始可先读本节与第四十六至四十九切片，快速恢复上下文。
 
 ---
 
