@@ -882,28 +882,18 @@ impl PrototypeApp {
                     let scale = focal / (focal + z2);
                     egui::pos2(center.x + x1 * scale, center.y + y2 * scale)
                 };
-                let corners = [
-                    project(image_draw_rect.left_top()),
-                    project(image_draw_rect.right_top()),
-                    project(image_draw_rect.right_bottom()),
-                    project(image_draw_rect.left_bottom()),
-                ];
                 ui.scope_builder(egui::UiBuilder::new().max_rect(image_clip), |image_ui| {
                     image_ui.set_clip_rect(image_clip);
-                    widgets::textured_quad_uv(
+                    widgets::textured_rounded_top_quad(
                         image_ui.painter(),
                         thumb_id,
-                        corners,
+                        image_draw_rect,
                         uv,
+                        tokens::RADIUS_XL,
+                        project,
                         Color32::WHITE,
                     );
                 });
-                widgets::rounded_top_corner_masks(
-                    &grid_painter,
-                    image_rect,
-                    tokens::RADIUS_XL,
-                    card_bg,
-                );
             } else {
                 widgets::fill_rounded(&grid_painter, image_rect, tokens::RADIUS_XL, theme.muted());
                 self.paint_icon(

@@ -56,7 +56,7 @@
 - [x] 卡片常驻轻阴影 + hover 加深；设置中心右侧标题图标与分隔线。
 - [x] 灯箱换图 paper-develop 近似（0.55s 淡入 + 1.04→1 缩放）。
 - [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；阴影/毛玻璃仍为近似实现）。
-- [x] 卡片图片 hover 1.10 缩放 + 3D tilt 近似（按鼠标位置做透视投影，顶部圆角用遮罩恢复）；卡片边框改到图片/底栏之后绘制。
+- [x] 卡片图片 hover 1.10 缩放 + 3D tilt 近似（按鼠标位置做透视投影，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成）；卡片边框改到图片/底栏之后绘制。
 - [ ] hover 按钮 backdrop-blur 仍为近似（当前用半透明黑底）。
 
 ## 三、修改记录
@@ -85,5 +85,6 @@
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-48-gallery-hover.png`、`rust-49-settings-icons.png`、`rust-50-hover-action.png`、`rust-51-gallery-final.png`、`rust-52-lightbox-develop.png`。
 
 ### 第四十二切片（2026-12-25）
-- 卡片图片 hover 1.10 缩放 + 3D tilt 近似：按鼠标位置对图片四角做透视投影，顶部圆角用 `rounded_top_corner_masks` 恢复；卡片边框改到图片/底栏之后绘制，避免被图片覆盖。
-- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`。
+- 卡片图片 hover 1.10 缩放 + 3D tilt 近似：按鼠标位置对图片四角做透视投影；卡片边框改到图片/底栏之后绘制，避免被图片覆盖。
+- 修复用户反馈的圆角问题：最初用半透明 `card_bg` 遮罩恢复圆角，壁纸模式下遮罩透出图片导致圆角变方；改为 `textured_rounded_top_quad` 直接生成带圆角顶部的图片网格，圆角不再依赖遮罩。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`、`rust-55-card-rounded.png`。

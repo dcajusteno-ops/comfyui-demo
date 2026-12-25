@@ -829,8 +829,9 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 
 ### 2026-12-25（第四十二切片：卡片图片 hover 缩放 + 3D tilt 近似）
 
-- 卡片图片 hover 1.10 缩放 + 3D tilt 近似：按鼠标位置对图片四角做透视投影，顶部圆角用 `rounded_top_corner_masks` 恢复；卡片边框改到图片/底栏之后绘制，避免被图片覆盖。
-- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`。
+- 卡片图片 hover 1.10 缩放 + 3D tilt 近似：按鼠标位置对图片四角做透视投影；卡片边框改到图片/底栏之后绘制，避免被图片覆盖。
+- 修复用户反馈的圆角问题：最初用半透明 `card_bg` 遮罩恢复圆角，壁纸模式下遮罩透出图片导致圆角变方；改为 `textured_rounded_top_quad` 直接生成带圆角顶部的图片网格，圆角不再依赖遮罩。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`、`rust-55-card-rounded.png`。
 
 ## 7. 快速上手（新会话）
 

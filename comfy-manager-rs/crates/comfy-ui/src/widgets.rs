@@ -390,36 +390,6 @@ pub fn textured_quad(
     painter.add(egui::Shape::mesh(mesh));
 }
 
-/// Draws an image textured quad with arbitrary corners and a UV sub-rect.
-pub fn textured_quad_uv(
-    painter: &Painter,
-    texture: egui::TextureId,
-    corners: [egui::Pos2; 4],
-    uv_rect: Rect,
-    tint: Color32,
-) {
-    let mut mesh = egui::Mesh {
-        texture_id: texture,
-        ..Default::default()
-    };
-    let uvs = [
-        uv_rect.left_top(),
-        uv_rect.right_top(),
-        uv_rect.right_bottom(),
-        uv_rect.left_bottom(),
-    ];
-    for (corner, uv) in corners.iter().zip(uvs.iter()) {
-        mesh.vertices.push(egui::epaint::Vertex {
-            pos: *corner,
-            uv: *uv,
-            color: tint,
-        });
-    }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
-}
-
 /// Computes a scrollbar thumb height that never exceeds the available track.
 pub fn scrollbar_thumb_height(
     track_height: f32,
@@ -435,37 +405,74 @@ pub fn scrollbar_thumb_height(
     (track * ratio).clamp(min_height.min(track), track)
 }
 
-/// Masks the top-left and top-right corners of a scaled image with the card background.
-pub fn rounded_top_corner_masks(painter: &Painter, rect: Rect, radius: f32, color: Color32) {
-    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    if r <= 0.5 {
+/// Draws an image quad with rounded top corners and optional perspective projection.
+pub fn textured_rounded_top_quad(
+    painter: &Painter,
+    texture: egui::TextureId,
+    rect: Rect,
+    uv_rect: Rect,
+    radius: f32,
+    project: impl Fn(Pos2) -> Pos2,
+    tint: Color32,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
+    let r = radius
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0)
+        .max(0.0);
     let segments = 8usize;
-    let mut mesh = egui::Mesh::default();
-    let corner = rect.left_top();
-    let center = egui::pos2(rect.left() + r, rect.top() + r);
-    let base = mesh.vertices.len() as u32;
-    mesh.colored_vertex(corner, color);
-    for index in 0..=segments {
-        let angle =
-            std::f32::consts::PI + std::f32::consts::FRAC_PI_2 * (index as f32 / segments as f32);
-        mesh.colored_vertex(center + egui::vec2(angle.cos(), angle.sin()) * r, color);
+    let mut boundary: Vec<Pos2> = Vec::new();
+    boundary.push(rect.left_bottom());
+    boundary.push(rect.right_bottom());
+    if r > 0.5 {
+        boundary.push(egui::pos2(rect.right(), rect.top() + r));
+        let center_tr = egui::pos2(rect.right() - r, rect.top() + r);
+        for index in 1..=segments {
+            let angle = -std::f32::consts::FRAC_PI_2 * (index as f32 / segments as f32);
+            boundary.push(center_tr + egui::vec2(angle.cos(), angle.sin()) * r);
+        }
+        let center_tl = egui::pos2(rect.left() + r, rect.top() + r);
+        for index in 0..=segments {
+            let angle = -std::f32::consts::FRAC_PI_2
+                - std::f32::consts::FRAC_PI_2 * (index as f32 / segments as f32);
+            boundary.push(center_tl + egui::vec2(angle.cos(), angle.sin()) * r);
+        }
+    } else {
+        boundary.push(rect.right_top());
+        boundary.push(rect.left_top());
     }
-    for index in 0..segments {
-        mesh.add_triangle(base, base + 1 + index as u32, base + 2 + index as u32);
+    let uv_for = |pos: Pos2| -> Pos2 {
+        let u = (pos.x - rect.left()) / rect.width();
+        let v = (pos.y - rect.top()) / rect.height();
+        egui::pos2(
+            uv_rect.left() + u * uv_rect.width(),
+            uv_rect.top() + v * uv_rect.height(),
+        )
+    };
+    let mut mesh = egui::Mesh {
+        texture_id: texture,
+        ..Default::default()
+    };
+    let center = rect.center();
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: project(center),
+        uv: uv_for(center),
+        color: tint,
+    });
+    for pos in &boundary {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: project(*pos),
+            uv: uv_for(*pos),
+            color: tint,
+        });
     }
-    let corner = rect.right_top();
-    let center = egui::pos2(rect.right() - r, rect.top() + r);
-    let base = mesh.vertices.len() as u32;
-    mesh.colored_vertex(corner, color);
-    for index in 0..=segments {
-        let angle = 1.5 * std::f32::consts::PI
-            + std::f32::consts::FRAC_PI_2 * (index as f32 / segments as f32);
-        mesh.colored_vertex(center + egui::vec2(angle.cos(), angle.sin()) * r, color);
-    }
-    for index in 0..segments {
-        mesh.add_triangle(base, base + 1 + index as u32, base + 2 + index as u32);
+    let count = boundary.len() as u32;
+    for index in 0..count {
+        let a = 1 + index;
+        let b = 1 + (index + 1) % count;
+        mesh.add_triangle(0, a, b);
     }
     painter.add(egui::Shape::mesh(mesh));
 }
