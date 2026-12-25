@@ -270,6 +270,7 @@ impl PrototypeApp {
             .fixed_pos(popup_rect.min)
             .fade_in(false)
             .show(ctx, |ui| {
+                ui.set_min_size(popup_rect.size());
                 let popup_painter = ui.painter().with_clip_rect(popup_rect);
                 widgets::soft_shadow(&popup_painter, popup_rect, 14.0, 0.45);
                 widgets::fill_glass_rounded(&popup_painter, popup_rect, 12.0, theme.popover());
@@ -555,6 +556,7 @@ impl PrototypeApp {
             .fixed_pos(popup_rect.min)
             .fade_in(false)
             .show(ctx, |ui| {
+                ui.set_min_size(popup_rect.size());
                 let popup_painter = ui.painter().with_clip_rect(popup_rect);
                 widgets::soft_shadow(&popup_painter, popup_rect, 14.0, 0.45);
                 widgets::fill_glass_rounded(&popup_painter, popup_rect, 12.0, theme.popover());

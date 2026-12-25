@@ -1858,8 +1858,13 @@ impl PrototypeApp {
                 self.open_image_location(&rel_path);
             }
             Some(StatsAction::Delete(rel_path)) => {
-                self.perform_delete(ctx, &rel_path);
-                self.stats_dirty = true;
+                let name = self
+                    .all_items
+                    .iter()
+                    .find(|item| item.rel_path == rel_path)
+                    .map(|item| item.name.clone())
+                    .unwrap_or_else(|| rel_path.clone());
+                self.modal = Some(crate::Modal::ConfirmDelete { rel_path, name });
             }
             None => {}
         }

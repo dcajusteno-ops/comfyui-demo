@@ -17,7 +17,8 @@ impl PrototypeApp {
             || self.select_open.is_some()
             || self.prompt_tools_open
             || self.utility_menu_open
-            || self.batch_tag_menu.is_some();
+            || self.batch_tag_menu.is_some()
+            || self.filter_panel_open;
         let theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(area);
         if !theme.has_wallpaper {
@@ -693,17 +694,33 @@ impl PrototypeApp {
             || self.select_open.is_some()
             || self.prompt_tools_open
             || self.utility_menu_open
-            || self.batch_tag_menu.is_some();
+            || self.batch_tag_menu.is_some()
+            || self.filter_panel_open;
         let batch_bar_guard = self.selection_mode
             && ctx.input(|input| input.pointer.primary_clicked())
             && ctx
                 .input(|input| input.pointer.interact_pos())
                 .map(|pos| pos.y >= area.bottom() - 96.0 && pos.y <= area.bottom() - 32.0)
                 .unwrap_or(false);
+        let pagination_guard = ctx.input(|input| input.pointer.primary_clicked())
+            && ctx
+                .input(|input| input.pointer.interact_pos())
+                .map(|pos| {
+                    let rect = Rect::from_min_size(
+                        egui::pos2(
+                            grid_rect.right() - pad - 480.0,
+                            grid_rect.bottom() - 24.0 - 40.0,
+                        ),
+                        Vec2::new(480.0, 40.0),
+                    );
+                    rect.contains(pos)
+                })
+                .unwrap_or(false);
         let click = ctx.input(|input| input.pointer.primary_clicked())
             && !prompt_popup_click_guard
             && !overlay_open
-            && !batch_bar_guard;
+            && !batch_bar_guard
+            && !pagination_guard;
 
         if items.is_empty() {
             let has_top_filters = !self.search_query.trim().is_empty()
@@ -1037,6 +1054,7 @@ impl PrototypeApp {
                     );
                     if !overlay_open
                         && !batch_bar_guard
+                        && !pagination_guard
                         && (heart_response.clicked()
                             || (heart_hovered && click && !prompt_popup_click_guard))
                     {
@@ -1091,6 +1109,7 @@ impl PrototypeApp {
                     );
                     if !overlay_open
                         && !batch_bar_guard
+                        && !pagination_guard
                         && (button_response.clicked() || (button_hovered && click))
                         && !prompt_popup_click_guard
                     {
@@ -1179,6 +1198,7 @@ impl PrototypeApp {
 
             if !overlay_open
                 && !batch_bar_guard
+                && !pagination_guard
                 && (response.clicked() || (hovered && click))
                 && !action_clicked
                 && !prompt_popup_click_guard

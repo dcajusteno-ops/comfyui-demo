@@ -40,6 +40,7 @@ impl PrototypeApp {
             Ok(trash_name) => {
                 self.all_items.retain(|item| item.rel_path != rel_path);
                 self.home_dirty = true;
+                self.stats_dirty = true;
                 self.metadata_details.remove(rel_path);
                 self.thumbs.remove(rel_path);
                 self.thumb_requests.remove(rel_path);
