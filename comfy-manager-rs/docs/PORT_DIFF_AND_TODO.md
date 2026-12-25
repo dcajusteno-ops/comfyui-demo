@@ -56,7 +56,7 @@
 - [x] 卡片常驻轻阴影 + hover 加深；设置中心右侧标题图标与分隔线。
 - [x] 灯箱换图 paper-develop 近似（0.55s 淡入 + 1.04→1 缩放）。
 - [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；阴影/毛玻璃仍为近似实现）。
-- [x] 卡片图片 hover 1.10 缩放 + 3D tilt 近似（按鼠标位置做透视投影，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成）；卡片边框改到图片/底栏之后绘制。
+- [x] 卡片图片 hover 1.10 缩放 + 3D tilt 近似（缩放改为缩小 UV 子矩形、图片矩形保持 `image_rect`，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成；透视投影 scale 限制 ≤ 1，避免近侧圆角被 `image_clip` 裁成方角）；卡片边框改到图片/底栏之后绘制。
 - [ ] hover 按钮 backdrop-blur 仍为近似（当前用半透明黑底）。
 
 ## 三、修改记录
@@ -88,3 +88,8 @@
 - 卡片图片 hover 1.10 缩放 + 3D tilt 近似：按鼠标位置对图片四角做透视投影；卡片边框改到图片/底栏之后绘制，避免被图片覆盖。
 - 修复用户反馈的圆角问题：最初用半透明 `card_bg` 遮罩恢复圆角，壁纸模式下遮罩透出图片导致圆角变方；改为 `textured_rounded_top_quad` 直接生成带圆角顶部的图片网格，圆角不再依赖遮罩。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`、`rust-55-card-rounded.png`。
+
+### 第四十二切片补充（2026-12-25）：hover/选中卡片圆角最终修复
+- 根因：hover 时图片矩形被放大 1.10 后，圆角网格的圆角位于放大矩形的四角，超出 `image_rect` 裁剪区，被矩形 `image_clip` 裁成方角；同时 3D tilt 透视投影在近侧把圆角推到 `image_rect` 之外，同样被裁方。
+- 修复：hover 缩放改为保持 `image_rect` 不变、缩小 UV 子矩形实现 1.10 缩放；`textured_rounded_top_quad` 直接在 `image_rect` 上生成圆角顶部网格；透视投影 `scale` 限制为 `min(1.0)`，近侧不再超出裁剪区，远侧向内收缩形成 tilt。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png` 及放大裁剪 `rust-56-corner-mid.png` 确认 hover 卡片左上/右上圆角均保留。

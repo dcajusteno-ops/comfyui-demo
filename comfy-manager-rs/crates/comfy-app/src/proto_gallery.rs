@@ -847,10 +847,9 @@ impl PrototypeApp {
                 .get(&item.rel_path)
                 .map(|handle| (handle.id(), handle.resolution_vec2()));
             if let Some((thumb_id, thumb_size)) = texture {
-                let image_scale = 1.0 + 0.10 * hover_t;
-                let image_draw_rect =
-                    Rect::from_center_size(image_rect.center(), image_rect.size() * image_scale);
-                let uv = cover_uv(thumb_size, image_draw_rect.size());
+                let zoom = 1.0 + 0.10 * hover_t;
+                let uv = cover_uv(thumb_size, image_rect.size());
+                let uv = Rect::from_center_size(uv.center(), uv.size() / zoom);
                 let (nx, ny) = if hover_t > 0.01 {
                     pointer
                         .map(|p| {
@@ -871,7 +870,7 @@ impl PrototypeApp {
                 let (sin_x, cos_x) = rot_x.sin_cos();
                 let (sin_y, cos_y) = rot_y.sin_cos();
                 let focal = 1000.0;
-                let center = image_draw_rect.center();
+                let center = image_rect.center();
                 let project = |corner: egui::Pos2| -> egui::Pos2 {
                     let dx = corner.x - center.x;
                     let dy = corner.y - center.y;
@@ -879,7 +878,7 @@ impl PrototypeApp {
                     let z1 = -dx * sin_y;
                     let y2 = dy * cos_x - z1 * sin_x;
                     let z2 = dy * sin_x + z1 * cos_x;
-                    let scale = focal / (focal + z2);
+                    let scale = (focal / (focal + z2)).min(1.0);
                     egui::pos2(center.x + x1 * scale, center.y + y2 * scale)
                 };
                 ui.scope_builder(egui::UiBuilder::new().max_rect(image_clip), |image_ui| {
@@ -887,7 +886,7 @@ impl PrototypeApp {
                     widgets::textured_rounded_top_quad(
                         image_ui.painter(),
                         thumb_id,
-                        image_draw_rect,
+                        image_rect,
                         uv,
                         tokens::RADIUS_XL,
                         project,

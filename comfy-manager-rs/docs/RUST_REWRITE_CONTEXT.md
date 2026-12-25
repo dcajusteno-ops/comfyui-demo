@@ -833,6 +833,12 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 修复用户反馈的圆角问题：最初用半透明 `card_bg` 遮罩恢复圆角，壁纸模式下遮罩透出图片导致圆角变方；改为 `textured_rounded_top_quad` 直接生成带圆角顶部的图片网格，圆角不再依赖遮罩。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`、`rust-55-card-rounded.png`。
 
+### 2026-12-25（第四十二切片补充：hover/选中卡片圆角最终修复）
+
+- 根因：hover 时图片矩形被放大 1.10 后，圆角网格的圆角位于放大矩形的四角，超出 `image_rect` 裁剪区，被矩形 `image_clip` 裁成方角；同时 3D tilt 透视投影在近侧把圆角推到 `image_rect` 之外，同样被裁方。
+- 修复：hover 缩放改为保持 `image_rect` 不变、缩小 UV 子矩形实现 1.10 缩放；`textured_rounded_top_quad` 直接在 `image_rect` 上生成圆角顶部网格；透视投影 `scale` 限制为 `min(1.0)`，近侧不再超出裁剪区，远侧向内收缩形成 tilt。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png` 及放大裁剪 `rust-56-corner-mid.png` 确认 hover 卡片左上/右上圆角均保留。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
