@@ -54,6 +54,9 @@ pub enum WorkerEvent {
         height: u32,
         rgba: Vec<u8>,
         accent: [u8; 3],
+        blur_width: u32,
+        blur_height: u32,
+        blur_rgba: Vec<u8>,
     },
     ThumbFailed {
         rel_path: String,
@@ -255,12 +258,16 @@ impl WorkerState {
                 match result {
                     Ok(decoded) => {
                         let accent = average_accent(&decoded.rgba);
+                        let blur = blur_thumbnail(&decoded.rgba, decoded.width, decoded.height, 16);
                         let _ = tx.send(WorkerEvent::ThumbReady {
                             rel_path,
                             width: decoded.width,
                             height: decoded.height,
                             rgba: decoded.rgba,
                             accent,
+                            blur_width: 16,
+                            blur_height: 16,
+                            blur_rgba: blur,
                         });
                     }
                     Err(error) => {
@@ -499,4 +506,58 @@ fn average_accent(rgba: &[u8]) -> [u8; 3] {
         (sum[1] / count) as u8,
         (sum[2] / count) as u8,
     ]
+}
+
+fn blur_thumbnail(rgba: &[u8], width: u32, height: u32, size: u32) -> Vec<u8> {
+    let size = size.max(1);
+    let mut out = vec![0u8; (size * size * 4) as usize];
+    if width == 0 || height == 0 || rgba.len() < (width * height * 4) as usize {
+        return out;
+    }
+    for by in 0..size {
+        for bx in 0..size {
+            let x0 = bx * width / size;
+            let x1 = (((bx + 1) * width / size).max(x0 + 1)).min(width);
+            let y0 = by * height / size;
+            let y1 = (((by + 1) * height / size).max(y0 + 1)).min(height);
+            let mut sum = [0u64; 4];
+            let mut count = 0u64;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let idx = ((y * width + x) * 4) as usize;
+                    for channel in 0..4 {
+                        sum[channel] += rgba[idx + channel] as u64;
+                    }
+                    count += 1;
+                }
+            }
+            let idx = ((by * size + bx) * 4) as usize;
+            for channel in 0..4 {
+                out[idx + channel] = (sum[channel] / count.max(1)) as u8;
+            }
+        }
+    }
+    let mut blurred = out.clone();
+    for by in 0..size {
+        for bx in 0..size {
+            let mut sum = [0u32; 4];
+            let mut count = 0u32;
+            for dy in -1i32..=1 {
+                for dx in -1i32..=1 {
+                    let x = (bx as i32 + dx).clamp(0, size as i32 - 1) as u32;
+                    let y = (by as i32 + dy).clamp(0, size as i32 - 1) as u32;
+                    let idx = ((y * size + x) * 4) as usize;
+                    for channel in 0..4 {
+                        sum[channel] += out[idx + channel] as u32;
+                    }
+                    count += 1;
+                }
+            }
+            let idx = ((by * size + bx) * 4) as usize;
+            for channel in 0..4 {
+                blurred[idx + channel] = (sum[channel] / count.max(1)) as u8;
+            }
+        }
+    }
+    blurred
 }

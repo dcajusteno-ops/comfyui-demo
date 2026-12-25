@@ -1083,6 +1083,29 @@ impl PrototypeApp {
                     };
                     if button_hovered {
                         widgets::soft_shadow(&grid_painter, draw_rect, 8.0, 0.35);
+                    } else if let (Some(blur_handle), Some(thumb_handle)) = (
+                        self.thumb_blurs.get(&item.rel_path),
+                        self.thumbs.get(&item.rel_path),
+                    ) {
+                        let zoom = 1.0 + 0.10 * hover_t;
+                        let uv = cover_uv(thumb_handle.resolution_vec2(), image_rect.size());
+                        let uv = Rect::from_center_size(uv.center(), uv.size() / zoom);
+                        let half = draw_size / 2.0;
+                        let u0 = (button_center.x - half - image_rect.left()) / image_rect.width();
+                        let v0 = (button_center.y - half - image_rect.top()) / image_rect.height();
+                        let u1 = (button_center.x + half - image_rect.left()) / image_rect.width();
+                        let v1 = (button_center.y + half - image_rect.top()) / image_rect.height();
+                        let blur_uv = Rect::from_min_max(
+                            egui::pos2(uv.left() + u0 * uv.width(), uv.top() + v0 * uv.height()),
+                            egui::pos2(uv.left() + u1 * uv.width(), uv.top() + v1 * uv.height()),
+                        );
+                        widgets::textured_circle(
+                            &grid_painter,
+                            blur_handle.id(),
+                            draw_rect,
+                            blur_uv,
+                            Color32::from_white_alpha(alpha),
+                        );
                     }
                     widgets::fill_rounded(&grid_painter, draw_rect, draw_size / 2.0, bg);
                     let color = if button_hovered {

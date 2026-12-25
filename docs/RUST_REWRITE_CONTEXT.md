@@ -839,6 +839,12 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 修复：hover 缩放改为保持 `image_rect` 不变、缩小 UV 子矩形实现 1.10 缩放；`textured_rounded_top_quad` 直接在 `image_rect` 上生成圆角顶部网格；透视投影 `scale` 限制为 `min(1.0)`，近侧不再超出裁剪区，远侧向内收缩形成 tilt。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png` 及放大裁剪 `rust-56-corner-mid.png` 确认 hover 卡片左上/右上圆角均保留。
 
+### 2026-12-25（第四十三切片：hover 按钮 backdrop-blur 近似）
+
+- worker 解码缩略图时额外生成 16×16 模糊贴图（盒式降采样 + 3×3 模糊），随 `ThumbReady` 传给 UI，存入 `thumb_blurs`；删除/清缓存时同步清理。
+- `comfy-ui` 新增 `textured_circle`；图库 hover 按钮在非悬停态先用模糊贴图按按钮区域 UV 绘制圆形背景，再叠 60% 黑底，近似原项目 `bg-black/60 backdrop-blur-md`；悬停白底/彩色图标、滑入、阴影、按压保持不变。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png`、放大裁剪 `rust-57-hover-buttons.png` 确认按钮内背景已模糊。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

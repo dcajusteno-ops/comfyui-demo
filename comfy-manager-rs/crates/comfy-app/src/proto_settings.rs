@@ -1636,6 +1636,7 @@ impl PrototypeApp {
             1 => match clear_preview_cache(&self.data_dir) {
                 Ok(result) => {
                     self.thumbs.clear();
+                    self.thumb_blurs.clear();
                     self.thumb_accents.clear();
                     self.preview = None;
                     self.thumb_failed.clear();

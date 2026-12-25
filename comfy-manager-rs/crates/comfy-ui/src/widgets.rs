@@ -477,6 +477,54 @@ pub fn textured_rounded_top_quad(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// Draws a textured circle (used for backdrop-blur approximations on round controls).
+pub fn textured_circle(
+    painter: &Painter,
+    texture: egui::TextureId,
+    rect: Rect,
+    uv_rect: Rect,
+    tint: Color32,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let center = rect.center();
+    let radius = rect.width().min(rect.height()) / 2.0;
+    let segments = 24usize;
+    let uv_for = |pos: Pos2| -> Pos2 {
+        let u = (pos.x - rect.left()) / rect.width();
+        let v = (pos.y - rect.top()) / rect.height();
+        egui::pos2(
+            uv_rect.left() + u * uv_rect.width(),
+            uv_rect.top() + v * uv_rect.height(),
+        )
+    };
+    let mut mesh = egui::Mesh {
+        texture_id: texture,
+        ..Default::default()
+    };
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: center,
+        uv: uv_for(center),
+        color: tint,
+    });
+    for index in 0..segments {
+        let angle = std::f32::consts::TAU * (index as f32 / segments as f32);
+        let pos = center + egui::vec2(angle.cos(), angle.sin()) * radius;
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv: uv_for(pos),
+            color: tint,
+        });
+    }
+    for index in 0..segments {
+        let a = 1 + index as u32;
+        let b = 1 + ((index + 1) % segments) as u32;
+        mesh.add_triangle(0, a, b);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// Draws a mirror reflection directly below `source_rect`, fading to transparent.
 /// Uses the bottom `height / source_rect.height()` slice of the texture flipped vertically.
 pub fn reflection_quad(

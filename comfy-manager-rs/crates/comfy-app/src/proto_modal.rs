@@ -43,6 +43,7 @@ impl PrototypeApp {
                 self.stats_dirty = true;
                 self.metadata_details.remove(rel_path);
                 self.thumbs.remove(rel_path);
+                self.thumb_blurs.remove(rel_path);
                 self.thumb_accents.remove(rel_path);
                 self.thumb_requests.remove(rel_path);
                 self.thumb_failed.remove(rel_path);

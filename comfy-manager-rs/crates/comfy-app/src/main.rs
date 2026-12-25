@@ -2045,6 +2045,7 @@ pub struct PrototypeApp {
     pub model_options: Vec<String>,
     pub lora_options: Vec<String>,
     pub thumbs: HashMap<String, egui::TextureHandle>,
+    pub thumb_blurs: HashMap<String, egui::TextureHandle>,
     pub thumb_accents: HashMap<String, Color32>,
     pub thumb_requests: HashSet<String>,
     pub thumb_failed: HashSet<String>,
@@ -2457,6 +2458,7 @@ impl PrototypeApp {
             model_options: Vec::new(),
             lora_options: Vec::new(),
             thumbs: HashMap::new(),
+            thumb_blurs: HashMap::new(),
             thumb_accents: HashMap::new(),
             thumb_requests: HashSet::new(),
             thumb_failed: HashSet::new(),
@@ -3215,6 +3217,9 @@ impl PrototypeApp {
                 height,
                 rgba,
                 accent,
+                blur_width,
+                blur_height,
+                blur_rgba,
             } => {
                 self.thumb_requests.remove(&rel_path);
                 if !self.needed_rel(&rel_path) {
@@ -3229,11 +3234,21 @@ impl PrototypeApp {
                     image,
                     egui::TextureOptions::LINEAR,
                 );
+                let blur_image = egui::ColorImage::from_rgba_unmultiplied(
+                    [blur_width as usize, blur_height as usize],
+                    &blur_rgba,
+                );
+                let blur_handle = ctx.load_texture(
+                    format!("thumb-blur:{rel_path}"),
+                    blur_image,
+                    egui::TextureOptions::LINEAR,
+                );
                 self.thumb_accents.insert(
                     rel_path.clone(),
                     Color32::from_rgb(accent[0], accent[1], accent[2]),
                 );
-                self.thumbs.insert(rel_path, handle);
+                self.thumbs.insert(rel_path.clone(), handle);
+                self.thumb_blurs.insert(rel_path, blur_handle);
                 ctx.request_repaint();
             }
             WorkerEvent::ThumbFailed { rel_path, error } => {
