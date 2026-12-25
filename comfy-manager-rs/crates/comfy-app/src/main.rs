@@ -2734,6 +2734,15 @@ impl PrototypeApp {
             && (self.gallery_root_label.trim().is_empty() || self.gallery_root_label == "默认目录");
         let mut excluded_prefixes = Vec::new();
         let mut exclude_strict_date_folders = false;
+        let mut only_strict_date_folders = false;
+        let archive_root = self
+            .custom_roots
+            .iter()
+            .find(|root| root.enabled && root.id == "builtin-date-archive");
+        let archive_active = !self.favorites_only
+            && archive_root
+                .map(|root| self.gallery_root_label == root.name)
+                .unwrap_or(false);
         if default_root {
             for root in self
                 .custom_roots
@@ -2745,10 +2754,20 @@ impl PrototypeApp {
                     excluded_prefixes.push(prefix);
                 }
             }
-            exclude_strict_date_folders = self
+            exclude_strict_date_folders = archive_root.is_some();
+        }
+        if archive_active {
+            only_strict_date_folders = true;
+            for root in self
                 .custom_roots
                 .iter()
-                .any(|root| root.enabled && root.id == "builtin-date-archive");
+                .filter(|root| root.enabled && root.id != "builtin-date-archive")
+            {
+                let prefix = normalize_rel_path(&root.path);
+                if !prefix.is_empty() {
+                    excluded_prefixes.push(prefix);
+                }
+            }
         }
         PageQuery {
             sort_by: sort_by.to_owned(),
@@ -2774,6 +2793,7 @@ impl PrototypeApp {
             filter_min_height: self.filter_min_h.trim().parse::<u32>().ok(),
             excluded_prefixes,
             exclude_strict_date_folders,
+            only_strict_date_folders,
         }
     }
 

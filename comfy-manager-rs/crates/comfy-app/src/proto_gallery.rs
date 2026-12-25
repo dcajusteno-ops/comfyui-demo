@@ -796,9 +796,14 @@ impl PrototypeApp {
             }
 
             self.request_thumb(ctx, &item.rel_path);
+            let card_hit = card_rect.intersect(grid_rect);
+            if !card_hit.is_positive() {
+                continue;
+            }
             let id = Id::unique(("gallery-card", &item.rel_path));
-            let response = ui.interact(card_rect, id, Sense::click());
-            let hovered = response.hovered();
+            let response = ui.interact(card_hit, id, Sense::click());
+            let pointer_in_card = pointer.map(|p| card_hit.contains(p)).unwrap_or(false);
+            let hovered = response.hovered() || pointer_in_card;
             if hovered {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
@@ -976,36 +981,45 @@ impl PrototypeApp {
                     egui::pos2(image_rect.left() + 12.0, image_rect.top() + 12.0),
                     Vec2::splat(26.0),
                 );
-                let heart_response = ui.interact(
-                    heart_rect,
-                    Id::unique(("gallery-fav", &item.rel_path)),
-                    Sense::click(),
-                );
-                if heart_response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                widgets::fill_rounded(
-                    &grid_painter,
-                    heart_rect,
-                    13.0,
-                    Color32::from_black_alpha((110.0 * if favorite { 1.0 } else { hover_t }) as u8),
-                );
-                let heart_color = if favorite {
-                    Color32::from_rgb(248, 113, 113)
-                } else {
-                    Color32::from_white_alpha((255.0 * hover_t) as u8)
-                };
-                self.paint_icon(
-                    ctx,
-                    &grid_painter,
-                    "Heart",
-                    Rect::from_center_size(heart_rect.center(), Vec2::splat(14.0)),
-                    heart_color,
-                );
-                if heart_response.clicked() {
-                    self.toggle_favorite(&item.rel_path);
-                    action_clicked = true;
-                    ctx.request_repaint();
+                let heart_hit = heart_rect.intersect(grid_rect);
+                if heart_hit.is_positive() {
+                    let heart_response = ui.interact(
+                        heart_hit,
+                        Id::unique(("gallery-fav", &item.rel_path)),
+                        Sense::click(),
+                    );
+                    let heart_hovered = heart_response.hovered()
+                        || pointer.map(|p| heart_hit.contains(p)).unwrap_or(false);
+                    if heart_hovered {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    widgets::fill_rounded(
+                        &grid_painter,
+                        heart_rect,
+                        13.0,
+                        Color32::from_black_alpha(
+                            (110.0 * if favorite { 1.0 } else { hover_t }) as u8,
+                        ),
+                    );
+                    let heart_color = if favorite {
+                        Color32::from_rgb(248, 113, 113)
+                    } else {
+                        Color32::from_white_alpha((255.0 * hover_t) as u8)
+                    };
+                    self.paint_icon(
+                        ctx,
+                        &grid_painter,
+                        "Heart",
+                        Rect::from_center_size(heart_rect.center(), Vec2::splat(14.0)),
+                        heart_color,
+                    );
+                    if heart_response.clicked()
+                        || (heart_hovered && click && !prompt_popup_click_guard)
+                    {
+                        self.toggle_favorite(&item.rel_path);
+                        action_clicked = true;
+                        ctx.request_repaint();
+                    }
                 }
             }
 
@@ -1019,12 +1033,18 @@ impl PrototypeApp {
                         image_rect.top() + 30.0 + action_index as f32 * 44.0,
                     );
                     let button_rect = Rect::from_center_size(button_center, Vec2::splat(36.0));
+                    let button_hit = button_rect.intersect(grid_rect);
+                    if !button_hit.is_positive() {
+                        continue;
+                    }
                     let button_response = ui.interact(
-                        button_rect,
+                        button_hit,
                         Id::unique(("gallery-action", &item.rel_path, action_index)),
                         Sense::click(),
                     );
-                    if button_response.hovered() {
+                    let button_hovered = button_response.hovered()
+                        || pointer.map(|p| button_hit.contains(p)).unwrap_or(false);
+                    if button_hovered {
                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     widgets::fill_rounded(
@@ -1045,7 +1065,9 @@ impl PrototypeApp {
                         Rect::from_center_size(button_center, Vec2::splat(16.0)),
                         color,
                     );
-                    if button_response.clicked() && !prompt_popup_click_guard {
+                    if (button_response.clicked() || (button_hovered && click))
+                        && !prompt_popup_click_guard
+                    {
                         action_clicked = true;
                         match *icon {
                             "Heart" => {

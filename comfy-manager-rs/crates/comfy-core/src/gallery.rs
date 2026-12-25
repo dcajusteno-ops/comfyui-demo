@@ -120,6 +120,7 @@ pub struct PageQuery {
     pub filter_min_height: Option<u32>,
     pub excluded_prefixes: Vec<String>,
     pub exclude_strict_date_folders: bool,
+    pub only_strict_date_folders: bool,
 }
 
 impl Default for PageQuery {
@@ -148,6 +149,7 @@ impl Default for PageQuery {
             filter_min_height: None,
             excluded_prefixes: Vec::new(),
             exclude_strict_date_folders: false,
+            only_strict_date_folders: false,
         }
     }
 }
@@ -357,12 +359,16 @@ pub fn matches_query(
     {
         return false;
     }
-    if query.exclude_strict_date_folders {
+    if query.exclude_strict_date_folders || query.only_strict_date_folders {
         let folder = normalized_rel_path
             .rsplit_once('/')
             .map(|(folder, _)| folder)
             .unwrap_or("");
-        if is_strict_date_folder(folder) {
+        let strict_date = is_strict_date_folder(folder);
+        if query.exclude_strict_date_folders && strict_date {
+            return false;
+        }
+        if query.only_strict_date_folders && !strict_date {
             return false;
         }
     }
@@ -1313,6 +1319,54 @@ mod tests {
             ..PageQuery::default()
         };
         assert_eq!(paginate(&images, &prefix_only, &context).total, 2);
+    }
+
+    #[test]
+    fn archive_root_only_includes_strict_date_folders() {
+        let context = PageFilterContext {
+            favorites: &[],
+            image_tags: &Default::default(),
+            tags: &[],
+            notes: &Default::default(),
+        };
+        let images = vec![
+            sample_image(
+                "extras/outside/extra_shot.png",
+                "extra_shot.png",
+                "2026-12-23T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "output/2026-12-20/ComfyUI_00004_.png",
+                "ComfyUI_00004_.png",
+                "2026-12-20T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "output/多人/ComfyUI_00005_.png",
+                "ComfyUI_00005_.png",
+                "2026-12-20T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "2026-12-22/ComfyUI_00006_.png",
+                "ComfyUI_00006_.png",
+                "2026-12-22T10:00:00Z",
+                1,
+            ),
+            sample_image(
+                "stray_root.png",
+                "stray_root.png",
+                "2026-12-23T10:00:00Z",
+                1,
+            ),
+        ];
+        let archive = PageQuery {
+            excluded_prefixes: vec!["output/多人".into()],
+            only_strict_date_folders: true,
+            ..PageQuery::default()
+        };
+        assert_eq!(paginate(&images, &archive, &context).total, 2);
     }
 
     #[test]

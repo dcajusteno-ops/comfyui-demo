@@ -191,7 +191,11 @@ impl PrototypeApp {
         self.reset_selection();
         self.favorites_only = false;
         self.favorite_group_filter.clear();
-        self.scope_rel_path = normalize_rel_path(&root.path);
+        self.scope_rel_path = if root.id == "builtin-date-archive" {
+            String::new()
+        } else {
+            normalize_rel_path(&root.path)
+        };
         self.gallery_root_label = root.name.clone();
         self.gallery_sub_label.clear();
         self.page = 1;
@@ -281,6 +285,18 @@ impl PrototypeApp {
         let tree_painter = ui.painter().with_clip_rect(tree_rect);
         let mut clicked: Option<(String, String)> = None;
         let mut toggled: Option<String> = None;
+        let mut collapsed: Option<Vec<String>> = None;
+        fn collect_tree_keys(nodes: &[FolderNode], out: &mut Vec<String>) {
+            for node in nodes {
+                let key = if node.rel_path.is_empty() {
+                    node.name.clone()
+                } else {
+                    node.rel_path.clone()
+                };
+                out.push(key);
+                collect_tree_keys(&node.children, out);
+            }
+        }
         for (index, (depth, node)) in flat.iter().enumerate() {
             let y = tree_rect.top() + index as f32 * row_h - self.sidebar_tree_scroll;
             let row = Rect::from_min_size(
@@ -352,12 +368,27 @@ impl PrototypeApp {
             if response.clicked() {
                 if node.rel_path.is_empty() {
                     toggled = Some(key);
+                } else if !node.children.is_empty() && expanded {
+                    let mut keys = vec![key.clone()];
+                    collect_tree_keys(&node.children, &mut keys);
+                    collapsed = Some(keys);
+                    let parent = node
+                        .rel_path
+                        .rsplit_once('/')
+                        .map(|(parent, _)| parent.to_owned())
+                        .unwrap_or_default();
+                    clicked = Some((root_label.to_owned(), parent));
                 } else {
                     clicked = Some((root_label.to_owned(), node.rel_path.clone()));
                     if !node.children.is_empty() {
                         toggled = Some(key);
                     }
                 }
+            }
+        }
+        if let Some(keys) = collapsed {
+            for key in keys {
+                self.expanded_folders.remove(&key);
             }
         }
         if let Some(key) = toggled {
