@@ -3071,6 +3071,11 @@ impl PrototypeApp {
         let Some(confirm) = self.compact_confirm.clone() else {
             return;
         };
+        ui.interact(
+            area,
+            egui::Id::unique("compact-confirm-backdrop"),
+            Sense::click(),
+        );
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, 0.0, Color32::from_black_alpha(150));
         let card_w = (area.width() - 32.0).min(320.0);

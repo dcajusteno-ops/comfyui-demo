@@ -387,6 +387,11 @@ impl PrototypeApp {
             return;
         };
         let theme = self.theme.clone();
+        ui.interact(
+            full,
+            egui::Id::unique("launcher-modal-backdrop"),
+            Sense::click(),
+        );
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(920.0, 620.0));
@@ -1405,6 +1410,21 @@ impl PrototypeApp {
         let top = (bottom - height).max(screen.top() + 52.0);
         let popup_rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(width, height));
         let mut action: Option<String> = None;
+        let mut backdrop_clicked = false;
+        egui::Area::new(Id::unique("utility-menu-backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(screen.size(), Sense::click());
+                if response.clicked() {
+                    backdrop_clicked = true;
+                }
+            });
+        if backdrop_clicked {
+            self.utility_menu_open = false;
+            return;
+        }
         egui::Area::new(Id::unique("utility-menu-popup"))
             .order(egui::Order::Foreground)
             .fade_in(false)

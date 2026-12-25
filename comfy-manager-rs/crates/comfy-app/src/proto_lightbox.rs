@@ -112,7 +112,8 @@ impl PrototypeApp {
             self.gate = self.lightbox_return;
             return;
         }
-        if ctx.input(|input| input.key_pressed(Key::Escape)) {
+        let modal_open = self.modal.is_some() || self.prompt_template_dialog_open;
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::Escape)) {
             if self.lightbox_tags_open {
                 self.lightbox_tags_open = false;
                 return;
@@ -126,24 +127,24 @@ impl PrototypeApp {
             self.preview = None;
             return;
         }
-        if ctx.input(|input| input.key_pressed(Key::Space)) {
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::Space)) {
             self.lightbox_overview_open = !self.lightbox_overview_open;
             self.lightbox_overview_scroll = 0.0;
             self.lightbox_tags_open = false;
         }
-        if ctx.input(|input| input.key_pressed(Key::ArrowRight)) {
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::ArrowRight)) {
             self.lightbox_step(1);
         }
-        if ctx.input(|input| input.key_pressed(Key::ArrowLeft)) {
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::ArrowLeft)) {
             self.lightbox_step(-1);
         }
-        if ctx.input(|input| input.key_pressed(Key::ArrowUp)) {
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::ArrowUp)) {
             self.lightbox_stack_step(-1);
         }
-        if ctx.input(|input| input.key_pressed(Key::ArrowDown)) {
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::ArrowDown)) {
             self.lightbox_stack_step(1);
         }
-        if ctx.input(|input| input.key_pressed(Key::Num0) && input.modifiers.ctrl) {
+        if !modal_open && ctx.input(|input| input.key_pressed(Key::Num0) && input.modifiers.ctrl) {
             self.reset_lightbox_zoom();
         }
         self.lightbox_index = self.lightbox_index.min(self.lightbox_items.len() - 1);
@@ -174,6 +175,7 @@ impl PrototypeApp {
         let viewer_right = (panel_left - 16.0).max(area.left() + 320.0);
         let viewer_rect = Rect::from_min_max(area.min, egui::pos2(viewer_right, area.bottom()));
         let show_filmstrip = self.lightbox_items.len() > 1;
+        let mut overview_just_opened = false;
         let filmstrip_h = if show_filmstrip { 56.0 } else { 0.0 };
         let filmstrip_rect = Rect::from_min_max(
             egui::pos2(area.left(), area.bottom() - filmstrip_h),
@@ -251,7 +253,7 @@ impl PrototypeApp {
             0.16,
         );
 
-        let mut blocked = self.lightbox_tags_open || self.lightbox_overview_open;
+        let mut blocked = self.lightbox_tags_open || self.lightbox_overview_open || modal_open;
         let assigned: Vec<String> = self
             .image_tags
             .get(&item.rel_path)
@@ -1024,7 +1026,11 @@ impl PrototypeApp {
                 .map(|value| value.clicked())
                 .unwrap_or(false)
             {
+                let was_open = self.lightbox_overview_open;
                 self.lightbox_overview_open = !self.lightbox_overview_open;
+                if self.lightbox_overview_open && !was_open {
+                    overview_just_opened = true;
+                }
                 self.lightbox_overview_scroll = 0.0;
                 self.lightbox_tags_open = false;
             }
@@ -1143,7 +1149,7 @@ impl PrototypeApp {
             );
         }
 
-        if self.lightbox_overview_open {
+        if self.lightbox_overview_open && !overview_just_opened {
             self.draw_lightbox_overview(ctx, ui, area);
         }
     }
@@ -2811,6 +2817,11 @@ impl PrototypeApp {
             }
             LightboxOverviewMode::Stack => "当前连拍组".to_owned(),
         };
+        ui.interact(
+            area,
+            Id::unique("lightbox-overview-backdrop"),
+            Sense::click(),
+        );
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, 0.0, Color32::from_black_alpha(252));
         let header = Rect::from_min_size(area.min, Vec2::new(area.width(), 64.0));

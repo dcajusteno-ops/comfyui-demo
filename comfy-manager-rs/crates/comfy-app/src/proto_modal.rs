@@ -505,6 +505,7 @@ impl PrototypeApp {
         }
         let theme = self.theme.clone();
         let full = ctx.content_rect();
+        ui.interact(full, egui::Id::unique("modal-backdrop"), Sense::click());
         ui.painter()
             .rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card_w = 440.0;

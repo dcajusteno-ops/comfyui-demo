@@ -130,6 +130,11 @@ impl PrototypeApp {
             return;
         };
         let theme = self.theme.clone();
+        ui.interact(
+            full,
+            egui::Id::unique("manage-modal-backdrop"),
+            Sense::click(),
+        );
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(560.0, 660.0));
@@ -653,6 +658,11 @@ impl PrototypeApp {
             return;
         };
         let theme = self.theme.clone();
+        ui.interact(
+            full,
+            egui::Id::unique("manage-modal-backdrop"),
+            Sense::click(),
+        );
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(560.0, 560.0));

@@ -3155,6 +3155,11 @@ impl PrototypeApp {
             return;
         };
         let theme = self.theme.clone();
+        ui.interact(
+            full,
+            egui::Id::unique("prompt-links-backdrop"),
+            Sense::click(),
+        );
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(full.center(), Vec2::new(520.0, 600.0));

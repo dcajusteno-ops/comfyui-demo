@@ -241,7 +241,10 @@ impl PrototypeApp {
             return None;
         }
 
-        let mut entries: Vec<(String, String)> = vec![(String::new(), placeholder.to_owned())];
+        let mut entries: Vec<(String, String)> = Vec::new();
+        if !placeholder.is_empty() && !options.iter().any(|option| option == placeholder) {
+            entries.push((String::new(), placeholder.to_owned()));
+        }
         for option in options {
             entries.push((option.clone(), option.clone()));
         }

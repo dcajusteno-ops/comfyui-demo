@@ -12,6 +12,12 @@ use crate::{format_size, mod_time_display, GateScreen, Modal, PrototypeApp};
 
 impl PrototypeApp {
     pub fn draw_gallery(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
+        let overlay_was_open = self.modal.is_some()
+            || self.prompt_template_dialog_open
+            || self.select_open.is_some()
+            || self.prompt_tools_open
+            || self.utility_menu_open
+            || self.batch_tag_menu.is_some();
         let theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(area);
         if !theme.has_wallpaper {
@@ -681,7 +687,23 @@ impl PrototypeApp {
         let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();
-        let click = ctx.input(|input| input.pointer.primary_clicked()) && !prompt_popup_click_guard;
+        let overlay_open = overlay_was_open
+            || self.modal.is_some()
+            || self.prompt_template_dialog_open
+            || self.select_open.is_some()
+            || self.prompt_tools_open
+            || self.utility_menu_open
+            || self.batch_tag_menu.is_some();
+        let batch_bar_guard = self.selection_mode
+            && ctx.input(|input| input.pointer.primary_clicked())
+            && ctx
+                .input(|input| input.pointer.interact_pos())
+                .map(|pos| pos.y >= area.bottom() - 96.0 && pos.y <= area.bottom() - 32.0)
+                .unwrap_or(false);
+        let click = ctx.input(|input| input.pointer.primary_clicked())
+            && !prompt_popup_click_guard
+            && !overlay_open
+            && !batch_bar_guard;
 
         if items.is_empty() {
             let has_top_filters = !self.search_query.trim().is_empty()
@@ -1013,8 +1035,10 @@ impl PrototypeApp {
                         Rect::from_center_size(heart_rect.center(), Vec2::splat(14.0)),
                         heart_color,
                     );
-                    if heart_response.clicked()
-                        || (heart_hovered && click && !prompt_popup_click_guard)
+                    if !overlay_open
+                        && !batch_bar_guard
+                        && (heart_response.clicked()
+                            || (heart_hovered && click && !prompt_popup_click_guard))
                     {
                         self.toggle_favorite(&item.rel_path);
                         action_clicked = true;
@@ -1065,7 +1089,9 @@ impl PrototypeApp {
                         Rect::from_center_size(button_center, Vec2::splat(16.0)),
                         color,
                     );
-                    if (button_response.clicked() || (button_hovered && click))
+                    if !overlay_open
+                        && !batch_bar_guard
+                        && (button_response.clicked() || (button_hovered && click))
                         && !prompt_popup_click_guard
                     {
                         action_clicked = true;
@@ -1151,7 +1177,9 @@ impl PrototypeApp {
                 );
             }
 
-            if (response.clicked() || (hovered && click))
+            if !overlay_open
+                && !batch_bar_guard
+                && (response.clicked() || (hovered && click))
                 && !action_clicked
                 && !prompt_popup_click_guard
             {
@@ -1339,22 +1367,22 @@ impl PrototypeApp {
                 }
             }
         }
-        if first_response.clicked() && can_prev && !prompt_popup_click_guard {
+        if !overlay_open && first_response.clicked() && can_prev && !prompt_popup_click_guard {
             self.page = 1;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
-        if prev_response.clicked() && can_prev && !prompt_popup_click_guard {
+        if !overlay_open && prev_response.clicked() && can_prev && !prompt_popup_click_guard {
             self.page -= 1;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
-        if next_response.clicked() && can_next && !prompt_popup_click_guard {
+        if !overlay_open && next_response.clicked() && can_next && !prompt_popup_click_guard {
             self.page += 1;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);
         }
-        if last_response.clicked() && can_next && !prompt_popup_click_guard {
+        if !overlay_open && last_response.clicked() && can_next && !prompt_popup_click_guard {
             self.page = total_pages;
             self.gallery_scroll = 0.0;
             self.refresh_page(ctx);

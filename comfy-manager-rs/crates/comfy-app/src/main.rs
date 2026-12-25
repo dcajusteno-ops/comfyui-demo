@@ -2778,7 +2778,7 @@ impl PrototypeApp {
             favorites_only: self.favorites_only,
             favorite_group_id: self.favorite_group_filter.clone(),
             search_query: self.search_query.clone(),
-            active_tag_id: String::new(),
+            active_tag_id: self.active_tag_id.clone(),
             active_model_filter: self.model_filter.clone(),
             active_lora_filter: self.lora_filter.clone(),
             active_date_preset: self.date_preset.clone(),
@@ -5547,7 +5547,14 @@ impl PrototypeApp {
                 },
             );
             if response.clicked() {
-                self.gate = screen;
+                if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {
+                    let first = self.first_rel_path();
+                    if !first.is_empty() {
+                        self.open_lightbox(ctx, &first);
+                    }
+                } else {
+                    self.gate = screen;
+                }
             }
             tab_x += tab_w + tab_gap;
         }
