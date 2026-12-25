@@ -468,6 +468,64 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// Draws a vertical gradient clipped to a rounded rectangle.
+pub fn vertical_gradient_rounded(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    top: Color32,
+    bottom: Color32,
+) {
+    vertical_gradient_rounded_from(painter, rect, radius, rect.top(), top, bottom);
+}
+
+/// Draws a vertical gradient clipped to a rounded rectangle, ramping from `start_y` to the bottom.
+pub fn vertical_gradient_rounded_from(
+    painter: &Painter,
+    rect: Rect,
+    radius: f32,
+    start_y: f32,
+    top: Color32,
+    bottom: Color32,
+) {
+    if rect.height() <= 0.0 || rect.width() <= 0.0 {
+        return;
+    }
+    let r = radius
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0)
+        .max(0.0);
+    let boundary = rounded_rect_boundary(rect, r, [true, true, true, true]);
+    let span = (rect.bottom() - start_y).max(1.0);
+    let color_at = |y: f32| -> Color32 {
+        let t = ((y - start_y) / span).clamp(0.0, 1.0);
+        let lerp = |a: u8, b: u8| -> u8 {
+            (a as f32 + (b as f32 - a as f32) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        Color32::from_rgba_unmultiplied(
+            lerp(top.r(), bottom.r()),
+            lerp(top.g(), bottom.g()),
+            lerp(top.b(), bottom.b()),
+            lerp(top.a(), bottom.a()),
+        )
+    };
+    let mut mesh = egui::Mesh::default();
+    let center = rect.center();
+    mesh.colored_vertex(center, color_at(center.y));
+    for pos in &boundary {
+        mesh.colored_vertex(*pos, color_at(pos.y));
+    }
+    let count = boundary.len() as u32;
+    for index in 0..count {
+        let a = 1 + index;
+        let b = 1 + (index + 1) % count;
+        mesh.add_triangle(0, a, b);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// Draws an image textured quad with arbitrary corner positions (for tilt / perspective effects).
 pub fn textured_quad(
     painter: &Painter,
@@ -571,6 +629,57 @@ pub fn textured_rounded_top_quad(
     for pos in &boundary {
         mesh.vertices.push(egui::epaint::Vertex {
             pos: project(*pos),
+            uv: uv_for(*pos),
+            color: tint,
+        });
+    }
+    let count = boundary.len() as u32;
+    for index in 0..count {
+        let a = 1 + index;
+        let b = 1 + (index + 1) % count;
+        mesh.add_triangle(0, a, b);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// Draws an image quad with all four corners rounded.
+pub fn textured_rounded_quad(
+    painter: &Painter,
+    texture: egui::TextureId,
+    rect: Rect,
+    uv_rect: Rect,
+    radius: f32,
+    tint: Color32,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let r = radius
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0)
+        .max(0.0);
+    let boundary = rounded_rect_boundary(rect, r, [true, true, true, true]);
+    let uv_for = |pos: Pos2| -> Pos2 {
+        let u = (pos.x - rect.left()) / rect.width();
+        let v = (pos.y - rect.top()) / rect.height();
+        egui::pos2(
+            uv_rect.left() + u * uv_rect.width(),
+            uv_rect.top() + v * uv_rect.height(),
+        )
+    };
+    let mut mesh = egui::Mesh {
+        texture_id: texture,
+        ..Default::default()
+    };
+    let center = rect.center();
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: center,
+        uv: uv_for(center),
+        color: tint,
+    });
+    for pos in &boundary {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: *pos,
             uv: uv_for(*pos),
             color: tint,
         });

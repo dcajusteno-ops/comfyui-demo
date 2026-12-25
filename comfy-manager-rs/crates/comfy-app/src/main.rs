@@ -5497,7 +5497,7 @@ impl PrototypeApp {
         }
     }
 
-    fn texture_bytes(&self) -> usize {
+    pub(crate) fn texture_bytes(&self) -> usize {
         let thumb_bytes: usize = self
             .thumbs
             .values()

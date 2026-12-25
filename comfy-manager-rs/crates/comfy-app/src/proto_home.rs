@@ -40,11 +40,6 @@ fn format_storage_size(bytes: i64) -> String {
     }
 }
 
-fn paint_card(painter: &egui::Painter, rect: Rect, fill: Color32, border: Color32, radius: f32) {
-    widgets::fill_rounded(painter, rect, radius, fill);
-    widgets::stroke_rounded(painter, rect, radius, border, 1.0);
-}
-
 fn paint_glass_card(
     painter: &egui::Painter,
     rect: Rect,
@@ -282,13 +277,10 @@ impl PrototypeApp {
         let mut go_archive = false;
 
         // Hero spotlight
-        paint_card(
-            &painter,
-            hero_rect,
-            theme.card(),
-            theme.border().gamma_multiply(0.8),
-            tokens::RADIUS_XL,
-        );
+        let hero_radius = tokens::RADIUS_XL;
+        let hero_bg = theme.background();
+        let hero_fill = Color32::from_rgba_unmultiplied(hero_bg.r(), hero_bg.g(), hero_bg.b(), 128);
+        widgets::fill_rounded(&painter, hero_rect, hero_radius, hero_fill);
         if let Some(hero) = recent.first() {
             let hero_response = ui.interact(
                 hero_rect,
@@ -298,20 +290,40 @@ impl PrototypeApp {
             if hero_response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if let Some(handle) = self.thumbs.get(&hero.rel_path) {
+            let bg_alpha = if theme.is_dark() { 51 } else { 102 };
+            let bg_tint = Color32::from_white_alpha(bg_alpha);
+            if let Some(blur) = self.thumb_blurs.get(&hero.rel_path) {
+                let uv = Rect::from_min_max(egui::pos2(0.05, 0.05), egui::pos2(0.95, 0.95));
+                widgets::textured_rounded_quad(
+                    &painter,
+                    blur.id(),
+                    hero_rect,
+                    uv,
+                    hero_radius,
+                    bg_tint,
+                );
+            } else if let Some(handle) = self.thumbs.get(&hero.rel_path) {
                 let id = handle.id();
                 let size = handle.resolution_vec2();
                 let uv = cover_uv(size, hero_rect.size());
-                let tint_alpha = if theme.is_dark() { 34 } else { 70 };
-                painter.image(id, hero_rect, uv, Color32::from_white_alpha(tint_alpha));
+                widgets::textured_rounded_quad(&painter, id, hero_rect, uv, hero_radius, bg_tint);
             }
             let fade_top = hero_rect.bottom() - hero_rect.height() * 0.55;
             let bg = theme.background();
-            widgets::vertical_gradient(
+            widgets::vertical_gradient_rounded_from(
                 &painter,
-                Rect::from_min_max(egui::pos2(hero_rect.left(), fade_top), hero_rect.max),
+                hero_rect,
+                hero_radius,
+                fade_top,
                 Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 0),
                 Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 238),
+            );
+            widgets::stroke_rounded(
+                &painter,
+                hero_rect,
+                hero_radius,
+                theme.border().gamma_multiply(0.8),
+                1.0,
             );
             let image_area = Rect::from_min_max(
                 egui::pos2(hero_rect.left() + 28.0, hero_rect.top() + 24.0),

@@ -129,3 +129,11 @@
 - 图库 hover 按钮阴影改为 `draw_size / 2.0`，修复圆形按钮阴影呈方形。
 - 工具菜单点击修复：`draw_utility_menu` 的 popup `Area` 内加 `ui.set_min_size(popup_rect.size())`，避免全屏 backdrop 抢走点击；验证「设置」「回收站管理」「提示词模板」均可打开。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-67-button-shadow.png`、`rust-70-profile-card-glass.png`、`rust-72-toolmenu-settings-click.png`、`rust-73-prompt-card-glass.png`、`rust-74-stats-card-glass.png`、`rust-75-docs-card-glass.png`、`rust-76-rules-card-glass.png`、`rust-77-date-card-glass.png`、`rust-78-home-card-glass.png`、`rust-79-toolmenu-trash-click.png`、`rust-82-toolmenu-templates-click.png`、`rust-85-button-shadow-download.png`、`rust-87-final-home.png`。
+
+### 第四十九切片（2026-12-26）：首页 Hero 卡片圆角修复 + 侧栏内存显示
+- 用户反馈：首页 Hero 卡片圆角有问题；之前的 RSS/纹理/字体内存显示加回来，换个地方。
+- 根因：Hero 背景图用 `painter.image` 画在方形 `hero_rect` 上，未裁剪到圆角，且是清晰原图；底部渐变也是方形，盖住底部圆角。
+- `comfy-ui` 新增 `textured_rounded_quad`、`vertical_gradient_rounded` / `vertical_gradient_rounded_from`。
+- Hero 卡片背景改用 `thumb_blurs` 模糊贴图（UV 0.05..0.95 近似 scale-110，深色 20% / 浅色 40%）并裁剪到 `RADIUS_XL` 圆角；底部渐变圆角裁剪；卡片填充 `background/50`；边框在背景/渐变后绘制；前景图保持 8px 圆角。
+- 侧栏底部「个人中心」上方恢复内存显示：`RSS xx.x MB · 纹理 xx.x MB · N 字体`，每秒刷新，折叠时隐藏。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-88-home-hero-rounded-memory.png`、`rust-88-hero-tl.png`、`rust-88-hero-br.png`。

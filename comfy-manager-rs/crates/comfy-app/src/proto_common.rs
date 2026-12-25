@@ -1381,6 +1381,21 @@ impl PrototypeApp {
         }
 
         // footer
+        if !collapsed {
+            let memory_text = format!(
+                "RSS {:.1} MB · 纹理 {:.1} MB · {} 字体",
+                self.rss_bytes as f64 / 1_048_576.0,
+                self.texture_bytes() as f64 / 1_048_576.0,
+                self.fonts_loaded.len()
+            );
+            painter.text(
+                egui::pos2(rect.center().x, rect.bottom() - 162.0),
+                Align2::CENTER_CENTER,
+                memory_text,
+                fonts::regular(10.5),
+                theme.muted_fg(),
+            );
+        }
         let profile_rect = Rect::from_min_size(
             egui::pos2(rect.left() + 10.0, rect.bottom() - 142.0),
             Vec2::new(rect.width() - 20.0, 34.0),

@@ -880,6 +880,15 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 工具菜单点击无反应根因：popup `Area` 的 rect 只覆盖内容最小尺寸，未覆盖整个 `popup_rect`，全屏 backdrop `Area` 抢走点击；在 `draw_utility_menu` 的 popup `Area` 内加 `ui.set_min_size(popup_rect.size())`，使 popup 覆盖整块菜单区域。验证点击「设置」打开设置中心、点击「回收站管理」打开回收站弹窗、点击「提示词模板」打开提示词模板库。
 - 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-67-button-shadow.png`（圆形按钮阴影）、`rust-70-profile-card-glass.png`（个人中心卡片边框内磨砂）、`rust-72-toolmenu-settings-click.png`（工具菜单点击设置）、`rust-73-prompt-card-glass.png`、`rust-74-stats-card-glass.png`、`rust-75-docs-card-glass.png`、`rust-76-rules-card-glass.png`、`rust-77-date-card-glass.png`、`rust-78-home-card-glass.png`、`rust-79-toolmenu-trash-click.png`、`rust-82-toolmenu-templates-click.png`、`rust-85-button-shadow-download.png`、`rust-87-final-home.png`。
 
+### 2026-12-26（第四十九切片：首页 Hero 卡片圆角修复 + 侧栏内存显示）
+
+- 用户反馈：1）首页工作台总览的 Hero 卡片圆角有问题；2）之前的 RSS/纹理/字体内存显示加回来，换个地方。
+- 根因：Hero 卡片背景图直接用 `painter.image` 画在方形 `hero_rect` 上，未裁剪到卡片圆角，且是清晰原图而非原项目 `blur-3xl opacity-40 dark:opacity-20 scale-110` 的模糊背景；底部渐变也用方形 `vertical_gradient`，盖住底部圆角。
+- `comfy-ui` 新增 `textured_rounded_quad`（四角圆角纹理网格）与 `vertical_gradient_rounded` / `vertical_gradient_rounded_from`（圆角裁剪渐变）。
+- 首页 Hero 卡片：背景改为 `thumb_blurs` 模糊贴图（UV 0.05..0.95 近似 scale-110，深色 20% / 浅色 40% 不透明度）并用 `textured_rounded_quad` 裁剪到 `RADIUS_XL` 圆角；底部渐变改用 `vertical_gradient_rounded_from`；卡片填充改为 `background/50` 半透明；边框在背景/渐变之后绘制，圆角完整可见；前景图保持 `rounded-lg` 8px 圆角。
+- 侧栏底部（「个人中心」按钮上方）恢复内存显示：`RSS xx.x MB · 纹理 xx.x MB · N 字体`，每秒刷新；侧栏折叠时隐藏。
+- 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-88-home-hero-rounded-memory.png` 及放大裁剪 `rust-88-hero-tl.png`、`rust-88-hero-br.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
