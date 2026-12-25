@@ -450,6 +450,15 @@ impl PrototypeApp {
             go_gallery = true;
         }
 
+        let content_rect = Rect::from_min_max(
+            egui::pos2(
+                main_rect.left(),
+                (content_top + summary_top).max(main_rect.top()),
+            ),
+            main_rect.max,
+        );
+        self.draw_content_glass(&painter, content_rect);
+
         // Summary cards
         let card_gap = 16.0;
         let card_w = (content_w - card_gap * 3.0) / 4.0;

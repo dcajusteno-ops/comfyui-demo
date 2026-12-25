@@ -657,6 +657,7 @@ impl PrototypeApp {
         let grid_painter = ui
             .painter()
             .with_clip_rect(grid_rect.expand2(egui::vec2(0.0, 12.0)));
+        self.draw_content_glass(&grid_painter, grid_rect);
         let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();

@@ -183,6 +183,7 @@ impl PrototypeApp {
         if !theme.has_wallpaper {
             painter.rect_filled(main_rect, 0.0, theme.background());
         }
+        self.draw_content_glass(&painter, main_rect);
 
         if let Some(pointer) = ctx.pointer_hover_pos() {
             if main_rect.contains(pointer) {

@@ -256,6 +256,9 @@ impl PrototypeApp {
         let strip_h = 203.0;
         let strip_top = main_rect.bottom() - 18.0 - strip_h;
         let middle_top = top + 64.0;
+        let content_rect =
+            Rect::from_min_max(egui::pos2(main_rect.left(), middle_top), main_rect.max);
+        self.draw_content_glass(&painter, content_rect);
         let middle_bottom = strip_top - 16.0;
         let middle_h = (middle_bottom - middle_top).max(160.0);
         let gap = 24.0;

@@ -470,6 +470,7 @@ impl PrototypeApp {
         self.doc_scroll = self.doc_scroll.clamp(0.0, max_scroll);
         let content_top = view_rect.top() + 24.0 - self.doc_scroll;
         let view_painter = ui.painter().with_clip_rect(view_rect);
+        self.draw_content_glass(&view_painter, view_rect);
         let primary = theme.primary();
         let muted = theme.muted_fg();
         let border = theme.border().gamma_multiply(0.7);

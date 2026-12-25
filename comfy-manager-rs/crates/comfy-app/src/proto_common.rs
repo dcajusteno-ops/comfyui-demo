@@ -78,6 +78,13 @@ impl PrototypeApp {
             .draw_projected(ctx, painter, name, rect, color, project);
     }
 
+    /// Frosted glass behind a page's content area (header/toolbar stay default).
+    pub fn draw_content_glass(&self, painter: &Painter, rect: Rect) {
+        if self.theme.has_wallpaper {
+            widgets::fill_glass_rounded(painter, rect, 0.0, self.theme.background());
+        }
+    }
+
     /// Circular/rounded square icon button matching the 36x36 rounded-xl toolbar buttons.
     pub fn icon_button(
         &mut self,

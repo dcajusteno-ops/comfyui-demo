@@ -598,6 +598,11 @@ impl PrototypeApp {
             self.stat_card(ctx, ui, rect, title, value, caption, icon, true);
         }
         y += header_h + 24.0;
+        let content_rect = Rect::from_min_max(
+            egui::pos2(main_rect.left(), y.max(main_rect.top())),
+            main_rect.max,
+        );
+        self.draw_content_glass(&painter, content_rect);
 
         // Latest creation + insights
         let row2_h = 154.0;

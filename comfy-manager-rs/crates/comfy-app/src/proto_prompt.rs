@@ -1040,6 +1040,11 @@ impl PrototypeApp {
             self.save_prompt_template("other");
         }
         y += header_h + 24.0;
+        let content_rect = Rect::from_min_max(
+            egui::pos2(main_rect.left(), y.max(main_rect.top())),
+            main_rect.max,
+        );
+        self.draw_content_glass(&painter, content_rect);
 
         // positive editor
         let positive_h =
