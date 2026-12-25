@@ -371,7 +371,7 @@ impl PrototypeApp {
         }
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, 0.0, Color32::from_black_alpha(120));
-        widgets::soft_shadow(&painter, dialog, 18.0, 0.5);
+        widgets::dialog_shadow(&painter, dialog, 10.0);
         widgets::fill_glass_rounded_dim(&painter, dialog, 10.0, theme.card(), 150.0 / 255.0);
 
         let nav_w = 260.0_f32.min(dialog.width() * 0.34);

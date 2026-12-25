@@ -272,6 +272,26 @@ pub fn card_shadow(painter: &Painter, rect: Rect, radius: f32, hover_t: f32) {
     }
 }
 
+/// Tailwind-like `shadow-lg` for dialogs:
+/// `0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)`.
+pub fn dialog_shadow(painter: &Painter, rect: Rect, radius: f32) {
+    let layers = [(10.0_f32, 12.0_f32, 0.10_f32), (4.0, 2.0, 0.10)];
+    for (offset_y, spread_max, alpha) in layers {
+        let steps = 6;
+        for index in (0..steps).rev() {
+            let spread = spread_max * (index as f32 / steps as f32);
+            let layer_alpha = alpha * (1.0 - index as f32 / steps as f32) * 0.35;
+            let shadow_rect = rect.expand(spread).translate(egui::vec2(0.0, offset_y));
+            fill_rounded(
+                painter,
+                shadow_rect,
+                radius + spread,
+                Color32::from_black_alpha((layer_alpha * 255.0) as u8),
+            );
+        }
+    }
+}
+
 /// Single-line text with ellipsis when wider than `max_width`.
 pub fn single_line(
     painter: &Painter,

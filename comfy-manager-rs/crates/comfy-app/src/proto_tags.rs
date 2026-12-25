@@ -313,7 +313,7 @@ impl PrototypeApp {
         let card_h = 560.0;
         let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h))
             .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
-        widgets::soft_shadow(&painter, card, 18.0, 0.5);
+        widgets::dialog_shadow(&painter, card, 10.0);
         widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
         widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let x = card.left() + 22.0;

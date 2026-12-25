@@ -851,6 +851,12 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 卡片鼠标高光按原项目 `w-64 h-64 bg-white/20 blur-3xl opacity-0.4` 调整为 128px 半径、峰值 0.08，避免此前 110px / 0.16 过亮。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-56-card-rounded-hover.png`。
 
+### 2026-12-25（第四十五切片：弹窗阴影对齐 shadow-lg）
+
+- `comfy-ui` 新增 `dialog_shadow`：近似 Tailwind `shadow-lg`（`0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)`）。
+- 设置中心、通用模态、管理自定义目录、外部工具/确认弹窗、提示词模板库、标签管理、提示词编辑弹窗、灵动小窗确认弹窗改用 `dialog_shadow`，替代此前偏重偏紧的 `soft_shadow`。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-47-settings-final.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

@@ -3080,7 +3080,7 @@ impl PrototypeApp {
         painter.rect_filled(area, 0.0, Color32::from_black_alpha(150));
         let card_w = (area.width() - 32.0).min(320.0);
         let card = Rect::from_center_size(area.center(), Vec2::new(card_w, 190.0));
-        widgets::soft_shadow(&painter, card, 14.0, 0.5);
+        widgets::dialog_shadow(&painter, card, 10.0);
         widgets::fill_glass_rounded(&painter, card, 10.0, theme.popover());
         widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         painter.text(
