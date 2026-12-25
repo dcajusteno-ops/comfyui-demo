@@ -1506,14 +1506,15 @@ impl PrototypeApp {
         match id {
             "settings" => {
                 self.gate = GateScreen::Settings;
-                self.settings_section = SettingsSection::Appearance;
+                self.settings_section = SettingsSection::ToolMenu;
+                self.reset_toolmenu_draft();
                 self.reload_trash();
                 self.health = None;
             }
             "trash" => {
-                self.gate = GateScreen::Settings;
-                self.settings_section = SettingsSection::Trash;
                 self.reload_trash();
+                self.trash_manager_open = true;
+                self.modal = Some(crate::Modal::TrashManager);
             }
             "documentation" => {
                 self.gate = GateScreen::Documentation;
@@ -1569,11 +1570,11 @@ impl PrototypeApp {
                 }
             }
             "switch-output" => {
-                self.handle_pick_output(ctx);
+                self.modal = Some(crate::Modal::DirectoryBinding);
             }
             "custom-roots" => {
-                self.gate = GateScreen::Settings;
-                self.settings_section = SettingsSection::Folders;
+                self.custom_roots_manager_open = true;
+                self.modal = Some(crate::Modal::CustomRoots);
             }
             _ => {}
         }

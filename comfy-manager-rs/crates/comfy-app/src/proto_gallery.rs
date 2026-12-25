@@ -8,7 +8,7 @@ use comfy_ui::tokens;
 use comfy_ui::widgets;
 
 use crate::proto_common::cover_uv;
-use crate::{format_size, mod_time_display, GateScreen, Modal, PrototypeApp};
+use crate::{format_size, GateScreen, Modal, PrototypeApp};
 
 impl PrototypeApp {
     pub fn draw_gallery(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -44,29 +44,12 @@ impl PrototypeApp {
         let header_top = main_rect.top() + 22.0;
 
         let total = self.page_result.total;
-        let latest = self
-            .all_items
-            .iter()
-            .map(|item| item.mod_time.as_str())
-            .max()
-            .unwrap_or("");
-        let latest_text = mod_time_display(latest);
         let subtitle = if self.scanning && self.all_items.is_empty() {
             "正在扫描图库…".to_owned()
         } else if self.scanning {
-            format!("共 {} 张作品 · 正在刷新…", self.all_items.len())
+            format!("当前结果 {total} 张 · 正在刷新…")
         } else {
-            format!(
-                "共 {} 张作品 · 模型 {} 个 · LoRA {} 个 · 最近更新 {}",
-                total,
-                self.model_options.len(),
-                self.lora_options.len(),
-                if latest_text.is_empty() {
-                    "—".to_owned()
-                } else {
-                    latest_text
-                }
-            )
+            format!("当前结果 {total} 张")
         };
 
         // header controls: title row, search + toolbar row, filter row
@@ -643,14 +626,6 @@ impl PrototypeApp {
                 primary,
             );
         }
-        painter.text(
-            egui::pos2(right, chips_y + chip_h / 2.0),
-            Align2::RIGHT_CENTER,
-            format!("共 {total} 张"),
-            fonts::regular(11.5),
-            theme.muted_fg(),
-        );
-
         // grid area
         let grid_rect = Rect::from_min_max(
             egui::pos2(main_rect.left(), chips_y + chip_h + 12.0),
@@ -959,50 +934,59 @@ impl PrototypeApp {
                 );
             }
 
-            // footer background
+            // footer background: from-card to-card/50 gradient with rounded bottom corners
             let footer_rect = Rect::from_min_max(
                 egui::pos2(draw_rect.left(), draw_rect.bottom() - footer_h),
                 draw_rect.max,
             );
-            widgets::fill_rounded(&grid_painter, footer_rect, tokens::RADIUS_XL, card_bg);
+            let footer_bottom =
+                Color32::from_rgba_unmultiplied(card_bg.r(), card_bg.g(), card_bg.b(), 128);
+            widgets::fill_rounded(&grid_painter, footer_rect, tokens::RADIUS_XL, footer_bottom);
+            let radius = tokens::RADIUS_XL;
+            let gradient_rect = Rect::from_min_max(
+                footer_rect.min,
+                egui::pos2(
+                    footer_rect.right(),
+                    (footer_rect.bottom() - radius).max(footer_rect.top()),
+                ),
+            );
+            widgets::vertical_gradient(&grid_painter, gradient_rect, card_bg, footer_bottom);
 
-            // filename + meta
+            // filename + note icon + size badge
             let name_galley = widgets::single_line(
                 &grid_painter,
                 &item.name,
-                fonts::bold(13.5),
+                fonts::bold(14.0),
                 theme.fg().gamma_multiply(0.92),
                 footer_rect.width() - 92.0,
             );
             grid_painter.galley(
-                egui::pos2(footer_rect.left() + 16.0, footer_rect.top() + 12.0),
+                egui::pos2(
+                    footer_rect.left() + 16.0,
+                    footer_rect.center().y - name_galley.size().y / 2.0,
+                ),
                 name_galley,
                 theme.fg().gamma_multiply(0.92),
             );
-            let model_text = if item.model.trim().is_empty() {
-                "未知模型".to_owned()
-            } else {
-                item.model.clone()
-            };
-            let sampler_text = if item.sampler.trim().is_empty() {
-                "—".to_owned()
-            } else {
-                item.sampler.clone()
-            };
-            let meta_text = widgets::single_line(
-                &grid_painter,
-                &format!("{model_text} · {sampler_text}"),
-                fonts::regular(11.0),
-                theme.muted_fg(),
-                footer_rect.width() - 90.0,
-            );
-            grid_painter.galley(
-                egui::pos2(footer_rect.left() + 16.0, footer_rect.top() + 32.0),
-                meta_text,
-                theme.muted_fg(),
-            );
-            let badge_rect = Rect::from_min_size(
-                egui::pos2(footer_rect.right() - 66.0, footer_rect.top() + 20.0),
+            let has_note = self
+                .notes
+                .get(&item.rel_path)
+                .map(|note| !note.trim().is_empty())
+                .unwrap_or(false);
+            if has_note {
+                self.paint_icon(
+                    ctx,
+                    &grid_painter,
+                    "StickyNote",
+                    Rect::from_center_size(
+                        egui::pos2(footer_rect.right() - 80.0, footer_rect.center().y),
+                        Vec2::splat(13.0),
+                    ),
+                    Color32::from_rgb(217, 119, 6),
+                );
+            }
+            let badge_rect = Rect::from_center_size(
+                egui::pos2(footer_rect.right() - 40.0, footer_rect.center().y),
                 Vec2::new(52.0, 20.0),
             );
             widgets::fill_rounded(&grid_painter, badge_rect, 6.0, theme.muted());
@@ -1010,7 +994,7 @@ impl PrototypeApp {
                 badge_rect.center(),
                 Align2::CENTER_CENTER,
                 format_size(item.size),
-                fonts::mono(9.5),
+                fonts::mono(11.0),
                 theme.fg().gamma_multiply(0.7),
             );
 
@@ -1068,7 +1052,7 @@ impl PrototypeApp {
             // hover actions (right column of round buttons)
             if !selecting && hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
-                let actions = ["Heart", "FileImage", "FolderOpen", "Copy", "Info", "Trash2"];
+                let actions = ["Heart", "FileImage", "Tags", "Trash2"];
                 for (action_index, icon) in actions.iter().enumerate() {
                     let button_center = egui::pos2(
                         image_rect.right() - 30.0,
@@ -1079,11 +1063,19 @@ impl PrototypeApp {
                     if !button_hit.is_positive() {
                         continue;
                     }
-                    let button_response = ui.interact(
-                        button_hit,
-                        Id::unique(("gallery-action", &item.rel_path, action_index)),
-                        Sense::click(),
-                    );
+                    let tip = match *icon {
+                        "Heart" => "管理收藏",
+                        "FileImage" => "打开文件位置",
+                        "Tags" => "管理标签",
+                        _ => "删除图片",
+                    };
+                    let button_response = ui
+                        .interact(
+                            button_hit,
+                            Id::unique(("gallery-action", &item.rel_path, action_index)),
+                            Sense::click(),
+                        )
+                        .on_hover_text(tip);
                     let button_hovered = button_response.hovered()
                         || pointer.map(|p| button_hit.contains(p)).unwrap_or(false);
                     if button_hovered {
@@ -1122,16 +1114,9 @@ impl PrototypeApp {
                             "FileImage" => {
                                 self.open_image_location(&item.rel_path);
                             }
-                            "FolderOpen" => {
-                                self.open_favorite_groups_modal(&item.rel_path, &item.name);
-                            }
-                            "Copy" => {
-                                if !item.prompt.trim().is_empty() {
-                                    ctx.copy_text(item.prompt.clone());
-                                }
-                            }
-                            "Info" => {
+                            "Tags" => {
                                 self.open_lightbox(ctx, &item.rel_path);
+                                self.lightbox_tags_open = true;
                                 return;
                             }
                             _ => {
@@ -1358,12 +1343,12 @@ impl PrototypeApp {
             ],
             Stroke::new(1.0, theme.border()),
         );
-        let page_size_label = format!("{page_size} / 页");
+        let page_size_label = format!("每页 {page_size}");
         let page_size_options = vec![
-            "25 / 页".to_owned(),
-            "50 / 页".to_owned(),
-            "100 / 页".to_owned(),
-            "200 / 页".to_owned(),
+            "每页 25".to_owned(),
+            "每页 50".to_owned(),
+            "每页 100".to_owned(),
+            "每页 200".to_owned(),
         ];
         if let Some(value) = self.searchable_select(
             ctx,
@@ -1371,7 +1356,7 @@ impl PrototypeApp {
             page_size_rect,
             "gallery-page-size",
             &page_size_label,
-            "每页",
+            "",
             &page_size_options,
             false,
             "",

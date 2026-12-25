@@ -203,6 +203,7 @@ impl PrototypeApp {
                     self.all_items.retain(|item| item.rel_path != *rel_path);
                     self.metadata_details.remove(rel_path);
                     self.thumbs.remove(rel_path);
+                    self.thumb_accents.remove(rel_path);
                     self.thumb_requests.remove(rel_path);
                     self.thumb_failed.remove(rel_path);
                     self.metadata_requests.remove(rel_path);

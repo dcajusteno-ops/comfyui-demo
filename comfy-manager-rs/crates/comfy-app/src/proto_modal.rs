@@ -43,6 +43,7 @@ impl PrototypeApp {
                 self.stats_dirty = true;
                 self.metadata_details.remove(rel_path);
                 self.thumbs.remove(rel_path);
+                self.thumb_accents.remove(rel_path);
                 self.thumb_requests.remove(rel_path);
                 self.thumb_failed.remove(rel_path);
                 self.metadata_requests.remove(rel_path);
@@ -224,6 +225,9 @@ impl PrototypeApp {
                     Err(error) => self.set_status(format!("清空回收站失败：{error}")),
                 }
                 self.reload_trash();
+                if self.trash_manager_open {
+                    self.modal = Some(Modal::TrashManager);
+                }
             }
             Modal::SaveTemplate {
                 name,
@@ -477,6 +481,9 @@ impl PrototypeApp {
             }
             Modal::TagManager { .. } => {}
             Modal::Launcher { .. } => {}
+            Modal::TrashManager => {}
+            Modal::DirectoryBinding => {}
+            Modal::CustomRoots => {}
         }
     }
 
@@ -504,6 +511,18 @@ impl PrototypeApp {
             self.draw_prompt_tool_links_modal(ctx, ui, ctx.content_rect(), modal);
             return;
         }
+        if matches!(modal, Modal::TrashManager) {
+            self.draw_trash_manager_modal(ctx, ui, ctx.content_rect());
+            return;
+        }
+        if matches!(modal, Modal::DirectoryBinding) {
+            self.draw_directory_binding_modal(ctx, ui, ctx.content_rect());
+            return;
+        }
+        if matches!(modal, Modal::CustomRoots) {
+            self.draw_custom_roots_modal(ctx, ui, ctx.content_rect());
+            return;
+        }
         let theme = self.theme.clone();
         let full = ctx.content_rect();
         ui.interact(full, egui::Id::unique("modal-backdrop"), Sense::click());
@@ -513,6 +532,9 @@ impl PrototypeApp {
         let card_h = match &modal {
             Modal::ConfirmDelete { .. } => 206.0,
             Modal::ConfirmEmptyTrash => 196.0,
+            Modal::TrashManager => 0.0,
+            Modal::DirectoryBinding => 0.0,
+            Modal::CustomRoots => 0.0,
             Modal::ConfirmClearPreviewCache => 206.0,
             Modal::ConfirmCleanEmptyFolders => 206.0,
             Modal::SaveTemplate { .. } => 276.0,
@@ -549,6 +571,9 @@ impl PrototypeApp {
         let title = match &modal {
             Modal::ConfirmDelete { .. } => "移到回收站",
             Modal::ConfirmEmptyTrash => "清空回收站",
+            Modal::TrashManager => "回收站管理",
+            Modal::DirectoryBinding => "切换 output 位置",
+            Modal::CustomRoots => "管理自定义目录",
             Modal::ConfirmClearPreviewCache => "清理预览缓存",
             Modal::ConfirmCleanEmptyFolders => "清理空文件夹",
             Modal::SaveTemplate { .. } => "存为模板",
@@ -598,6 +623,9 @@ impl PrototypeApp {
                 );
                 painter.galley(egui::pos2(x, card.top() + 62.0), galley, theme.muted_fg());
             }
+            Modal::TrashManager => {}
+            Modal::DirectoryBinding => {}
+            Modal::CustomRoots => {}
             Modal::ConfirmEmptyTrash => {
                 let message = "确定永久删除回收站中的全部文件吗？此操作不可撤销。";
                 let galley = widgets::wrapped(
@@ -1345,6 +1373,9 @@ impl PrototypeApp {
         let (confirm_label, primary, danger) = match &modal {
             Modal::ConfirmDelete { .. } => ("移到回收站", false, true),
             Modal::ConfirmEmptyTrash => ("清空", false, true),
+            Modal::TrashManager => ("关闭", false, false),
+            Modal::DirectoryBinding => ("关闭", false, false),
+            Modal::CustomRoots => ("关闭", false, false),
             Modal::ConfirmClearPreviewCache => ("确认清理", false, true),
             Modal::ConfirmCleanEmptyFolders => ("确认清理", false, true),
             Modal::SaveTemplate { .. } => ("保存", true, false),

@@ -105,6 +105,9 @@ pub enum Modal {
         name: String,
     },
     ConfirmEmptyTrash,
+    TrashManager,
+    CustomRoots,
+    DirectoryBinding,
     ConfirmClearPreviewCache,
     ConfirmCleanEmptyFolders,
     SaveTemplate {
@@ -2042,6 +2045,7 @@ pub struct PrototypeApp {
     pub model_options: Vec<String>,
     pub lora_options: Vec<String>,
     pub thumbs: HashMap<String, egui::TextureHandle>,
+    pub thumb_accents: HashMap<String, Color32>,
     pub thumb_requests: HashSet<String>,
     pub thumb_failed: HashSet<String>,
     pub metadata_details: HashMap<String, ImageMetadata>,
@@ -2122,8 +2126,13 @@ pub struct PrototypeApp {
     pub last_search_applied: String,
     pub active_tag_id: String,
     pub perf: GalleryPerformanceSettings,
+    pub perf_page_size_input: String,
+    pub perf_initial_batch_input: String,
+    pub perf_draft_loaded: bool,
     pub variant_warmup_key: String,
     pub always_on_top: bool,
+    pub trash_manager_open: bool,
+    pub custom_roots_manager_open: bool,
     pub utility_menu_open: bool,
     pub utility_menu: UtilityMenuState,
     pub toolmenu_draft: UtilityMenuState,
@@ -2440,6 +2449,7 @@ impl PrototypeApp {
             model_options: Vec::new(),
             lora_options: Vec::new(),
             thumbs: HashMap::new(),
+            thumb_accents: HashMap::new(),
             thumb_requests: HashSet::new(),
             thumb_failed: HashSet::new(),
             metadata_details: HashMap::new(),
@@ -2519,9 +2529,14 @@ impl PrototypeApp {
             last_error: None,
             last_search_applied: String::new(),
             active_tag_id: String::new(),
+            perf_page_size_input: perf.page_size.to_string(),
+            perf_initial_batch_input: perf.initial_batch_size.to_string(),
+            perf_draft_loaded: false,
             perf,
             variant_warmup_key: String::new(),
             always_on_top,
+            trash_manager_open: false,
+            custom_roots_manager_open: false,
             utility_menu_open: false,
             utility_menu: utility_menu.clone(),
             toolmenu_draft: utility_menu,
@@ -3183,6 +3198,7 @@ impl PrototypeApp {
                 width,
                 height,
                 rgba,
+                accent,
             } => {
                 self.thumb_requests.remove(&rel_path);
                 if !self.needed_rel(&rel_path) {
@@ -3196,6 +3212,10 @@ impl PrototypeApp {
                     format!("thumb:{rel_path}"),
                     image,
                     egui::TextureOptions::LINEAR,
+                );
+                self.thumb_accents.insert(
+                    rel_path.clone(),
+                    Color32::from_rgb(accent[0], accent[1], accent[2]),
                 );
                 self.thumbs.insert(rel_path, handle);
                 ctx.request_repaint();
@@ -5471,188 +5491,36 @@ impl PrototypeApp {
             || (self.gate == GateScreen::Prompt && self.prompt_requested && !self.prompt_loaded)
     }
 
-    fn draw_gate_bar(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect) {
-        let painter = ui.painter().with_clip_rect(rect);
-        let bar_bg = Color32::from_rgb(15, 15, 18);
-        painter.rect_filled(rect, 0.0, bar_bg);
-        painter.line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            egui::Stroke::new(1.0, Color32::from_rgb(42, 42, 48)),
-        );
-
-        // left badge
-        let badge_text = if self.demo_mode {
-            "Phase 1 · 演示数据"
-        } else {
-            "Phase 1 · 本地图库"
+    fn draw_status_toast(&mut self, ctx: &Context, full: Rect) {
+        let Some((message, at)) = self.status.as_ref() else {
+            return;
         };
-        let badge_rect = Rect::from_min_size(
-            egui::pos2(rect.left() + 16.0, rect.center().y - 12.0),
-            Vec2::new(176.0, 24.0),
-        );
-        widgets::fill_rounded(&painter, badge_rect, 12.0, Color32::from_rgb(32, 32, 38));
-        widgets::stroke_rounded(
-            &painter,
-            badge_rect,
-            12.0,
-            Color32::from_rgb(58, 58, 66),
-            1.0,
-        );
-        painter.text(
-            badge_rect.center(),
-            Align2::CENTER_CENTER,
-            badge_text,
-            fonts::bold(11.0),
-            Color32::from_rgb(226, 226, 232),
-        );
-
-        // center tabs
-        let tabs = [
-            (GateScreen::Gallery, "图库卡片"),
-            (GateScreen::Lightbox, "灯箱"),
-            (GateScreen::Prompt, "提示词助手"),
-        ];
-        let tab_w = 104.0;
-        let tab_gap = 4.0;
-        let total_w = tabs.len() as f32 * tab_w + (tabs.len() as f32 - 1.0) * tab_gap;
-        let mut tab_x = rect.center().x - total_w / 2.0;
-        for (screen, label) in tabs {
-            let tab_rect = Rect::from_min_size(
-                egui::pos2(tab_x, rect.center().y - 14.0),
-                Vec2::new(tab_w, 28.0),
-            );
-            let response = ui.interact(tab_rect, Id::unique(("gate-tab", label)), Sense::click());
-            if response.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            let active = self.gate == screen;
-            if active {
-                widgets::fill_rounded(&painter, tab_rect, 9.0, Color32::from_rgb(244, 244, 245));
-            } else if response.hovered() {
-                widgets::fill_rounded(&painter, tab_rect, 9.0, Color32::from_rgb(39, 39, 45));
-            }
-            painter.text(
-                tab_rect.center(),
-                Align2::CENTER_CENTER,
-                label,
-                if active {
-                    fonts::bold(12.0)
-                } else {
-                    fonts::regular(12.0)
-                },
-                if active {
-                    Color32::from_rgb(24, 24, 27)
-                } else {
-                    Color32::from_rgb(170, 170, 180)
-                },
-            );
-            if response.clicked() {
-                if screen == GateScreen::Lightbox && self.lightbox_items.is_empty() {
-                    let first = self.first_rel_path();
-                    if !first.is_empty() {
-                        self.open_lightbox(ctx, &first);
-                    }
-                } else {
-                    self.gate = screen;
-                }
-            }
-            tab_x += tab_w + tab_gap;
+        if at.elapsed() >= Duration::from_secs(5) {
+            return;
         }
-
-        // right: memory readout + theme toggle
-        let theme_rect = Rect::from_min_size(
-            egui::pos2(rect.right() - 16.0 - 86.0, rect.center().y - 14.0),
-            Vec2::new(86.0, 28.0),
+        let theme = self.theme.clone();
+        let text = message.clone();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::unique("status-toast"),
+        ));
+        let galley = widgets::single_line(&painter, &text, fonts::regular(12.0), theme.fg(), 640.0);
+        let width = (galley.size().x + 32.0).max(120.0);
+        let rect = Rect::from_center_size(
+            egui::pos2(full.center().x, full.top() + 30.0),
+            Vec2::new(width, 36.0),
         );
-        let memory_text = format!(
-            "RSS {:.1} MB · 纹理 {:.1} MB · {} 字体",
-            self.rss_bytes as f64 / 1_048_576.0,
-            self.texture_bytes() as f64 / 1_048_576.0,
-            self.fonts_loaded.len()
-        );
-        painter.text(
-            egui::pos2(theme_rect.left() - 14.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            memory_text,
-            fonts::mono(10.5),
-            Color32::from_rgb(150, 150, 160),
-        );
-
-        let response = ui.interact(theme_rect, Id::unique("gate-theme-toggle"), Sense::click());
-        if response.hovered() {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        widgets::fill_rounded(&painter, theme_rect, 9.0, Color32::from_rgb(32, 32, 38));
-        widgets::stroke_rounded(
-            &painter,
-            theme_rect,
-            9.0,
-            Color32::from_rgb(58, 58, 66),
-            1.0,
-        );
-        let (icon, label) = if self.theme.is_dark() {
-            ("Sun", "浅色")
-        } else {
-            ("Moon", "深色")
-        };
-        self.paint_icon(
-            ctx,
-            &painter,
-            icon,
-            Rect::from_center_size(
-                egui::pos2(theme_rect.left() + 17.0, theme_rect.center().y),
-                Vec2::splat(13.0),
+        widgets::soft_shadow(&painter, rect, 12.0, 0.35);
+        widgets::fill_glass_rounded(&painter, rect, 18.0, theme.card());
+        widgets::stroke_rounded(&painter, rect, 18.0, theme.border(), 1.0);
+        painter.galley(
+            egui::pos2(
+                rect.center().x - galley.size().x / 2.0,
+                rect.center().y - galley.size().y / 2.0,
             ),
-            Color32::from_rgb(226, 226, 232),
+            galley,
+            theme.fg(),
         );
-        painter.text(
-            egui::pos2(theme_rect.left() + 30.0, theme_rect.center().y),
-            Align2::LEFT_CENTER,
-            label,
-            fonts::regular(11.5),
-            Color32::from_rgb(226, 226, 232),
-        );
-        if response.clicked() {
-            self.toggle_theme(ctx);
-        }
-
-        // subtle hint between badge and tabs (transient status messages take priority)
-        let status_text = self
-            .status
-            .as_ref()
-            .filter(|(_, at)| at.elapsed() < Duration::from_secs(5))
-            .map(|(message, _)| message.clone());
-        let hint_color = if status_text.is_some() {
-            Color32::from_rgb(196, 196, 208)
-        } else {
-            Color32::from_rgb(110, 110, 120)
-        };
-        let hint = status_text.unwrap_or_else(|| {
-            if self.demo_mode {
-                "演示数据（未绑定目录）".to_owned()
-            } else if self.binding.configured {
-                format!("数据目录：{}", self.data_dir.display())
-            } else {
-                "未绑定目录 · 选择 ComfyUI output 文件夹开始".to_owned()
-            }
-        });
-        let hint_left = badge_rect.right() + 14.0;
-        let hint_right = rect.center().x - total_w / 2.0 - 12.0;
-        let hint_max = (hint_right - hint_left).max(0.0);
-        if hint_max > 8.0 {
-            let galley =
-                widgets::single_line(&painter, &hint, fonts::regular(10.5), hint_color, hint_max);
-            let galley_rect = Rect::from_min_size(
-                egui::pos2(hint_left, rect.center().y - galley.size().y / 2.0),
-                galley.size(),
-            );
-            ui.painter()
-                .with_clip_rect(Rect::from_min_max(
-                    egui::pos2(hint_left, rect.top()),
-                    egui::pos2(hint_right, rect.bottom()),
-                ))
-                .galley(galley_rect.min, galley, hint_color);
-        }
     }
 
     fn draw_binding(&mut self, ctx: &Context, ui: &mut Ui, area: Rect) {
@@ -5784,6 +5652,7 @@ impl eframe::App for PrototypeApp {
             let background = self.theme.background();
             ui.painter().rect_filled(full, 0.0, background);
             self.draw_compact(&ctx, ui, full);
+            self.draw_status_toast(&ctx, full);
             self.finish_capture_frame(&ctx);
             return;
         }
@@ -5793,32 +5662,26 @@ impl eframe::App for PrototypeApp {
 
         if self.gate == GateScreen::Lightbox && !self.needs_binding {
             self.draw_lightbox(&ctx, ui, full);
+        } else if self.needs_binding {
+            self.draw_binding(&ctx, ui, full);
         } else {
-            let bar_height = 44.0;
-            let bar_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), bar_height));
-            self.draw_gate_bar(&ctx, ui, bar_rect);
-
-            let content = Rect::from_min_max(egui::pos2(full.left(), bar_rect.bottom()), full.max);
-            if self.needs_binding {
-                self.draw_binding(&ctx, ui, content);
-            } else {
-                match self.gate {
-                    GateScreen::Home => self.draw_home(&ctx, ui, content),
-                    GateScreen::Gallery => self.draw_gallery(&ctx, ui, content),
-                    GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, content),
-                    GateScreen::Prompt => self.draw_prompt(&ctx, ui, content),
-                    GateScreen::Settings => self.draw_settings(&ctx, ui, content),
-                    GateScreen::Statistics => self.draw_statistics(&ctx, ui, content),
-                    GateScreen::AutoRules => self.draw_rules(&ctx, ui, content),
-                    GateScreen::Documentation => self.draw_docs(&ctx, ui, content),
-                    GateScreen::DateWorkbench => self.draw_date_workbench(&ctx, ui, content),
-                    GateScreen::Profile => self.draw_profile_center(&ctx, ui, content),
-                }
+            match self.gate {
+                GateScreen::Home => self.draw_home(&ctx, ui, full),
+                GateScreen::Gallery => self.draw_gallery(&ctx, ui, full),
+                GateScreen::Lightbox => self.draw_lightbox(&ctx, ui, full),
+                GateScreen::Prompt => self.draw_prompt(&ctx, ui, full),
+                GateScreen::Settings => self.draw_settings(&ctx, ui, full),
+                GateScreen::Statistics => self.draw_statistics(&ctx, ui, full),
+                GateScreen::AutoRules => self.draw_rules(&ctx, ui, full),
+                GateScreen::Documentation => self.draw_docs(&ctx, ui, full),
+                GateScreen::DateWorkbench => self.draw_date_workbench(&ctx, ui, full),
+                GateScreen::Profile => self.draw_profile_center(&ctx, ui, full),
             }
         }
         self.draw_prompt_template_dialog(&ctx, ui);
         self.draw_modal(&ctx, ui);
         self.draw_compare(&ctx, ui);
+        self.draw_status_toast(&ctx, full);
         self.finish_capture_frame(&ctx);
         if self.diag && self.diag_frames < 900 {
             self.diag_frames += 1;

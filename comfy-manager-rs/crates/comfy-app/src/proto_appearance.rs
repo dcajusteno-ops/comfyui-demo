@@ -641,26 +641,19 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(x, card.top() + 26.0),
             Align2::LEFT_CENTER,
-            "外观",
+            "外观模式",
             fonts::bold(14.0),
             theme.fg(),
         );
         painter.text(
             egui::pos2(x, card.top() + 52.0),
             Align2::LEFT_CENTER,
-            "主题、背景壁纸与个人资料；写入 settings.json 与 data/ui-state.json，与 Go 版兼容。",
+            "选择界面主题，切换后立即生效并持久化。",
             fonts::regular(11.5),
             theme.muted_fg(),
         );
 
-        let gap = 24.0;
-        let col_w = ((right - x - gap) / 2.0).max(200.0);
-        let left_right = x + col_w;
-        let right_left = left_right + gap;
-        let mid = right_left;
-
-        // Top strip: theme (left half) + always-on-top (right half)
-        let top_y = card.top() + 94.0;
+        let top_y = card.top() + 100.0;
         Self::paint_row_header(
             &painter,
             x,
@@ -671,11 +664,11 @@ impl PrototypeApp {
         );
         let dark_active = self.theme.is_dark();
         let dark_rect = Rect::from_min_size(
-            egui::pos2(left_right - 152.0, top_y - 15.0),
+            egui::pos2(right - 152.0, top_y - 15.0),
             Vec2::new(72.0, 30.0),
         );
         let light_rect = Rect::from_min_size(
-            egui::pos2(left_right - 72.0, top_y - 15.0),
+            egui::pos2(right - 72.0, top_y - 15.0),
             Vec2::new(72.0, 30.0),
         );
         if self.appearance_button(
@@ -704,58 +697,10 @@ impl PrototypeApp {
         {
             self.set_theme_mode(ctx, ThemeMode::Light);
         }
-
-        Self::paint_row_header(
-            &painter,
-            mid,
-            top_y,
-            "窗口置顶",
-            "保持窗口在其他程序之上（写入 settings.json 的 alwaysOnTop）",
-            theme,
-        );
-        let toggle_rect = Rect::from_min_size(
-            egui::pos2(right - 46.0, top_y - 12.0),
-            Vec2::new(46.0, 24.0),
-        );
-        if self.appearance_toggle(
-            ctx,
-            ui,
-            toggle_rect,
-            self.always_on_top,
-            true,
-            "always-on-top",
-            theme,
-        ) {
-            self.always_on_top = !self.always_on_top;
-            let on = self.always_on_top;
-            match comfy_core::settings::update_settings(&self.data_dir, |settings| {
-                settings.always_on_top = on
-            }) {
-                Ok(_) => self.set_status(if on {
-                    "已开启窗口置顶"
-                } else {
-                    "已取消窗口置顶"
-                }),
-                Err(error) => self.set_status(format!("保存设置失败：{error}")),
-            }
-            let level = if on {
-                egui::WindowLevel::AlwaysOnTop
-            } else {
-                egui::WindowLevel::Normal
-            };
-            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
-        }
-        painter.line_segment(
-            [egui::pos2(x, top_y + 44.0), egui::pos2(right, top_y + 44.0)],
-            Stroke::new(1.0, theme.border()),
-        );
-
-        let col_top = top_y + 64.0;
-        self.draw_appearance_profile(ctx, ui, x, left_right, col_top, card.bottom(), theme);
-        self.draw_appearance_wallpaper(ctx, ui, right_left, right, col_top, card.bottom(), theme);
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     fn draw_appearance_profile(
         &mut self,
         ctx: &Context,
@@ -1056,6 +1001,7 @@ impl PrototypeApp {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub(crate) fn draw_appearance_wallpaper(
         &mut self,
         ctx: &Context,

@@ -207,7 +207,12 @@ impl PrototypeApp {
             self.request_thumb(ctx, &rel_path);
         }
 
-        let accent = accent_for(seed_from_key(&item.rel_path));
+        let accent = self
+            .thumb_accents
+            .get(&item.rel_path)
+            .copied()
+            .map(glow_color)
+            .unwrap_or_else(|| accent_for(seed_from_key(&item.rel_path)));
         let meta_positive = detail
             .as_ref()
             .map(|value| value.positive.clone())
@@ -235,6 +240,14 @@ impl PrototypeApp {
 
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, 0.0, Color32::from_rgb(5, 5, 7));
+        self.request_thumb(ctx, &item.rel_path);
+        if let Some(handle) = self.thumbs.get(&item.rel_path) {
+            let id = handle.id();
+            let size = handle.resolution_vec2();
+            let uv = cover_uv(size, area.size());
+            painter.image(id, area, uv, Color32::from_white_alpha(102));
+        }
+        painter.rect_filled(area, 0.0, Color32::from_black_alpha(102));
         widgets::radial_glow(
             &painter,
             egui::pos2(viewer_rect.center().x, area.top() + area.height() * 0.42),
@@ -393,7 +406,17 @@ impl PrototypeApp {
         let fit = (max_w / natural_w).min(max_h / natural_h).min(1.0);
         let image_w = natural_w * fit;
         let image_h = natural_h * fit;
-        let image_center = viewer_rect.center();
+        let parallax = if self.lightbox_zoom > 1.0 {
+            Vec2::ZERO
+        } else if let Some(pointer) = ctx.pointer_hover_pos() {
+            let screen = ctx.content_rect();
+            let nx = (pointer.x / screen.width().max(1.0) - 0.5) * 2.0;
+            let ny = (pointer.y / screen.height().max(1.0) - 0.5) * 2.0;
+            Vec2::new(nx * 6.0, ny * 6.0)
+        } else {
+            Vec2::ZERO
+        };
+        let image_center = viewer_rect.center() + parallax;
         let image_rect = Rect::from_center_size(image_center, Vec2::new(image_w, image_h));
 
         let name_galley = widgets::single_line(
@@ -3494,4 +3517,14 @@ fn draw_prompt_debug_section(
         }
     }
     let _ = ctx;
+}
+
+fn glow_color(color: Color32) -> Color32 {
+    let peak = color.r().max(color.g()).max(color.b()).max(1) as f32;
+    let gain = (255.0 / peak).min(2.2);
+    Color32::from_rgb(
+        (color.r() as f32 * gain).min(255.0) as u8,
+        (color.g() as f32 * gain).min(255.0) as u8,
+        (color.b() as f32 * gain).min(255.0) as u8,
+    )
 }

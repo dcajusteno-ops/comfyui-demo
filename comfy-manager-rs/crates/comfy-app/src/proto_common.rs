@@ -1085,17 +1085,10 @@ impl PrototypeApp {
                 ],
                 Stroke::new(1.0, theme.tokens.sidebar_border.to_color32()),
             );
-            y += 14.0;
-            painter.text(
-                egui::pos2(rect.left() + 18.0, y),
-                Align2::LEFT_CENTER,
-                "标签",
-                fonts::bold(11.0),
-                theme.muted_fg(),
-            );
+            y += 10.0;
             let manage_rect = Rect::from_min_size(
-                egui::pos2(rect.right() - 18.0 - 44.0, y - 10.0),
-                Vec2::new(44.0, 20.0),
+                egui::pos2(rect.left() + 12.0, y),
+                Vec2::new((rect.width() - 24.0).max(40.0), 28.0),
             );
             let manage_response = ui.interact(
                 manage_rect,
@@ -1104,15 +1097,27 @@ impl PrototypeApp {
             );
             if manage_response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                widgets::fill_rounded(&painter, manage_rect, 8.0, theme.accent());
             }
-            if manage_response.hovered() {
-                widgets::fill_rounded(&painter, manage_rect, 6.0, theme.accent());
-            }
+            self.paint_icon(
+                ctx,
+                &painter,
+                "Plus",
+                Rect::from_center_size(
+                    egui::pos2(manage_rect.left() + 16.0, manage_rect.center().y),
+                    Vec2::splat(13.0),
+                ),
+                if manage_response.hovered() {
+                    theme.fg()
+                } else {
+                    theme.muted_fg()
+                },
+            );
             painter.text(
-                manage_rect.center(),
-                Align2::CENTER_CENTER,
-                "管理",
-                fonts::regular(10.5),
+                egui::pos2(manage_rect.left() + 32.0, manage_rect.center().y),
+                Align2::LEFT_CENTER,
+                "管理标签",
+                fonts::regular(11.5),
                 if manage_response.hovered() {
                     theme.fg()
                 } else {
@@ -1122,7 +1127,7 @@ impl PrototypeApp {
             if manage_response.clicked() {
                 self.modal = Some(crate::proto_tags::default_tag_manager_modal());
             }
-            y += 20.0;
+            y += 34.0;
             type SidebarTagRow = (String, String, Color32, usize);
             let mut grouped: std::collections::BTreeMap<String, Vec<SidebarTagRow>> =
                 std::collections::BTreeMap::new();
@@ -1196,10 +1201,15 @@ impl PrototypeApp {
             let mut cursor_y = tag_area.top() - self.sidebar_tags_scroll;
             for (category, rows) in categories {
                 if cursor_y + category_h > tag_area.top() && cursor_y < tag_area.bottom() {
+                    let category_label = if category.eq_ignore_ascii_case("default") {
+                        "DEFAULT".to_owned()
+                    } else {
+                        category.clone()
+                    };
                     tag_painter.text(
                         egui::pos2(rect.left() + 18.0, cursor_y + category_h / 2.0),
                         Align2::LEFT_CENTER,
-                        &category,
+                        &category_label,
                         fonts::bold(10.0),
                         theme.muted_fg(),
                     );

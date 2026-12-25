@@ -51,17 +51,17 @@ Rust 移植：`F:\demo\comfy-manager-rs`（egui + glow，第三十七切片 `593
    - 原项目目录绑定是独立弹窗；Rust 在设置「文件夹」tab 里。
    - 功能大多存在，但布局和操作路径与原版不一致。
 
-5. **灵动小窗默认布局不一致**
+5. **灵动小窗默认布局（已核对，实际一致）**
    - 原项目 `CompactWindow.vue` 的 `controlsOpen = false`、`folderPanelOpen = false`，默认只显示「全部图库/搜索/筛选 + 最近作品 + 列表/网格」；点筛选按钮才展开 tab（最近/收藏/备注）、日期/排序/每页数量/Output/清缓存。
-   - Rust 灵动小窗默认把 tab、日期/排序/每页数量、Output/清缓存全部展开显示。
-   - 原项目网格是 4 列；Rust 默认列表（与原项目默认 list 一致），但控制面板默认展开导致窗口更拥挤。
+   - Rust `enter_compact_window` 同样默认 `compact_controls_open = false`、`compact_folder_panel_open = false`；此前审计把展开态截图误判为默认态，已修正。
+   - 原项目网格是 4 列；Rust 默认列表（与原项目默认 list 一致）。
 
 ### P1：功能/交互差异
 
-6. **图库卡片悬浮操作不一致**
+6. **图库卡片悬浮操作（已对齐）**
    - 原项目卡片悬浮 4 个按钮：管理收藏（心形）、打开文件位置（FileImage）、管理标签（Tags）、删除图片（Trash2）；带 Tooltip。
-   - Rust 卡片悬浮 5 个按钮：收藏、收藏分组、复制、信息、删除；缺少「打开文件位置」「管理标签」，多了「收藏分组」「复制」「信息」。
-   - 原项目卡片底部有备注图标（StickyNote）和渐变背景；Rust 卡片底部没有备注图标，改为显示模型/LoRA 副标题，背景为平色。
+   - Rust 修改前实际是 6 个按钮：收藏、收藏分组、打开文件位置、复制、信息、删除；此前审计写成 5 个且称缺「打开文件位置」，不准确。现已改为原项目 4 项并加 Tooltip。
+   - 原项目卡片底部有备注图标（StickyNote）和 `from-card to-card/50` 渐变背景；Rust 已改为文件名 + 备注图标 + 大小徽章 + 渐变背景。
 
 7. **性能设置交互不一致**
    - 原项目：当前模式下拉框、首屏加载数量输入框、默认每页数量输入框、三个开关、显式「保存设置」按钮。
@@ -74,24 +74,25 @@ Rust 移植：`F:\demo\comfy-manager-rs`（egui + glow，第三十七切片 `593
    - Rust 工具栏多了刷新按钮（原项目没有）。
    - 原项目「默认目录」在性能优先模式下显示 14020 张（包含 output + 多人 + 日期归档目录），侧栏默认目录计数是 10290；Rust 默认目录显示 10290（只含 output）。这是原项目自身行为/疑似 bug，但 Rust 与原版不一致，需要确认以哪个为准。
 
-9. **工具菜单顺序/侧栏文案小差异**
-   - 原项目工具菜单顺序：设置、回收站管理、使用文档、数据视界、外部工具、提示词模板、提示词提示器、自动规则引擎、右下角小窗、置顶窗口、打开当前 output、切换 output 位置、管理自定义目录。
-   - Rust 把「提示词提示器」排在「提示词模板」前面。
-   - 原项目侧栏是「管理标签」按钮；Rust 是「标签」+「管理」。
-   - 原项目标签分组标题是「DEFAULT」；Rust 是「default」。
+9. **工具菜单顺序/侧栏文案（已对齐）**
+   - 原项目 Go 后端默认 `utilityMenuCatalog` 顺序：设置、回收站管理、使用文档、数据视界、外部工具、提示词提示器、提示词模板、自动规则引擎、右下角小窗、置顶窗口、打开当前 output、切换 output 位置、管理自定义目录；真实数据下「使用文档」「自动规则引擎」被隐藏，截图显示 11 项。
+   - Rust 顺序与 Go 后端默认一致（提示词提示器在提示词模板前）；此前审计写成相反，已修正。
+   - 原项目侧栏是「管理标签」按钮；Rust 已改为「+ 管理标签」。
+   - 原项目标签分组标题是「DEFAULT」；Rust 已改为「DEFAULT」。
 
-10. **快捷键冲突提示暴露在顶栏**
-    - 当原项目和 Rust 同时运行时，Rust 顶栏显示「快捷键注册失败: 无法注册 Ctrl+Shift+F1: 热键已注册。(os error 140...)」。
-    - 原项目没有这个顶栏提示。正常单实例使用不会出现，但错误文本直接出现在主界面顶部，观感不好。
+10. **快捷键冲突提示（已随顶栏移除）**
+    - 当原项目和 Rust 同时运行时，Rust 曾在顶栏显示「快捷键注册失败: 无法注册 Ctrl+Shift+F1: 热键已注册。(os error 140...)」。
+    - 顶栏已移除，错误文本不再暴露在主界面顶部；正常单实例使用不会出现。
 
 ### P1/P2：视觉与动效差距
 
-11. **原项目的氛围光/倒影/视差/过渡动效没有移植**
-    - `AmbientBackdrop.vue`：按 hero 图主色生成左右两团模糊氛围光（`useDominantColor`）。
-    - `GroundReflection.vue`：hero 图下方的镜像倒影（mask + blur + scale-y）。
-    - `useParallaxFloat.js`：鼠标移动时 hero 图 ±6px 视差浮动。
-    - 原项目大量 CSS transition/scale/fade/backdrop-blur；Rust 只有基础 hover 变色和近似毛玻璃，没有这些动效。
-    - 这是 Rust 版看起来「更静态、更平」的主要原因。
+11. **氛围光/倒影/视差/过渡动效（部分移植）**
+    - `AmbientBackdrop.vue`：按 hero 图主色生成左右两团模糊氛围光（`useDominantColor`）。Rust 灯箱已有 `radial_glow` 两团氛围光；第三十九切片后颜色来自缩略图平均主色（worker 解码时计算，缺失时回退 rel_path 种子色）。
+    - `GroundReflection.vue`：Rust 灯箱已有 `reflection_quad` 底部倒影。
+    - `useParallaxFloat`：Rust 灯箱已加 ±6px 鼠标视差（缩放时禁用）。
+    - 弹窗/页面切换过渡仍未逐一移植；卡片 hover 已有 `animate_bool_with_time`。
+    - 原项目 `GroundReflection.vue` 与 `useParallaxFloat.js` 实际用于灯箱（`LightboxViewer.vue`），不是工作台总览 hero；Rust 灯箱已对应实现。
+    - 原项目大量 CSS transition/scale/fade/backdrop-blur；Rust 卡片 hover 已有过渡，弹窗/页面切换过渡仍较少，这是 Rust 版看起来「更静态」的主要原因。
 
 12. **毛玻璃是近似实现**
     - 原项目用 CSS `backdrop-filter: blur(...)`；Rust 用 `fill_glass_rounded` 对壁纸做屏幕对齐模糊近似。
@@ -103,7 +104,7 @@ Rust 移植：`F:\demo\comfy-manager-rs`（egui + glow，第三十七切片 `593
 
 ## 4. 原项目自身观察到的异常/疑似 bug
 
-- 原项目性能优先模式下「默认目录」显示 14020 张（全部根目录），但侧栏「默认目录」计数是 10290；Rust 显示 10290。需要确认原项目这是否是 bug，以及 Rust 是否要跟随。
+- 原项目性能优先模式下「默认目录」显示 14020 张（全部根目录），但侧栏「默认目录」计数是 10290；原因是 `buildPagedQuery` 对默认目录传 `scopeRelPath: ''`，后端 `matchesScopeRelPath` 匹配全部托管图片。Rust 显示 10290。**决定：保持 Rust 的 10290，不复制该 bug。**
 - 原项目 Radix Popover（工具菜单）在自动化鼠标点击下不响应，键盘 Tab + Enter 正常；疑似 WebView2/Radix 自动化兼容问题，未确认是产品 bug。
 - 原项目与 Rust 同时运行会争抢全局快捷键（Ctrl+Shift+F1..F9）；单实例运行正常。
 
@@ -114,13 +115,13 @@ Rust 移植：`F:\demo\comfy-manager-rs`（egui + glow，第三十七切片 `593
 - 真实鼠标全量审计后修复了筛选面板/分页条穿透、下拉弹层无法选中、数据视界删除确认等问题；103 个测试通过。
 - 毛玻璃效果已恢复并在真实窗口验证。
 
-## 6. 建议优先级
+## 6. 建议优先级（第三十九切片后）
 
-- **P0**：去掉/收起顶栏开发痕迹（Phase 1 徽标、数据目录、RSS/纹理/字体统计、热键错误文本）；把设置中心恢复为原项目 6 分区结构（回收站/自定义目录/目录绑定回到独立弹窗；外观只保留主题；个人资料/壁纸回到个人中心）。
-- **P1**：灵动小窗默认折叠控制面板；图库卡片悬浮操作补齐「打开文件位置」「管理标签」并加 Tooltip/备注图标；性能设置改回下拉+输入框+保存按钮；确认默认目录计数行为；对齐图库头部/分页文案。
-- **P2**：补氛围光/倒影/视差/过渡动效；对齐工具菜单顺序、侧栏文案、卡片底部渐变等细节。
+- **P0（已完成）**：移除顶栏开发痕迹；设置中心恢复 6 分区；回收站/自定义目录/目录绑定恢复独立弹窗；外观只保留主题。
+- **P1（已完成）**：图库卡片悬浮 4 项 + Tooltip + 备注图标 + 底部渐变；性能设置下拉/输入框/保存按钮；图库头部/分页文案；侧栏「管理标签」/`DEFAULT`；默认目录计数保持 Rust 10290。
+- **P2（剩余）**：弹窗/页面切换过渡动画；阴影/圆角/毛玻璃像素级细节。
 
 ## 7. 证据
 
 - 原项目截图：`target/ui-full-shots/orig-00.png`（工作台总览）、`orig-01-date.png`（日期产出）、`orig-02-gallery.png`（图库）、`orig-03-lightbox.png`（灯箱）、`orig-06-stats.png`/`orig-08-stats2.png`（数据视界）、`orig-09-prompt.png`（提示词工具下拉）、`orig-13-profile.png`（个人中心）、`orig-25-settings.png`/`orig-29-*.png`（设置中心 6 分区）、`orig-24-toolmenu.png`（工具菜单）、`orig-33-trash.png`（回收站）、`orig-46-promptassistant.png`（提示词编辑器）、`orig-47-templates.png`（提示词模板）、`orig-48-launcher.png`（外部工具）、`orig-49-customroots.png`（管理自定义目录）、`orig-44-autorules.png`（自动规则）、`orig-44-docs.png`（使用文档）、`orig-50-compact.png`（灵动小窗）。
-- Rust 截图：`target/ui-full-shots/live-frosted.png`（图库）、`rust-01-dashboard.png`（工作台总览）、`rust-02-profile.png`（个人中心）、`rust-04-toolmenu.png`（工具菜单）、`rust-05-settings.png`（设置中心）、`s84-compact-controls.png`（灵动小窗）。
+- Rust 截图：`target/ui-full-shots/live-frosted.png`（图库）、`rust-01-dashboard.png`（工作台总览）、`rust-02-profile.png`（个人中心）、`rust-04-toolmenu.png`（工具菜单）、`rust-05-settings.png`（设置中心）、`s84-compact-controls.png`（灵动小窗）、`rust-29-trash.png`/`rust-30-trash.png`（回收站弹窗）、`rust-31-custom-roots.png`（管理自定义目录弹窗）、`rust-34-binding.png`（切换 output 位置弹窗）。

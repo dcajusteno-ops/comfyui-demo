@@ -790,6 +790,28 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - P1/P2 视觉：原项目 AmbientBackdrop 主色氛围光、GroundReflection 倒影、useParallaxFloat 视差、CSS 过渡动效未移植；毛玻璃为近似实现；字体/圆角/阴影细节有差异。
 - 原项目自身观察：性能模式默认目录计数与侧栏不一致；Radix Popover 在自动化鼠标点击下不响应（键盘 Tab+Enter 正常）；原项目与 Rust 同时运行会争抢全局快捷键。
 
+### 2026-12-25（第三十九切片：按差异清单对齐原项目 UI/交互）
+
+**完成项**
+- 移除全局顶栏（Phase 1 徽标、数据目录、图库卡片/灯箱/提示词助手 tab、RSS/纹理/字体统计、主题切换、热键错误文本）；内容区从窗口顶部开始；状态提示改为顶部居中 toast（5 秒）。
+- 设置中心恢复 6 分区：工具菜单、外观模式、性能模式、收藏分组、快捷键设置、目录健康；外观模式只保留主题；性能模式改为当前模式下拉 + 首屏加载数量输入框 + 默认每页数量输入框 + 三个开关 + 显式「保存设置」按钮。
+- 回收站管理、管理自定义目录、切换 output 位置恢复独立模态弹窗；修复模态 `take()` 后未放回导致只显示一帧的问题；修复工具菜单「切换 output 位置」仍调用原生目录选择器的问题。
+- 图库卡片悬浮操作改为原项目 4 项（管理收藏/打开文件位置/管理标签/删除图片）+ Tooltip；卡片底部改为文件名 + 备注 StickyNote 图标 + 大小徽章 + `from-card to-card/50` 渐变；头部改为「当前结果 N 张」；分页改为「每页 N」。
+- 侧栏「标签」+「管理」改为「+ 管理标签」；标签分组 `default` 显示为 `DEFAULT`。
+- 灯箱加模糊背景近似（缩略图放大 + 40% 黑遮罩）、鼠标视差浮动（±6px，缩放时禁用）、缩略图平均主色氛围光（worker 解码时计算平均色，随 `ThumbReady` 传给 UI）；保留已有 `reflection_quad` 倒影。
+
+**修正第三十八切片审计中的不准确结论**
+- 灵动小窗默认折叠：Rust `enter_compact_window` 默认 `compact_controls_open=false`、`compact_folder_panel_open=false`，与原项目一致；此前把展开态截图误判为默认态。
+- 卡片悬浮操作：修改前实际为 6 项（收藏/收藏分组/打开文件位置/复制/信息/删除），不是 5 项，也不缺「打开文件位置」。
+- 工具菜单顺序：原项目 Go 后端默认 `utilityMenuCatalog` 与 Rust 都是「提示词提示器」在「提示词模板」前；此前审计写成相反。
+- 氛围光/倒影/视差：Rust 灯箱此前已有 `radial_glow` 与 `reflection_quad`，不是完全缺失；本轮补了模糊背景与视差。
+- 默认目录计数：原项目性能优先模式 14020 是 `scopeRelPath=''` 匹配全部托管图片导致的 bug；Rust 保持 10290，不复制该 bug。
+
+**验证**
+- release 构建通过；真实窗口截图：`target/ui-full-shots/rust-29-trash.png`、`rust-30-trash.png`（回收站弹窗）、`rust-31-custom-roots.png`（管理自定义目录弹窗）、`rust-34-binding.png`（切换 output 位置弹窗）、`live-frosted.png`（无顶栏图库）。
+- `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；release 构建成功。
+- 真实窗口截图：`rust-35-gallery-footer.png`（卡片底部渐变/4 悬浮操作）、`rust-36-lightbox.png`/`rust-40-lightbox-accent.png`（灯箱模糊背景/视差/主色氛围光）、`rust-37-compact-default.png`（灵动小窗默认折叠）、`rust-38-settings.png`/`rust-38-appearance.png`/`rust-38-performance.png`/`rust-38-health.png`（设置中心 6 分区）、`rust-39-settings-toolmenu.png`（工具菜单入口默认工具菜单 tab）、`rust-39-trash-open.png`/`rust-39-trash-closed.png`（回收站弹窗打开/关闭）。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

@@ -53,6 +53,7 @@ pub enum WorkerEvent {
         width: u32,
         height: u32,
         rgba: Vec<u8>,
+        accent: [u8; 3],
     },
     ThumbFailed {
         rel_path: String,
@@ -253,11 +254,13 @@ impl WorkerState {
                     .and_then(|path| decode_rgba(&path));
                 match result {
                     Ok(decoded) => {
+                        let accent = average_accent(&decoded.rgba);
                         let _ = tx.send(WorkerEvent::ThumbReady {
                             rel_path,
                             width: decoded.width,
                             height: decoded.height,
                             rgba: decoded.rgba,
+                            accent,
                         });
                     }
                     Err(error) => {
@@ -467,4 +470,33 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
     if state.cache_dirty {
         let _ = flush_pending_cache(&state.data_dir, &mut state.pending_cache);
     }
+}
+
+fn average_accent(rgba: &[u8]) -> [u8; 3] {
+    let pixels = rgba.len() / 4;
+    if pixels == 0 {
+        return [128, 128, 128];
+    }
+    let step = (pixels / 4096).max(1);
+    let mut sum = [0u64; 3];
+    let mut count = 0u64;
+    let mut index = 0usize;
+    while index < pixels {
+        let offset = index * 4;
+        if rgba[offset + 3] > 0 {
+            sum[0] += rgba[offset] as u64;
+            sum[1] += rgba[offset + 1] as u64;
+            sum[2] += rgba[offset + 2] as u64;
+            count += 1;
+        }
+        index += step;
+    }
+    if count == 0 {
+        return [128, 128, 128];
+    }
+    [
+        (sum[0] / count) as u8,
+        (sum[1] / count) as u8,
+        (sum[2] / count) as u8,
+    ]
 }

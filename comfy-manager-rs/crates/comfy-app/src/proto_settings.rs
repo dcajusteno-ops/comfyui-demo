@@ -37,39 +37,30 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 8] = [
+    const ALL: [SettingsSection; 6] = [
         SettingsSection::ToolMenu,
         SettingsSection::Appearance,
         SettingsSection::Performance,
-        SettingsSection::Trash,
         SettingsSection::Favorites,
         SettingsSection::Shortcuts,
-        SettingsSection::Folders,
         SettingsSection::CacheHealth,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
             SettingsSection::ToolMenu => "工具菜单",
-            SettingsSection::Appearance => "外观",
-            SettingsSection::Performance => "性能",
+            SettingsSection::Appearance => "外观模式",
+            SettingsSection::Performance => "性能模式",
             SettingsSection::Trash => "回收站",
-            SettingsSection::Favorites => "收藏夹",
-            SettingsSection::Shortcuts => "快捷键",
+            SettingsSection::Favorites => "收藏分组",
+            SettingsSection::Shortcuts => "快捷键设置",
             SettingsSection::Folders => "文件夹",
-            SettingsSection::CacheHealth => "缓存与健康",
+            SettingsSection::CacheHealth => "目录健康",
         }
     }
 }
 
 type BoolField = fn(&mut PrototypeApp) -> &mut bool;
-
-fn cycle_number(options: &[i64], current: i64) -> i64 {
-    match options.iter().position(|value| *value == current) {
-        Some(index) if index + 1 < options.len() => options[index + 1],
-        _ => options[0],
-    }
-}
 
 impl PrototypeApp {
     pub fn page_size(&self) -> u32 {
@@ -347,10 +338,19 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(left, main_rect.top() + 22.0),
             Align2::LEFT_TOP,
-            "个人中心",
+            "设置中心",
             fonts::bold(22.0),
             theme.fg(),
         );
+        if !SettingsSection::ALL.contains(&self.settings_section) {
+            let back_rect = Rect::from_min_size(
+                egui::pos2(right - 120.0, main_rect.top() + 18.0),
+                Vec2::new(120.0, 32.0),
+            );
+            if self.settings_button(ctx, ui, back_rect, "返回设置", false, false) {
+                self.settings_section = SettingsSection::ToolMenu;
+            }
+        }
         let binding_text = if self.binding.output_dir.is_empty() {
             "未绑定目录".to_owned()
         } else {
@@ -359,7 +359,7 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(left, main_rect.top() + 54.0),
             Align2::LEFT_TOP,
-            format!("{binding_text} · 数据目录：{}", self.data_dir.display()),
+            format!("管理工具菜单、外观、性能、收藏、快捷键与目录健康 · {binding_text}"),
             fonts::regular(12.0),
             theme.muted_fg(),
         );
@@ -407,11 +407,11 @@ impl PrototypeApp {
                     self.reset_shortcut_draft();
                     self.shortcut_scroll = 0.0;
                 }
-                if section == SettingsSection::Trash {
-                    self.reload_trash();
-                }
                 if section == SettingsSection::CacheHealth {
                     self.health = None;
+                }
+                if section == SettingsSection::Performance {
+                    self.perf_draft_loaded = false;
                 }
             }
             tab_x += tab_w + 8.0;
@@ -437,13 +437,18 @@ impl PrototypeApp {
     }
 
     fn draw_settings_performance(&mut self, ctx: &Context, ui: &mut Ui, card: Rect, theme: &Theme) {
+        if !self.perf_draft_loaded {
+            self.perf_page_size_input = self.perf.page_size.to_string();
+            self.perf_initial_batch_input = self.perf.initial_batch_size.to_string();
+            self.perf_draft_loaded = true;
+        }
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
         painter.text(
             egui::pos2(x, card.top() + 26.0),
             Align2::LEFT_CENTER,
-            "性能",
+            "性能模式",
             fonts::bold(14.0),
             theme.fg(),
         );
@@ -458,97 +463,103 @@ impl PrototypeApp {
         let mut y = card.top() + 98.0;
         let row_h = 68.0;
 
-        // 性能模式
         Self::paint_row_header(
             &painter,
             x,
             y,
-            "图库性能模式",
-            "auto：自动判断；standard：标准；performance：优先性能",
+            "当前模式",
+            "auto：自动判断；standard：标准；performance：性能优先",
             theme,
         );
         let mode_label = match self.perf.mode.as_str() {
             "standard" => "标准",
-            "performance" => "高性能",
+            "performance" => "性能优先",
             _ => "自动",
         };
         let mode_rect =
-            Rect::from_min_size(egui::pos2(right - 104.0, y - 16.0), Vec2::new(104.0, 32.0));
-        if self.settings_button(ctx, ui, mode_rect, mode_label, false, false) {
-            self.perf.mode = match self.perf.mode.as_str() {
-                "auto" => "standard".to_owned(),
-                "standard" => "performance".to_owned(),
-                _ => "auto".to_owned(),
-            };
-            self.save_performance();
-        }
-        y += row_h;
-
-        // 分页大小
-        Self::paint_row_header(
-            &painter,
-            x,
-            y,
-            "图库分页大小",
-            "每页加载的图片数量（12 / 24 / 50 / 100）",
-            theme,
-        );
-        let page_rect =
-            Rect::from_min_size(egui::pos2(right - 104.0, y - 16.0), Vec2::new(104.0, 32.0));
-        if self.settings_button(
+            Rect::from_min_size(egui::pos2(right - 140.0, y - 16.0), Vec2::new(140.0, 32.0));
+        let mode_options = vec!["自动".to_owned(), "标准".to_owned(), "性能优先".to_owned()];
+        if let Some(value) = self.searchable_select(
             ctx,
             ui,
-            page_rect,
-            &format!("{} 张", self.perf.page_size),
+            mode_rect,
+            "perf-mode",
+            mode_label,
+            "",
+            &mode_options,
             false,
-            false,
+            "",
         ) {
-            self.perf.page_size = cycle_number(&[12, 24, 50, 100], self.perf.page_size);
-            self.page = 1;
-            self.gallery_scroll = 0.0;
-            self.save_performance();
-            self.refresh_page(ctx);
+            self.perf.mode = match value.as_str() {
+                "标准" => "standard".to_owned(),
+                "性能优先" => "performance".to_owned(),
+                _ => "auto".to_owned(),
+            };
         }
         y += row_h;
 
-        // 初始批量大小
         Self::paint_row_header(
             &painter,
             x,
             y,
-            "初始批量大小",
-            "首屏统计与预热的批次大小（30 / 60 / 120 / 200）",
+            "首屏加载数量",
+            "首屏统计与预热的批次大小（默认 60）",
             theme,
         );
         let batch_rect =
-            Rect::from_min_size(egui::pos2(right - 104.0, y - 16.0), Vec2::new(104.0, 32.0));
-        if self.settings_button(
-            ctx,
-            ui,
+            Rect::from_min_size(egui::pos2(right - 140.0, y - 16.0), Vec2::new(140.0, 32.0));
+        let frame = egui::Frame::NONE
+            .fill(theme.background())
+            .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
+            .corner_radius(9.0)
+            .inner_margin(egui::Margin::symmetric(10, 8));
+        ui.put(
             batch_rect,
-            &format!("{} 张", self.perf.initial_batch_size),
-            false,
-            false,
-        ) {
-            self.perf.initial_batch_size =
-                cycle_number(&[30, 60, 120, 200], self.perf.initial_batch_size);
-            self.save_performance();
-        }
+            egui::TextEdit::singleline(&mut self.perf_initial_batch_input)
+                .id(Id::unique("perf-initial-batch"))
+                .frame(frame)
+                .desired_width(f32::INFINITY)
+                .font(fonts::regular(12.5))
+                .text_color(theme.fg())
+                .hint_text(egui::RichText::new("60").color(theme.muted_fg())),
+        );
+        y += row_h;
+
+        Self::paint_row_header(
+            &painter,
+            x,
+            y,
+            "默认每页数量",
+            "图库每页加载的图片数量（默认 50）",
+            theme,
+        );
+        let page_rect =
+            Rect::from_min_size(egui::pos2(right - 140.0, y - 16.0), Vec2::new(140.0, 32.0));
+        ui.put(
+            page_rect,
+            egui::TextEdit::singleline(&mut self.perf_page_size_input)
+                .id(Id::unique("perf-page-size"))
+                .frame(frame)
+                .desired_width(f32::INFINITY)
+                .font(fonts::regular(12.5))
+                .text_color(theme.fg())
+                .hint_text(egui::RichText::new("50").color(theme.muted_fg())),
+        );
         y += row_h;
 
         let toggles: [(&str, &str, BoolField); 3] = [
             (
-                "优先使用缩略图",
+                "优先显示缩略图",
                 "列表卡片优先加载 640px 缩略图而不是原图",
                 |app| &mut app.perf.thumb_preferred,
             ),
             (
-                "后台预热预览变体",
+                "后台预热缩略图",
                 "后台预生成 1600px 预览缓存，打开灯箱更快",
                 |app| &mut app.perf.background_variant_warmup,
             ),
             (
-                "延迟元数据加载",
+                "延迟读取元数据",
                 "只为可见页按需解析 PNG 元数据（关闭后会在扫描后尽量解析）",
                 |app| &mut app.perf.metadata_lazy,
             ),
@@ -566,30 +577,163 @@ impl PrototypeApp {
                 Rect::from_min_size(egui::pos2(right - 46.0, y - 12.0), Vec2::new(46.0, 24.0));
             if self.settings_toggle(ctx, ui, toggle_rect, value) {
                 *field(self) = !value;
-                self.save_performance();
-                match title {
-                    "优先使用缩略图" => {
-                        self.thumbs.clear();
-                        self.thumb_requests.clear();
-                        self.thumb_failed.clear();
-                        self.refresh_page(ctx);
-                    }
-                    "后台预热预览变体" => {
-                        self.variant_warmup_key.clear();
-                        self.refresh_page(ctx);
-                    }
-                    "延迟元数据加载" if !self.perf.metadata_lazy => {
-                        let items = self.all_items.clone();
-                        for item in &items {
-                            if !item.metadata_scanned {
-                                self.request_metadata(item);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
             }
             y += row_h;
+        }
+
+        let save_rect =
+            Rect::from_min_size(egui::pos2(right - 140.0, y - 4.0), Vec2::new(140.0, 36.0));
+        if self.settings_button(ctx, ui, save_rect, "保存设置", true, false) {
+            if let Ok(value) = self.perf_initial_batch_input.trim().parse::<i64>() {
+                self.perf.initial_batch_size = value.clamp(1, 2000);
+            }
+            if let Ok(value) = self.perf_page_size_input.trim().parse::<i64>() {
+                self.perf.page_size = value.clamp(1, 500);
+            }
+            self.perf_initial_batch_input = self.perf.initial_batch_size.to_string();
+            self.perf_page_size_input = self.perf.page_size.to_string();
+            self.save_performance();
+            self.page = 1;
+            self.gallery_scroll = 0.0;
+            self.refresh_page(ctx);
+            self.set_status("性能设置已保存");
+        }
+    }
+
+    pub(crate) fn draw_custom_roots_modal(&mut self, ctx: &Context, ui: &mut Ui, full: Rect) {
+        let theme = self.theme.clone();
+        ui.interact(
+            full,
+            Id::unique("custom-roots-modal-backdrop"),
+            Sense::click(),
+        );
+        let painter = ui.painter().with_clip_rect(full);
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
+        let card = Rect::from_center_size(full.center(), Vec2::new(900.0, 640.0));
+        widgets::soft_shadow(&painter, card, 18.0, 0.5);
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        let close_rect = Rect::from_min_size(
+            egui::pos2(card.right() - 42.0, card.top() + 14.0),
+            Vec2::splat(30.0),
+        );
+        if self.icon_button(ctx, ui, close_rect, "X", "custom-roots-modal-close") {
+            self.modal = None;
+            self.custom_roots_manager_open = false;
+            return;
+        }
+        self.draw_settings_folders(ctx, ui, card, &theme);
+        if self.modal.is_none() {
+            self.modal = Some(Modal::CustomRoots);
+        }
+    }
+
+    pub(crate) fn draw_directory_binding_modal(&mut self, ctx: &Context, ui: &mut Ui, full: Rect) {
+        let theme = self.theme.clone();
+        ui.interact(full, Id::unique("binding-modal-backdrop"), Sense::click());
+        let painter = ui.painter().with_clip_rect(full);
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
+        let card = Rect::from_center_size(full.center(), Vec2::new(620.0, 360.0));
+        widgets::soft_shadow(&painter, card, 18.0, 0.5);
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        let x = card.left() + 24.0;
+        let right = card.right() - 24.0;
+        painter.text(
+            egui::pos2(x, card.top() + 30.0),
+            Align2::LEFT_CENTER,
+            "切换 output 位置",
+            fonts::bold(16.0),
+            theme.fg(),
+        );
+        painter.text(
+            egui::pos2(x, card.top() + 56.0),
+            Align2::LEFT_CENTER,
+            "重新选择 ComfyUI 的 output 文件夹，根目录会自动取其上一级。",
+            fonts::regular(11.5),
+            theme.muted_fg(),
+        );
+        let close_rect = Rect::from_min_size(
+            egui::pos2(right - 30.0, card.top() + 14.0),
+            Vec2::splat(30.0),
+        );
+        if self.icon_button(ctx, ui, close_rect, "X", "binding-modal-close") {
+            self.modal = None;
+            return;
+        }
+        let root_text = if self.binding.root_dir.trim().is_empty() {
+            "未绑定".to_owned()
+        } else {
+            self.binding.root_dir.clone()
+        };
+        let output_text = if self.binding.output_dir.trim().is_empty() {
+            "未绑定".to_owned()
+        } else {
+            self.binding.output_dir.clone()
+        };
+        let mut y = card.top() + 104.0;
+        for (label, value) in [("根目录", root_text), ("输出目录", output_text)] {
+            painter.text(
+                egui::pos2(x, y),
+                Align2::LEFT_CENTER,
+                label,
+                fonts::bold(12.0),
+                theme.fg(),
+            );
+            let galley = widgets::single_line(
+                &painter,
+                &value,
+                fonts::regular(11.5),
+                theme.muted_fg(),
+                right - x,
+            );
+            painter.galley(egui::pos2(x, y + 20.0), galley, theme.muted_fg());
+            y += 72.0;
+        }
+        let pick_rect = Rect::from_min_size(
+            egui::pos2(right - 160.0, card.bottom() - 56.0),
+            Vec2::new(160.0, 36.0),
+        );
+        if self.settings_button(ctx, ui, pick_rect, "重新选择 output", true, false) {
+            self.modal = None;
+            self.handle_pick_output(ctx);
+            self.reload_health();
+            return;
+        }
+        let close_btn_rect = Rect::from_min_size(
+            egui::pos2(right - 250.0, card.bottom() - 56.0),
+            Vec2::new(80.0, 36.0),
+        );
+        if self.settings_button(ctx, ui, close_btn_rect, "关闭", false, false) {
+            self.modal = None;
+            return;
+        }
+        if self.modal.is_none() {
+            self.modal = Some(Modal::DirectoryBinding);
+        }
+    }
+
+    pub(crate) fn draw_trash_manager_modal(&mut self, ctx: &Context, ui: &mut Ui, full: Rect) {
+        let theme = self.theme.clone();
+        ui.interact(full, Id::unique("trash-modal-backdrop"), Sense::click());
+        let painter = ui.painter().with_clip_rect(full);
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
+        let card = Rect::from_center_size(full.center(), Vec2::new(760.0, 620.0));
+        widgets::soft_shadow(&painter, card, 18.0, 0.5);
+        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        let close_rect = Rect::from_min_size(
+            egui::pos2(card.right() - 42.0, card.top() + 14.0),
+            Vec2::splat(30.0),
+        );
+        if self.icon_button(ctx, ui, close_rect, "X", "trash-modal-close") {
+            self.modal = None;
+            self.trash_manager_open = false;
+            return;
+        }
+        self.draw_settings_trash(ctx, ui, card, &theme);
+        if self.modal.is_none() {
+            self.modal = Some(Modal::TrashManager);
         }
     }
 
@@ -600,7 +744,7 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(x, card.top() + 26.0),
             Align2::LEFT_CENTER,
-            "回收站",
+            "回收站管理",
             fonts::bold(14.0),
             theme.fg(),
         );
@@ -965,7 +1109,7 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(x, card.top() + 26.0),
             Align2::LEFT_CENTER,
-            "文件夹",
+            "管理自定义目录",
             fonts::bold(14.0),
             theme.fg(),
         );
@@ -1204,7 +1348,7 @@ impl PrototypeApp {
         painter.text(
             egui::pos2(x, card.top() + 26.0),
             Align2::LEFT_CENTER,
-            "缓存与健康",
+            "目录健康",
             fonts::bold(14.0),
             theme.fg(),
         );
@@ -1345,6 +1489,7 @@ impl PrototypeApp {
             1 => match clear_preview_cache(&self.data_dir) {
                 Ok(result) => {
                     self.thumbs.clear();
+                    self.thumb_accents.clear();
                     self.preview = None;
                     self.thumb_failed.clear();
                     self.thumb_requests.clear();

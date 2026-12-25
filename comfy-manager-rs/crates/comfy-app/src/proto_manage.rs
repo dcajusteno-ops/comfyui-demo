@@ -704,7 +704,11 @@ impl PrototypeApp {
             close = true;
         }
         if close {
-            self.modal = None;
+            self.modal = if self.custom_roots_manager_open {
+                Some(Modal::CustomRoots)
+            } else {
+                None
+            };
             return;
         }
 
@@ -952,7 +956,11 @@ impl PrototypeApp {
         let save_rect =
             Rect::from_min_size(egui::pos2(right - 104.0, footer_y), Vec2::new(104.0, 34.0));
         if self.modal_button(ctx, ui, cancel_rect, "取消", false, false) {
-            self.modal = None;
+            self.modal = if self.custom_roots_manager_open {
+                Some(Modal::CustomRoots)
+            } else {
+                None
+            };
             return;
         }
         if self.modal_button(
@@ -969,7 +977,11 @@ impl PrototypeApp {
         ) {
             match self.save_custom_root_editor(editing_id.clone(), &name, &path, &icon) {
                 Ok(()) => {
-                    self.modal = None;
+                    self.modal = if self.custom_roots_manager_open {
+                        Some(Modal::CustomRoots)
+                    } else {
+                        None
+                    };
                     return;
                 }
                 Err(message) => error = Some(message),
