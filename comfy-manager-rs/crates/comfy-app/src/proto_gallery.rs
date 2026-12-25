@@ -1,6 +1,4 @@
-use egui::{
-    Align2, Color32, Context, CornerRadius, Id, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2,
-};
+use egui::{Align2, Color32, Context, Id, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use comfy_ui::fonts;
 use comfy_ui::theme::Theme;
@@ -837,19 +835,6 @@ impl PrototypeApp {
                 theme.card()
             };
             widgets::fill_rounded(&grid_painter, draw_rect, tokens::RADIUS_XL, card_bg);
-            widgets::stroke_rounded(
-                &grid_painter,
-                draw_rect,
-                tokens::RADIUS_XL,
-                if selected {
-                    theme.primary()
-                } else if hover_t > 0.5 {
-                    theme.control_border()
-                } else {
-                    theme.border()
-                },
-                if selected { 2.0 } else { 1.0 },
-            );
 
             // image (rounded top corners)
             let image_rect = Rect::from_min_size(
@@ -862,20 +847,63 @@ impl PrototypeApp {
                 .get(&item.rel_path)
                 .map(|handle| (handle.id(), handle.resolution_vec2()));
             if let Some((thumb_id, thumb_size)) = texture {
-                let uv = cover_uv(thumb_size, image_rect.size());
+                let image_scale = 1.0 + 0.10 * hover_t;
+                let image_draw_rect =
+                    Rect::from_center_size(image_rect.center(), image_rect.size() * image_scale);
+                let uv = cover_uv(thumb_size, image_draw_rect.size());
+                let (nx, ny) = if hover_t > 0.01 {
+                    pointer
+                        .map(|p| {
+                            let nx = ((p.x - card_rect.center().x)
+                                / (card_rect.width() / 2.0).max(1.0))
+                            .clamp(-1.0, 1.0);
+                            let ny = ((p.y - card_rect.center().y)
+                                / (card_rect.height() / 2.0).max(1.0))
+                            .clamp(-1.0, 1.0);
+                            (nx, ny)
+                        })
+                        .unwrap_or((0.0, 0.0))
+                } else {
+                    (0.0, 0.0)
+                };
+                let rot_y = nx * 10.0_f32.to_radians() * hover_t;
+                let rot_x = -ny * 10.0_f32.to_radians() * hover_t;
+                let (sin_x, cos_x) = rot_x.sin_cos();
+                let (sin_y, cos_y) = rot_y.sin_cos();
+                let focal = 1000.0;
+                let center = image_draw_rect.center();
+                let project = |corner: egui::Pos2| -> egui::Pos2 {
+                    let dx = corner.x - center.x;
+                    let dy = corner.y - center.y;
+                    let x1 = dx * cos_y;
+                    let z1 = -dx * sin_y;
+                    let y2 = dy * cos_x - z1 * sin_x;
+                    let z2 = dy * sin_x + z1 * cos_x;
+                    let scale = focal / (focal + z2);
+                    egui::pos2(center.x + x1 * scale, center.y + y2 * scale)
+                };
+                let corners = [
+                    project(image_draw_rect.left_top()),
+                    project(image_draw_rect.right_top()),
+                    project(image_draw_rect.right_bottom()),
+                    project(image_draw_rect.left_bottom()),
+                ];
                 ui.scope_builder(egui::UiBuilder::new().max_rect(image_clip), |image_ui| {
                     image_ui.set_clip_rect(image_clip);
-                    egui::Image::new((thumb_id, thumb_size))
-                        .uv(uv)
-                        .corner_radius(CornerRadius {
-                            nw: tokens::RADIUS_XL as u8,
-                            ne: tokens::RADIUS_XL as u8,
-                            sw: 0,
-                            se: 0,
-                        })
-                        .fit_to_exact_size(image_rect.size())
-                        .paint_at(image_ui, image_rect);
+                    widgets::textured_quad_uv(
+                        image_ui.painter(),
+                        thumb_id,
+                        corners,
+                        uv,
+                        Color32::WHITE,
+                    );
                 });
+                widgets::rounded_top_corner_masks(
+                    &grid_painter,
+                    image_rect,
+                    tokens::RADIUS_XL,
+                    card_bg,
+                );
             } else {
                 widgets::fill_rounded(&grid_painter, image_rect, tokens::RADIUS_XL, theme.muted());
                 self.paint_icon(
@@ -991,6 +1019,19 @@ impl PrototypeApp {
                 format_size(item.size),
                 fonts::mono(11.0),
                 theme.fg().gamma_multiply(0.7),
+            );
+            widgets::stroke_rounded(
+                &grid_painter,
+                draw_rect,
+                tokens::RADIUS_XL,
+                if selected {
+                    theme.primary()
+                } else if hover_t > 0.5 {
+                    theme.control_border()
+                } else {
+                    theme.border()
+                },
+                if selected { 2.0 } else { 1.0 },
             );
 
             // hover actions (right column of round buttons)

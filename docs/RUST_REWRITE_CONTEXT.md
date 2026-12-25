@@ -827,6 +827,11 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 灯箱换图 paper-develop 近似：0.55s 淡入 + 1.04→1 缩放；捕获模式禁用。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-48-gallery-hover.png`、`rust-49-settings-icons.png`、`rust-50-hover-action.png`、`rust-51-gallery-final.png`、`rust-52-lightbox-develop.png`。
 
+### 2026-12-25（第四十二切片：卡片图片 hover 缩放 + 3D tilt 近似）
+
+- 卡片图片 hover 1.10 缩放 + 3D tilt 近似：按鼠标位置对图片四角做透视投影，顶部圆角用 `rounded_top_corner_masks` 恢复；卡片边框改到图片/底栏之后绘制，避免被图片覆盖。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-53-card-tilt.png`、`rust-54-card-tilt-border.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell
