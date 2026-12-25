@@ -495,9 +495,30 @@ impl PrototypeApp {
                 ctx.set_cursor_icon(egui::CursorIcon::Grab);
             }
         }
+        if self.lightbox_develop_rel != item.rel_path {
+            self.lightbox_develop_rel = item.rel_path.clone();
+            self.lightbox_develop_start = Some(std::time::Instant::now());
+        }
+        let develop_t = if self.capture.is_some() {
+            1.0
+        } else {
+            self.lightbox_develop_start
+                .map(|start| (start.elapsed().as_secs_f32() / 0.55).clamp(0.0, 1.0))
+                .unwrap_or(1.0)
+        };
+        if develop_t < 1.0 {
+            ctx.request_repaint();
+        }
+        let develop_scale = if self.lightbox_zoom <= 1.0 && self.lightbox_zoom_offset == Vec2::ZERO
+        {
+            1.0 + 0.04 * (1.0 - develop_t)
+        } else {
+            1.0
+        };
+        let develop_alpha = (255.0 * develop_t) as u8;
         let draw_rect = Rect::from_center_size(
             image_center + self.lightbox_zoom_offset,
-            Vec2::new(image_w, image_h) * self.lightbox_zoom,
+            Vec2::new(image_w, image_h) * self.lightbox_zoom * develop_scale,
         );
         let preview_texture = self
             .preview
@@ -518,10 +539,14 @@ impl PrototypeApp {
                 image_ui.set_clip_rect(clip_rect);
                 egui::Image::new((texture_id, texture_size))
                     .corner_radius(CornerRadius::same(4))
+                    .tint(Color32::from_white_alpha(develop_alpha))
                     .fit_to_exact_size(draw_rect.size())
                     .paint_at(image_ui, draw_rect);
             });
-            if (self.lightbox_zoom - 1.0).abs() < 0.001 && self.lightbox_zoom_offset == Vec2::ZERO {
+            if develop_t >= 0.99
+                && (self.lightbox_zoom - 1.0).abs() < 0.001
+                && self.lightbox_zoom_offset == Vec2::ZERO
+            {
                 let reflection_painter = painter.with_clip_rect(viewer_rect);
                 widgets::reflection_quad(&reflection_painter, texture_id, draw_rect, 88.0, 0.30);
             }
@@ -534,6 +559,7 @@ impl PrototypeApp {
                     image_ui.set_clip_rect(clip_rect);
                     egui::Image::new((texture_id, texture_size))
                         .corner_radius(CornerRadius::same(4))
+                        .tint(Color32::from_white_alpha(develop_alpha))
                         .fit_to_exact_size(draw_rect.size())
                         .paint_at(image_ui, draw_rect);
                 });

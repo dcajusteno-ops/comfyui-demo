@@ -638,15 +638,9 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
+        let title_x = self.paint_settings_title(ctx, &painter, card, "Sparkles", "外观模式", theme);
         painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "外观模式",
-            fonts::bold(14.0),
-            theme.fg(),
-        );
-        painter.text(
-            egui::pos2(x, card.top() + 52.0),
+            egui::pos2(title_x, card.top() + 52.0),
             Align2::LEFT_CENTER,
             "选择界面主题，切换后立即生效并持久化。",
             fonts::regular(11.5),

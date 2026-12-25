@@ -23,7 +23,7 @@
 10. **氛围光/倒影/视差/过渡**：
     - 灯箱已有 `radial_glow` 氛围光（缩略图平均主色 + gain 提亮，缺失时回退 rel_path 种子色）与 `reflection_quad` 底部倒影。
     - 灯箱已加模糊背景近似（缩略图放大 + 40% 黑遮罩）与鼠标视差浮动（±6px，缩放时禁用）。
-    - 弹窗已加 0.2s 淡入 + 12px 上滑入场动画；页面切换已加 0.18s 淡入遮罩；卡片 hover 已有 `animate_bool_with_time`。
+    - 弹窗已加 0.2s 淡入 + 12px 上滑入场动画；页面切换已加 0.18s 淡入遮罩；卡片 hover 已有 `animate_bool_with_time`；灯箱换图已加 0.55s paper-develop 近似（淡入 + 1.04→1 缩放）。
 11. **毛玻璃/字体/圆角/阴影**：Rust 毛玻璃为近似实现；卡片底部已加 `from-card to-card/50` 渐变、圆角、备注图标与 11px 等宽大小徽章；阴影/圆角细节仍为近似。
 
 ## 二、To-Do List
@@ -51,7 +51,12 @@
 - [x] 卡片底部渐变、圆角、备注图标、等宽大小徽章字体细节。
 - [x] 从缩略图提取主色用于氛围光（worker 解码缩略图时计算平均色，随 `ThumbReady` 传给 UI）。
 - [x] 弹窗/页面切换过渡动画（弹窗 0.2s 淡入 + 上滑；页面切换 0.18s 淡入遮罩；卡片 hover 已有过渡）。
+- [x] 图库工具栏对齐：移除原项目没有的刷新按钮，补回缩略图尺寸前的 Grid 图标。
+- [x] 卡片悬浮操作细节：hover 白底 + 红/橙/蓝/红图标、滑入 8px、阴影、按压 0.9 缩放；移除原项目没有的左上角心形指示。
+- [x] 卡片常驻轻阴影 + hover 加深；设置中心右侧标题图标与分隔线。
+- [x] 灯箱换图 paper-develop 近似（0.55s 淡入 + 1.04→1 缩放）。
 - [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；阴影/毛玻璃仍为近似实现）。
+- [ ] 卡片 3D tilt、图片 hover 1.10 缩放、hover 按钮 backdrop-blur 仍为近似/未实现。
 
 ## 三、修改记录
 
@@ -70,3 +75,10 @@
 - 弹窗入场动画：0.2s 淡入 + 12px 上滑；页面切换 0.18s 淡入遮罩；捕获模式自动禁用动画。
 - 弹窗圆角从 16px 对齐到原项目 `rounded-lg` 的 10px；弹窗背景透明度微调。
 - 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；真实窗口截图 `rust-44-settings-dialog.png`、`rust-45-settings-performance.png`、`rust-45-settings-toolmenu.png`、`rust-46-settings-close.png`、`rust-46-after-close.png`、`rust-47-settings-final.png`。
+
+### 第四十一切片（2026-12-25）
+- 图库工具栏移除刷新按钮，补回缩略图尺寸前的 Grid 图标；移除卡片左上角多余心形指示。
+- 卡片悬浮操作：hover 白底 + 红/橙/蓝/红图标、滑入 8px、阴影、按压 0.9 缩放；卡片常驻轻阴影 + hover 加深。
+- 设置中心右侧标题加图标（外观/性能/收藏/回收站/目录/健康）与标题分隔线。
+- 灯箱换图 paper-develop 近似：0.55s 淡入 + 1.04→1 缩放；捕获模式禁用。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-48-gallery-hover.png`、`rust-49-settings-icons.png`、`rust-50-hover-action.png`、`rust-51-gallery-final.png`、`rust-52-lightbox-develop.png`。

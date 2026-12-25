@@ -529,6 +529,19 @@ impl PrototypeApp {
             }
         }
 
+        if !matches!(
+            self.settings_section,
+            SettingsSection::ToolMenu | SettingsSection::Shortcuts
+        ) {
+            painter.line_segment(
+                [
+                    egui::pos2(content_rect.left(), content_rect.top() + 68.0),
+                    egui::pos2(content_rect.right(), content_rect.top() + 68.0),
+                ],
+                Stroke::new(1.0, theme.border().gamma_multiply(0.7)),
+            );
+        }
+
         match self.settings_section {
             SettingsSection::ToolMenu => self.draw_settings_toolmenu(ctx, ui, content_rect, &theme),
             SettingsSection::Appearance => {
@@ -557,6 +570,36 @@ impl PrototypeApp {
         }
     }
 
+    pub(crate) fn paint_settings_title(
+        &mut self,
+        ctx: &Context,
+        painter: &egui::Painter,
+        card: Rect,
+        icon: &str,
+        title: &str,
+        theme: &Theme,
+    ) -> f32 {
+        self.paint_icon(
+            ctx,
+            painter,
+            icon,
+            Rect::from_center_size(
+                egui::pos2(card.left() + 24.0, card.top() + 26.0),
+                Vec2::splat(18.0),
+            ),
+            theme.primary(),
+        );
+        let title_x = card.left() + 48.0;
+        painter.text(
+            egui::pos2(title_x, card.top() + 26.0),
+            Align2::LEFT_CENTER,
+            title,
+            fonts::bold(14.0),
+            theme.fg(),
+        );
+        title_x
+    }
+
     fn draw_settings_performance(&mut self, ctx: &Context, ui: &mut Ui, card: Rect, theme: &Theme) {
         if !self.perf_draft_loaded {
             self.perf_page_size_input = self.perf.page_size.to_string();
@@ -566,15 +609,9 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
+        let title_x = self.paint_settings_title(ctx, &painter, card, "Gauge", "性能模式", theme);
         painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "性能模式",
-            fonts::bold(14.0),
-            theme.fg(),
-        );
-        painter.text(
-            egui::pos2(x, card.top() + 52.0),
+            egui::pos2(title_x, card.top() + 52.0),
             Align2::LEFT_CENTER,
             "写入 settings.json 的 galleryPerformance* 字段，与 Go 版兼容。",
             fonts::regular(11.5),
@@ -868,13 +905,7 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
-        painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "回收站管理",
-            fonts::bold(14.0),
-            theme.fg(),
-        );
+        self.paint_settings_title(ctx, &painter, card, "Trash2", "回收站管理", theme);
 
         let mut y = card.top() + 76.0;
         Self::paint_row_header(
@@ -1099,17 +1130,11 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
-        painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "收藏夹",
-            fonts::bold(14.0),
-            theme.fg(),
-        );
+        let title_x = self.paint_settings_title(ctx, &painter, card, "Heart", "收藏夹", theme);
         let groups: Vec<FavoriteGroup> = self.favorites.clone();
         let total_paths: usize = groups.iter().map(|group| group.paths.len()).sum();
         painter.text(
-            egui::pos2(x, card.top() + 52.0),
+            egui::pos2(title_x, card.top() + 52.0),
             Align2::LEFT_CENTER,
             format!(
                 "共 {} 个分组 · 收藏路径 {} 条；默认分组用于卡片心形收藏。",
@@ -1233,12 +1258,13 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
-        painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
+        self.paint_settings_title(
+            ctx,
+            &painter,
+            card,
+            "FolderSymlink",
             "管理自定义目录",
-            fonts::bold(14.0),
-            theme.fg(),
+            theme,
         );
 
         let mut y = card.top() + 78.0;
@@ -1472,13 +1498,7 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(card);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
-        painter.text(
-            egui::pos2(x, card.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "目录健康",
-            fonts::bold(14.0),
-            theme.fg(),
-        );
+        self.paint_settings_title(ctx, &painter, card, "ShieldCheck", "目录健康", theme);
         let summary = self.health.clone().unwrap_or_default();
         let cells: [(&str, String); 6] = [
             ("图片总数", summary.total_images.to_string()),

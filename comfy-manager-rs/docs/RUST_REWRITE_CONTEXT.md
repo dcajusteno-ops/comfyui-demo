@@ -819,6 +819,14 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 弹窗圆角从 16px 对齐到原项目 `rounded-lg` 的 10px；弹窗背景透明度微调。
 - 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；真实窗口截图 `rust-44-settings-dialog.png`、`rust-45-settings-performance.png`、`rust-45-settings-toolmenu.png`、`rust-46-settings-close.png`、`rust-46-after-close.png`、`rust-47-settings-final.png`。
 
+### 2026-12-25（第四十一切片：图库/设置/灯箱视觉细节对齐）
+
+- 图库工具栏移除刷新按钮，补回缩略图尺寸前的 Grid 图标；移除卡片左上角多余心形指示。
+- 卡片悬浮操作：hover 白底 + 红/橙/蓝/红图标、滑入 8px、阴影、按压 0.9 缩放；卡片常驻轻阴影 + hover 加深。
+- 设置中心右侧标题加图标（外观/性能/收藏/回收站/目录/健康）与标题分隔线。
+- 灯箱换图 paper-develop 近似：0.55s 淡入 + 1.04→1 缩放；捕获模式禁用。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-48-gallery-hover.png`、`rust-49-settings-icons.png`、`rust-50-hover-action.png`、`rust-51-gallery-final.png`、`rust-52-lightbox-develop.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

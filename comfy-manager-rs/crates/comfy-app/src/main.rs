@@ -2182,6 +2182,8 @@ pub struct PrototypeApp {
     pub last_gate: GateScreen,
     pub page_transition_start: Option<Instant>,
     pub settings_return_gate: GateScreen,
+    pub lightbox_develop_rel: String,
+    pub lightbox_develop_start: Option<Instant>,
     pub status: Option<(String, std::time::Instant)>,
     pub trash_items: Vec<TrashItem>,
     pub health: Option<DirectoryHealthSummary>,
@@ -2592,6 +2594,8 @@ impl PrototypeApp {
             last_gate: GateScreen::Gallery,
             page_transition_start: None,
             settings_return_gate: GateScreen::Gallery,
+            lightbox_develop_rel: String::new(),
+            lightbox_develop_start: None,
             status: None,
             trash_items: Vec::new(),
             health: None,
@@ -3454,6 +3458,8 @@ impl PrototypeApp {
         }
         let index = index.unwrap_or(0);
         self.lightbox_items = list;
+        self.lightbox_develop_rel.clear();
+        self.lightbox_develop_start = None;
         self.lightbox_index = index;
         self.lightbox_stack_index = stack_index;
         self.lightbox_zoom = 1.0;
@@ -3496,6 +3502,8 @@ impl PrototypeApp {
         }
         let index = index.min(items.len() - 1);
         self.lightbox_items = items;
+        self.lightbox_develop_rel.clear();
+        self.lightbox_develop_start = None;
         self.lightbox_index = index;
         self.lightbox_stack_index = 0;
         self.lightbox_zoom = 1.0;

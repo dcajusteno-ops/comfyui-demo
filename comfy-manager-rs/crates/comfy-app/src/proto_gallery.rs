@@ -56,12 +56,8 @@ impl PrototypeApp {
         let controls_y = header_top + 58.0;
         let search_rect = Rect::from_min_size(egui::pos2(left, controls_y), Vec2::new(288.0, 40.0));
         let toolbar_y = controls_y + 2.0;
-        let refresh_rect =
+        let sparkles_rect =
             Rect::from_min_size(egui::pos2(right - 36.0, toolbar_y), Vec2::splat(36.0));
-        let sparkles_rect = Rect::from_min_size(
-            egui::pos2(refresh_rect.left() - 6.0 - 36.0, toolbar_y),
-            Vec2::splat(36.0),
-        );
         let prompt_tools_rect = Rect::from_min_size(
             egui::pos2(sparkles_rect.left() - 6.0 - 36.0, toolbar_y),
             Vec2::splat(36.0),
@@ -75,8 +71,12 @@ impl PrototypeApp {
             egui::pos2(sep_x - 8.0 - 116.0, toolbar_y),
             Vec2::new(116.0, 36.0),
         );
+        let grid_icon_rect = Rect::from_center_size(
+            egui::pos2(thumb_slider_rect.left() - 14.0, toolbar_y + 18.0),
+            Vec2::splat(16.0),
+        );
         let sort_rect = Rect::from_min_size(
-            egui::pos2(thumb_slider_rect.left() - 6.0 - 112.0, toolbar_y),
+            egui::pos2(thumb_slider_rect.left() - 28.0 - 112.0, toolbar_y),
             Vec2::new(112.0, 36.0),
         );
         let stack_rect = Rect::from_min_size(
@@ -382,10 +382,7 @@ impl PrototypeApp {
         if sliders_response.clicked() {
             self.filter_panel_open = !self.filter_panel_open;
         }
-        if self.icon_button(ctx, ui, refresh_rect, "RefreshCw", "refresh") {
-            self.start_scan();
-            ctx.request_repaint();
-        }
+        self.paint_icon(ctx, &painter, "Grid", grid_icon_rect, theme.muted_fg());
         if self.icon_button(
             ctx,
             ui,
@@ -830,10 +827,8 @@ impl PrototypeApp {
             let favorite = self.is_favorite(&item.rel_path);
             let mut action_clicked = false;
 
-            // shadow on hover
-            if hover_t > 0.01 {
-                widgets::soft_shadow(&grid_painter, draw_rect, 14.0, 0.5 * hover_t);
-            }
+            // subtle resting shadow + stronger hover shadow
+            widgets::soft_shadow(&grid_painter, draw_rect, 10.0, 0.18 + 0.32 * hover_t);
 
             // card background
             let card_bg = if selected {
@@ -998,64 +993,14 @@ impl PrototypeApp {
                 theme.fg().gamma_multiply(0.7),
             );
 
-            // favorite heart indicator on the card corner (clickable)
-            if !selecting && (favorite || hover_t > 0.3) {
-                let heart_rect = Rect::from_min_size(
-                    egui::pos2(image_rect.left() + 12.0, image_rect.top() + 12.0),
-                    Vec2::splat(26.0),
-                );
-                let heart_hit = heart_rect.intersect(grid_rect);
-                if heart_hit.is_positive() {
-                    let heart_response = ui.interact(
-                        heart_hit,
-                        Id::unique(("gallery-fav", &item.rel_path)),
-                        Sense::click(),
-                    );
-                    let heart_hovered = heart_response.hovered()
-                        || pointer.map(|p| heart_hit.contains(p)).unwrap_or(false);
-                    if heart_hovered {
-                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    widgets::fill_rounded(
-                        &grid_painter,
-                        heart_rect,
-                        13.0,
-                        Color32::from_black_alpha(
-                            (110.0 * if favorite { 1.0 } else { hover_t }) as u8,
-                        ),
-                    );
-                    let heart_color = if favorite {
-                        Color32::from_rgb(248, 113, 113)
-                    } else {
-                        Color32::from_white_alpha((255.0 * hover_t) as u8)
-                    };
-                    self.paint_icon(
-                        ctx,
-                        &grid_painter,
-                        "Heart",
-                        Rect::from_center_size(heart_rect.center(), Vec2::splat(14.0)),
-                        heart_color,
-                    );
-                    if !overlay_open
-                        && !batch_bar_guard
-                        && !pagination_guard
-                        && (heart_response.clicked()
-                            || (heart_hovered && click && !prompt_popup_click_guard))
-                    {
-                        self.toggle_favorite(&item.rel_path);
-                        action_clicked = true;
-                        ctx.request_repaint();
-                    }
-                }
-            }
-
             // hover actions (right column of round buttons)
             if !selecting && hover_t > 0.02 {
                 let alpha = (hover_t * 255.0) as u8;
                 let actions = ["Heart", "FileImage", "Tags", "Trash2"];
                 for (action_index, icon) in actions.iter().enumerate() {
+                    let slide = (1.0 - hover_t) * 8.0;
                     let button_center = egui::pos2(
-                        image_rect.right() - 30.0,
+                        image_rect.right() - 30.0 + slide,
                         image_rect.top() + 30.0 + action_index as f32 * 44.0,
                     );
                     let button_rect = Rect::from_center_size(button_center, Vec2::splat(36.0));
@@ -1081,13 +1026,43 @@ impl PrototypeApp {
                     if button_hovered {
                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
-                    widgets::fill_rounded(
-                        &grid_painter,
-                        button_rect,
-                        18.0,
-                        Color32::from_rgba_unmultiplied(0, 0, 0, (160.0 * hover_t) as u8),
-                    );
-                    let color = if *icon == "Heart" && favorite {
+                    let pressed = button_response.is_pointer_button_down_on();
+                    let draw_size = if pressed {
+                        32.0
+                    } else if button_hovered {
+                        38.0
+                    } else {
+                        36.0
+                    };
+                    let draw_rect = Rect::from_center_size(button_center, Vec2::splat(draw_size));
+                    let (hover_bg, hover_fg) = match *icon {
+                        "Heart" => (Color32::WHITE, Color32::from_rgb(239, 68, 68)),
+                        "FileImage" => (Color32::WHITE, Color32::from_rgb(245, 158, 11)),
+                        "Tags" => (Color32::WHITE, Color32::from_rgb(59, 130, 246)),
+                        _ => (Color32::from_rgb(239, 68, 68), Color32::WHITE),
+                    };
+                    let bg = if button_hovered {
+                        Color32::from_rgba_unmultiplied(
+                            hover_bg.r(),
+                            hover_bg.g(),
+                            hover_bg.b(),
+                            alpha,
+                        )
+                    } else {
+                        Color32::from_rgba_unmultiplied(0, 0, 0, (160.0 * hover_t) as u8)
+                    };
+                    if button_hovered {
+                        widgets::soft_shadow(&grid_painter, draw_rect, 8.0, 0.35);
+                    }
+                    widgets::fill_rounded(&grid_painter, draw_rect, draw_size / 2.0, bg);
+                    let color = if button_hovered {
+                        Color32::from_rgba_unmultiplied(
+                            hover_fg.r(),
+                            hover_fg.g(),
+                            hover_fg.b(),
+                            alpha,
+                        )
+                    } else if *icon == "Heart" && favorite {
                         Color32::from_rgba_unmultiplied(248, 113, 113, alpha)
                     } else {
                         Color32::from_rgba_unmultiplied(255, 255, 255, alpha)
