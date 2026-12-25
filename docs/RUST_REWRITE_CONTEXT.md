@@ -864,6 +864,12 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 图库卡片改为整卡投影：卡片背景、图片、底栏渐变、边框、选中环、文件名/大小文字（`TextShape::with_angle_and_anchor` 旋转 + 局部缩放）、备注/叠图图标、悬浮按钮与模糊背景、选中圆点全部使用同一 `project`；移除原卡片整体 1.025 缩放，投影中心改为卡片中心，网格裁剪顶部扩展 12px 避免倾斜顶边被裁。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-57-card-tilt-left.png`、`rust-57-card-tilt-mid.png` 确认整卡（含底栏/文字/按钮/边框）随鼠标倾斜。
 
+### 2026-12-26（第四十七切片：主内容页毛玻璃背景）
+
+- 用户反馈正文页面背景仍是清晰壁纸：在 `main.rs` 主页面分发前，壁纸启用时对侧栏右侧的主内容区调用 `fill_glass_rounded(main_rect, 0.0, theme.background())`，用预模糊壁纸贴图 + 半透明页面底色实现正文页毛玻璃；覆盖工作台总览、图库、提示词助手、设置、数据视界、自动规则、内置文档、日期工作台、个人中心。
+- 侧栏、弹窗、下拉、悬浮按钮等既有毛玻璃保持不变；灵动小窗与灯箱仍走各自背景。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-59-prompt-glass.png`（提示词助手）、`rust-60-gallery-glass.png`（图库）确认正文背景已模糊。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

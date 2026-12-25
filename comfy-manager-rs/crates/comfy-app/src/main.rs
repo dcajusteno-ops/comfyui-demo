@@ -5728,6 +5728,12 @@ impl eframe::App for PrototypeApp {
         } else if self.needs_binding {
             self.draw_binding(&ctx, ui, full);
         } else {
+            if self.theme.has_wallpaper {
+                let sidebar_w = self.sidebar_width();
+                let main_rect =
+                    Rect::from_min_max(egui::pos2(full.left() + sidebar_w, full.top()), full.max);
+                widgets::fill_glass_rounded(ui.painter(), main_rect, 0.0, self.theme.background());
+            }
             match self.gate {
                 GateScreen::Home => self.draw_home(&ctx, ui, full),
                 GateScreen::Gallery => self.draw_gallery(&ctx, ui, full),

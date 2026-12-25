@@ -55,7 +55,8 @@
 - [x] 卡片悬浮操作细节：hover 白底 + 红/橙/蓝/红图标、滑入 8px、阴影、按压 0.9 缩放；移除原项目没有的左上角心形指示。
 - [x] 卡片常驻轻阴影 + hover 加深；设置中心右侧标题图标与分隔线。
 - [x] 灯箱换图 paper-develop 近似（0.55s 淡入 + 1.04→1 缩放）。
-- [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；图库卡片阴影已按原项目 `shadow-sm` / hover `0 20px 25px -5px + 0 8px 10px -6px` 重做，鼠标高光已按 `bg-white/20 blur-3xl opacity-0.4` 调为 128px / 0.08；弹窗阴影已按 `shadow-lg` 重做；毛玻璃仍为近似实现）。
+- [x] 主内容页毛玻璃背景：壁纸启用时，在侧栏右侧的主内容区绘制 `fill_glass_rounded`（模糊壁纸 + `theme.background()` 半透明底色），覆盖工作台总览/图库/提示词助手/设置/数据视界/自动规则/文档/日期工作台/个人中心；侧栏、弹窗、下拉、悬浮按钮等既有毛玻璃保持不变。
+- [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；图库卡片阴影已按原项目 `shadow-sm` / hover `0 20px 25px -5px + 0 8px 10px -6px` 重做，鼠标高光已按 `bg-white/20 blur-3xl opacity-0.4` 调为 128px / 0.08；弹窗阴影已按 `shadow-lg` 重做；主内容页毛玻璃已完成；毛玻璃仍为预模糊壁纸近似实现）。
 - [x] 卡片图片 hover 1.10 缩放 + 整卡 3D tilt（缩放改为缩小 UV 子矩形、图片矩形保持 `image_rect`，顶部圆角通过 `textured_rounded_top_quad` 圆角网格直接生成；整卡背景/图片/底栏/边框/文字/图标/悬浮按钮统一用同一透视投影，移除卡片整体 1.025 缩放，投影中心改为卡片中心）；卡片边框改到图片/底栏之后绘制。
 - [x] hover 按钮 backdrop-blur 近似：worker 解码缩略图时生成 16×16 模糊贴图，按钮用 `textured_circle` 采样模糊贴图后再叠 60% 黑底；悬停白底/彩色图标保持不变。
 
@@ -114,3 +115,8 @@
 - `comfy-ui` 新增 `projected_rounded_rect_corners` / `projected_rounded_rect` / `projected_rounded_rect_stroke` / `textured_circle_projected` / `projected_textured_quad` / `card_shadow_projected`；`IconCache::draw_projected` 与 `paint_icon_projected` 支持投影图标。
 - 图库卡片改为整卡投影：卡片背景、图片、底栏渐变、边框、选中环、文件名/大小文字（`TextShape::with_angle_and_anchor` 旋转 + 局部缩放）、备注/叠图图标、悬浮按钮与模糊背景、选中圆点全部使用同一 `project`；移除原卡片整体 1.025 缩放，投影中心改为卡片中心，网格裁剪顶部扩展 12px 避免倾斜顶边被裁。
 - 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-57-card-tilt-left.png`、`rust-57-card-tilt-mid.png` 确认整卡（含底栏/文字/按钮/边框）随鼠标倾斜。
+
+### 第四十七切片（2026-12-26）：主内容页毛玻璃背景
+- 用户反馈正文页面背景仍是清晰壁纸：在 `main.rs` 主页面分发前，壁纸启用时对侧栏右侧的主内容区调用 `fill_glass_rounded(main_rect, 0.0, theme.background())`，用预模糊壁纸贴图 + 半透明页面底色实现正文页毛玻璃；覆盖工作台总览、图库、提示词助手、设置、数据视界、自动规则、内置文档、日期工作台、个人中心。
+- 侧栏、弹窗、下拉、悬浮按钮等既有毛玻璃保持不变；灵动小窗与灯箱仍走各自背景。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-59-prompt-glass.png`（提示词助手）、`rust-60-gallery-glass.png`（图库）确认正文背景已模糊。
