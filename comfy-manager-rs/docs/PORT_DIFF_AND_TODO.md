@@ -8,7 +8,7 @@
 
 ### P0：布局与信息架构
 1. **全局顶栏**：Rust 曾多出顶栏（`Phase 1 · 本地图库` 徽标、数据目录、图库卡片/灯箱/提示词助手 tab、RSS/纹理/字体统计、主题切换、热键错误文本）；原项目没有顶栏。**已移除**。
-2. **设置中心结构**：原项目 6 分区（工具菜单、外观模式、性能模式、收藏分组、快捷键设置、目录健康）；Rust 曾为 8 tab（多了回收站、文件夹，拆出缓存与健康）。**已恢复 6 分区**。
+2. **设置中心结构**：原项目是 1100px 双栏弹窗（左侧 260px 导航 + 右侧内容，6 分区：工具菜单、外观模式、性能模式、收藏分组、快捷键设置、目录健康）；Rust 曾为 8 个横向 tab（多了回收站、文件夹，拆出缓存与健康）。**已恢复 6 分区 + 双栏弹窗布局 + 关闭 X/点击遮罩关闭**。
 3. **独立弹窗被并入设置**：原项目回收站管理、管理自定义目录、切换 output 位置都是独立弹窗；Rust 曾变成设置 tab。**已恢复独立弹窗**。
 4. **外观 tab 过重**：原项目外观模式只有主题；Rust 曾包含个人资料、壁纸、窗口置顶。**已只保留主题**。
 
@@ -23,7 +23,7 @@
 10. **氛围光/倒影/视差/过渡**：
     - 灯箱已有 `radial_glow` 氛围光（缩略图平均主色 + gain 提亮，缺失时回退 rel_path 种子色）与 `reflection_quad` 底部倒影。
     - 灯箱已加模糊背景近似（缩略图放大 + 40% 黑遮罩）与鼠标视差浮动（±6px，缩放时禁用）。
-    - 卡片 hover 已有 `animate_bool_with_time`；弹窗/页面切换过渡仍未逐一移植。
+    - 弹窗已加 0.2s 淡入 + 12px 上滑入场动画；页面切换已加 0.18s 淡入遮罩；卡片 hover 已有 `animate_bool_with_time`。
 11. **毛玻璃/字体/圆角/阴影**：Rust 毛玻璃为近似实现；卡片底部已加 `from-card to-card/50` 渐变、圆角、备注图标与 11px 等宽大小徽章；阴影/圆角细节仍为近似。
 
 ## 二、To-Do List
@@ -31,6 +31,7 @@
 ### P0
 - [x] 移除全局顶栏（Phase 1 徽标、数据目录、tab、RSS/纹理/字体统计、热键错误文本），内容区从窗口顶部开始；主题切换保留在设置「外观模式」；状态提示改为 toast。
 - [x] 设置中心恢复 6 分区：工具菜单、外观模式、性能模式、收藏分组、快捷键设置、目录健康。
+- [x] 设置中心恢复原项目双栏弹窗布局（左侧 260px 导航 + 右侧内容 + 关闭 X + 点击遮罩关闭）。
 - [x] 回收站管理恢复独立弹窗（清空回收站、自动清理设置/保留天数、列表恢复/删除、关闭）。
 - [x] 管理自定义目录恢复独立双栏弹窗（当前目录列表 + 新增目录 + 文件夹选择 + 显示名称 + 图标选择器）。
 - [x] 切换 output 位置恢复独立目录绑定弹窗（根目录/输出目录信息 + 重新选择 output）。
@@ -49,8 +50,8 @@
 - [x] 灯箱加鼠标视差浮动（±6px，缩放时禁用）。
 - [x] 卡片底部渐变、圆角、备注图标、等宽大小徽章字体细节。
 - [x] 从缩略图提取主色用于氛围光（worker 解码缩略图时计算平均色，随 `ThumbReady` 传给 UI）。
-- [ ] 弹窗/页面切换过渡动画（当前仅卡片 hover 有 `animate_bool_with_time`）。
-- [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（当前为近似实现）。
+- [x] 弹窗/页面切换过渡动画（弹窗 0.2s 淡入 + 上滑；页面切换 0.18s 淡入遮罩；卡片 hover 已有过渡）。
+- [ ] 阴影/圆角/毛玻璃像素级细节继续对齐（弹窗圆角已对齐 10px；阴影/毛玻璃仍为近似实现）。
 
 ## 三、修改记录
 
@@ -63,3 +64,9 @@
 - 灯箱加模糊背景近似、鼠标视差浮动、缩略图平均主色氛围光；保留已有倒影。
 - 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；真实窗口截图 `target/ui-full-shots/rust-29-trash.png`、`rust-30-trash.png`、`rust-31-custom-roots.png`、`rust-34-binding.png`、`rust-35-gallery-footer.png`、`rust-36-lightbox.png`、`rust-37-compact-default.png`、`rust-38-settings.png`、`rust-39-settings-toolmenu.png`、`rust-40-lightbox-accent.png`、`live-frosted.png`；真实数据 RSS 170.7 MB（原项目 386.9 MB）。
 - 提交：`09bf7fe9 feat(rust): align UI with original app (top bar, settings, modals, cards, lightbox)`。
+
+### 第四十切片（2026-12-25）
+- 设置中心改为原项目双栏弹窗布局：左侧 260px 导航（图标 + 标题 + 描述）、右侧内容区、关闭 X、点击遮罩关闭；隐藏的回收站/文件夹子页保留「返回设置」。
+- 弹窗入场动画：0.2s 淡入 + 12px 上滑；页面切换 0.18s 淡入遮罩；捕获模式自动禁用动画。
+- 弹窗圆角从 16px 对齐到原项目 `rounded-lg` 的 10px；弹窗背景透明度微调。
+- 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；真实窗口截图 `rust-44-settings-dialog.png`、`rust-45-settings-performance.png`、`rust-45-settings-toolmenu.png`、`rust-46-settings-close.png`、`rust-46-after-close.png`、`rust-47-settings-final.png`。

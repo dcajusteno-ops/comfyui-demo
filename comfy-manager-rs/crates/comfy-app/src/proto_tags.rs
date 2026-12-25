@@ -306,14 +306,16 @@ impl PrototypeApp {
             egui::Id::unique("tag-manager-backdrop"),
             Sense::click(),
         );
+        let anim_t = self.modal_anim_t;
         let painter = ui.painter().with_clip_rect(full);
-        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha((150.0 * anim_t) as u8));
         let card_w = 500.0;
         let card_h = 560.0;
-        let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h));
+        let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h))
+            .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
-        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let x = card.left() + 22.0;
         let right = card.right() - 22.0;
         let inner_w = right - x;

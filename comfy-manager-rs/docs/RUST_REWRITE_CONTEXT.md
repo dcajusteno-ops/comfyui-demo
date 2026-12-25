@@ -812,6 +812,13 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；release 构建成功。
 - 真实窗口截图：`rust-35-gallery-footer.png`（卡片底部渐变/4 悬浮操作）、`rust-36-lightbox.png`/`rust-40-lightbox-accent.png`（灯箱模糊背景/视差/主色氛围光）、`rust-37-compact-default.png`（灵动小窗默认折叠）、`rust-38-settings.png`/`rust-38-appearance.png`/`rust-38-performance.png`/`rust-38-health.png`（设置中心 6 分区）、`rust-39-settings-toolmenu.png`（工具菜单入口默认工具菜单 tab）、`rust-39-trash-open.png`/`rust-39-trash-closed.png`（回收站弹窗打开/关闭）。
 
+### 2026-12-25（第四十切片：设置中心双栏弹窗布局 + 弹窗/页面过渡动画）
+
+- 设置中心改为原项目双栏弹窗布局：左侧 260px 导航（图标 + 标题 + 描述）、右侧内容区、关闭 X、点击遮罩关闭；隐藏的回收站/文件夹子页保留「返回设置」。
+- 弹窗入场动画：0.2s 淡入 + 12px 上滑；页面切换 0.18s 淡入遮罩；捕获模式自动禁用动画。
+- 弹窗圆角从 16px 对齐到原项目 `rounded-lg` 的 10px；弹窗背景透明度微调。
+- 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 个 flag 全量回归 `DONE bad= 0`；真实窗口截图 `rust-44-settings-dialog.png`、`rust-45-settings-performance.png`、`rust-45-settings-toolmenu.png`、`rust-46-settings-close.png`、`rust-46-after-close.png`、`rust-47-settings-final.png`。
+
 ## 7. 快速上手（新会话）
 
 ```powershell

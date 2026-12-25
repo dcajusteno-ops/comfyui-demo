@@ -19,7 +19,6 @@ use comfy_core::trash::{
 use comfy_core::types::{FavoriteGroup, DEFAULT_FAVORITE_GROUP_ID};
 use comfy_ui::fonts;
 use comfy_ui::theme::Theme;
-use comfy_ui::tokens;
 use comfy_ui::widgets;
 
 use crate::{format_size, Modal, PrototypeApp};
@@ -56,6 +55,32 @@ impl SettingsSection {
             SettingsSection::Shortcuts => "快捷键设置",
             SettingsSection::Folders => "文件夹",
             SettingsSection::CacheHealth => "目录健康",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            SettingsSection::ToolMenu => "控制菜单顺序与显示",
+            SettingsSection::Appearance => "主题与视觉偏好",
+            SettingsSection::Performance => "大型图库加载策略",
+            SettingsSection::Trash => "查看已删除图片",
+            SettingsSection::Favorites => "整理收藏夹结构",
+            SettingsSection::Shortcuts => "调整全局快捷键",
+            SettingsSection::Folders => "维护自定义目录与显示顺序",
+            SettingsSection::CacheHealth => "缓存与引用检查",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            SettingsSection::ToolMenu => "ListOrdered",
+            SettingsSection::Appearance => "Sparkles",
+            SettingsSection::Performance => "Gauge",
+            SettingsSection::Trash => "Trash2",
+            SettingsSection::Favorites => "Heart",
+            SettingsSection::Shortcuts => "Keyboard",
+            SettingsSection::Folders => "FolderSymlink",
+            SettingsSection::CacheHealth => "ShieldCheck",
         }
     }
 }
@@ -328,75 +353,152 @@ impl PrototypeApp {
 
         let sidebar_rect =
             Rect::from_min_size(area.min, Vec2::new(self.sidebar_width(), area.height()));
-        let main_rect = Rect::from_min_max(egui::pos2(sidebar_rect.right(), area.top()), area.max);
         self.draw_sidebar(ctx, ui, sidebar_rect, "个人中心");
 
-        let painter = ui.painter().with_clip_rect(main_rect);
-        let pad = 24.0;
-        let left = main_rect.left() + pad;
-        let right = main_rect.right() - pad;
-        painter.text(
-            egui::pos2(left, main_rect.top() + 22.0),
-            Align2::LEFT_TOP,
-            "设置中心",
-            fonts::bold(22.0),
-            theme.fg(),
-        );
-        if !SettingsSection::ALL.contains(&self.settings_section) {
-            let back_rect = Rect::from_min_size(
-                egui::pos2(right - 120.0, main_rect.top() + 18.0),
-                Vec2::new(120.0, 32.0),
-            );
-            if self.settings_button(ctx, ui, back_rect, "返回设置", false, false) {
-                self.settings_section = SettingsSection::ToolMenu;
+        let dialog_w = (area.width() - 80.0).clamp(760.0, 1100.0);
+        let dialog_h = (area.height() * 0.82).clamp(520.0, area.height() - 40.0);
+        let dialog = Rect::from_center_size(area.center(), Vec2::new(dialog_w, dialog_h));
+        let backdrop = ui.interact(area, Id::unique("settings-backdrop"), Sense::click());
+        if backdrop.clicked() {
+            let inside = ctx
+                .input(|input| input.pointer.interact_pos())
+                .map(|pos| dialog.contains(pos))
+                .unwrap_or(false);
+            if !inside {
+                self.gate = self.settings_return_gate;
+                return;
             }
         }
-        let binding_text = if self.binding.output_dir.is_empty() {
-            "未绑定目录".to_owned()
-        } else {
-            self.binding.output_dir.clone()
-        };
+        let painter = ui.painter().with_clip_rect(area);
+        painter.rect_filled(area, 0.0, Color32::from_black_alpha(120));
+        widgets::soft_shadow(&painter, dialog, 18.0, 0.5);
+        widgets::fill_glass_rounded_dim(&painter, dialog, 10.0, theme.card(), 150.0 / 255.0);
+
+        let nav_w = 260.0_f32.min(dialog.width() * 0.34);
+        let nav_rect = Rect::from_min_max(
+            dialog.min,
+            egui::pos2(dialog.left() + nav_w, dialog.bottom()),
+        );
+        let content_rect =
+            Rect::from_min_max(egui::pos2(nav_rect.right(), dialog.top()), dialog.max);
+        let nav_bg = theme.muted();
+        painter.add(egui::Shape::rect_filled(
+            nav_rect,
+            egui::CornerRadius {
+                nw: 10,
+                ne: 0,
+                sw: 10,
+                se: 0,
+            },
+            Color32::from_rgba_unmultiplied(nav_bg.r(), nav_bg.g(), nav_bg.b(), 70),
+        ));
+        let content_bg = theme.background();
+        painter.add(egui::Shape::rect_filled(
+            content_rect,
+            egui::CornerRadius {
+                nw: 0,
+                ne: 10,
+                sw: 0,
+                se: 10,
+            },
+            Color32::from_rgba_unmultiplied(content_bg.r(), content_bg.g(), content_bg.b(), 160),
+        ));
+        painter.line_segment(
+            [
+                egui::pos2(nav_rect.right(), dialog.top() + 1.0),
+                egui::pos2(nav_rect.right(), dialog.bottom() - 1.0),
+            ],
+            Stroke::new(1.0, theme.border()),
+        );
+        widgets::stroke_rounded(&painter, dialog, 10.0, theme.border(), 1.0);
+
+        let nav_left = nav_rect.left() + 20.0;
+        let nav_right = nav_rect.right() - 12.0;
+        self.paint_icon(
+            ctx,
+            &painter,
+            "Wrench",
+            Rect::from_center_size(
+                egui::pos2(nav_left + 10.0, dialog.top() + 34.0),
+                Vec2::splat(18.0),
+            ),
+            theme.primary(),
+        );
         painter.text(
-            egui::pos2(left, main_rect.top() + 54.0),
-            Align2::LEFT_TOP,
-            format!("管理工具菜单、外观、性能、收藏、快捷键与目录健康 · {binding_text}"),
-            fonts::regular(12.0),
+            egui::pos2(nav_left + 26.0, dialog.top() + 34.0),
+            Align2::LEFT_CENTER,
+            "设置中心",
+            fonts::bold(18.0),
+            theme.fg(),
+        );
+        let desc_galley = widgets::wrapped(
+            &painter,
+            "把常用的系统功能集中到一个地方，右侧按模块查看与操作。",
+            fonts::regular(11.5),
+            theme.muted_fg(),
+            (nav_right - nav_left).max(80.0),
+            2,
+        );
+        painter.galley(
+            egui::pos2(nav_left, dialog.top() + 54.0),
+            desc_galley,
             theme.muted_fg(),
         );
 
-        let tab_y = main_rect.top() + 88.0;
-        let mut tab_x = left;
-        let tab_w = 112.0;
+        let mut y = dialog.top() + 112.0;
+        let item_h = 64.0;
+        let item_gap = 4.0;
         for section in SettingsSection::ALL {
-            let label = section.label();
-            let rect = Rect::from_min_size(egui::pos2(tab_x, tab_y), Vec2::new(tab_w, 34.0));
-            let response = ui.interact(rect, Id::unique(("settings-tab", label)), Sense::click());
+            let rect = Rect::from_min_size(
+                egui::pos2(nav_left - 8.0, y),
+                Vec2::new((nav_right - nav_left + 16.0).max(80.0), item_h),
+            );
+            let response = ui.interact(
+                rect,
+                Id::unique(("settings-nav", section.label())),
+                Sense::click(),
+            );
             if response.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             let active = self.settings_section == section;
             if active {
-                widgets::fill_rounded(&painter, rect, 10.0, theme.primary());
+                widgets::fill_rounded(&painter, rect, 10.0, theme.card());
+                widgets::stroke_rounded(&painter, rect, 10.0, theme.border(), 1.0);
             } else if response.hovered() {
                 widgets::fill_rounded(&painter, rect, 10.0, theme.accent());
-            } else {
-                widgets::fill_rounded(&painter, rect, 10.0, theme.secondary());
-                widgets::stroke_rounded(&painter, rect, 10.0, theme.tokens.input.to_color32(), 1.0);
             }
+            self.paint_icon(
+                ctx,
+                &painter,
+                section.icon(),
+                Rect::from_center_size(
+                    egui::pos2(rect.left() + 20.0, rect.top() + 22.0),
+                    Vec2::splat(16.0),
+                ),
+                if active {
+                    theme.primary()
+                } else {
+                    theme.muted_fg()
+                },
+            );
             painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                label,
+                egui::pos2(rect.left() + 40.0, rect.top() + 18.0),
+                Align2::LEFT_CENTER,
+                section.label(),
                 if active {
-                    fonts::bold(12.5)
+                    fonts::bold(13.0)
                 } else {
-                    fonts::regular(12.5)
+                    fonts::regular(13.0)
                 },
-                if active {
-                    theme.primary_fg()
-                } else {
-                    theme.fg()
-                },
+                theme.fg(),
+            );
+            painter.text(
+                egui::pos2(rect.left() + 40.0, rect.top() + 40.0),
+                Align2::LEFT_CENTER,
+                section.description(),
+                fonts::regular(11.0),
+                theme.muted_fg(),
             );
             if response.clicked() {
                 self.settings_section = section;
@@ -414,25 +516,44 @@ impl PrototypeApp {
                     self.perf_draft_loaded = false;
                 }
             }
-            tab_x += tab_w + 8.0;
+            y += item_h + item_gap;
         }
 
-        let card = Rect::from_min_max(
-            egui::pos2(left, tab_y + 48.0),
-            egui::pos2(right, main_rect.bottom() - 20.0),
-        );
-        widgets::fill_rounded(&painter, card, tokens::RADIUS_XL, theme.card());
-        widgets::stroke_rounded(&painter, card, tokens::RADIUS_XL, theme.border(), 1.0);
+        if !SettingsSection::ALL.contains(&self.settings_section) {
+            let back_rect = Rect::from_min_size(
+                egui::pos2(content_rect.right() - 164.0, content_rect.top() + 18.0),
+                Vec2::new(120.0, 32.0),
+            );
+            if self.settings_button(ctx, ui, back_rect, "返回设置", false, false) {
+                self.settings_section = SettingsSection::ToolMenu;
+            }
+        }
 
         match self.settings_section {
-            SettingsSection::ToolMenu => self.draw_settings_toolmenu(ctx, ui, card, &theme),
-            SettingsSection::Appearance => self.draw_settings_appearance(ctx, ui, card, &theme),
-            SettingsSection::Performance => self.draw_settings_performance(ctx, ui, card, &theme),
-            SettingsSection::Trash => self.draw_settings_trash(ctx, ui, card, &theme),
-            SettingsSection::Favorites => self.draw_settings_favorites(ctx, ui, card, &theme),
-            SettingsSection::Shortcuts => self.draw_settings_shortcuts(ctx, ui, card, &theme),
-            SettingsSection::Folders => self.draw_settings_folders(ctx, ui, card, &theme),
-            SettingsSection::CacheHealth => self.draw_settings_cache(ctx, ui, card, &theme),
+            SettingsSection::ToolMenu => self.draw_settings_toolmenu(ctx, ui, content_rect, &theme),
+            SettingsSection::Appearance => {
+                self.draw_settings_appearance(ctx, ui, content_rect, &theme)
+            }
+            SettingsSection::Performance => {
+                self.draw_settings_performance(ctx, ui, content_rect, &theme)
+            }
+            SettingsSection::Trash => self.draw_settings_trash(ctx, ui, content_rect, &theme),
+            SettingsSection::Favorites => {
+                self.draw_settings_favorites(ctx, ui, content_rect, &theme)
+            }
+            SettingsSection::Shortcuts => {
+                self.draw_settings_shortcuts(ctx, ui, content_rect, &theme)
+            }
+            SettingsSection::Folders => self.draw_settings_folders(ctx, ui, content_rect, &theme),
+            SettingsSection::CacheHealth => self.draw_settings_cache(ctx, ui, content_rect, &theme),
+        }
+
+        let close_rect = Rect::from_min_size(
+            egui::pos2(dialog.right() - 40.0, dialog.top() + 14.0),
+            Vec2::splat(28.0),
+        );
+        if self.icon_button(ctx, ui, close_rect, "X", "settings-close") {
+            self.gate = self.settings_return_gate;
         }
     }
 
@@ -607,12 +728,14 @@ impl PrototypeApp {
             Id::unique("custom-roots-modal-backdrop"),
             Sense::click(),
         );
+        let anim_t = self.modal_anim_t;
         let painter = ui.painter().with_clip_rect(full);
-        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
-        let card = Rect::from_center_size(full.center(), Vec2::new(900.0, 640.0));
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha((150.0 * anim_t) as u8));
+        let card = Rect::from_center_size(full.center(), Vec2::new(900.0, 640.0))
+            .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
-        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let close_rect = Rect::from_min_size(
             egui::pos2(card.right() - 42.0, card.top() + 14.0),
             Vec2::splat(30.0),
@@ -631,12 +754,14 @@ impl PrototypeApp {
     pub(crate) fn draw_directory_binding_modal(&mut self, ctx: &Context, ui: &mut Ui, full: Rect) {
         let theme = self.theme.clone();
         ui.interact(full, Id::unique("binding-modal-backdrop"), Sense::click());
+        let anim_t = self.modal_anim_t;
         let painter = ui.painter().with_clip_rect(full);
-        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
-        let card = Rect::from_center_size(full.center(), Vec2::new(620.0, 360.0));
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha((150.0 * anim_t) as u8));
+        let card = Rect::from_center_size(full.center(), Vec2::new(620.0, 360.0))
+            .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
-        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let x = card.left() + 24.0;
         let right = card.right() - 24.0;
         painter.text(
@@ -716,12 +841,14 @@ impl PrototypeApp {
     pub(crate) fn draw_trash_manager_modal(&mut self, ctx: &Context, ui: &mut Ui, full: Rect) {
         let theme = self.theme.clone();
         ui.interact(full, Id::unique("trash-modal-backdrop"), Sense::click());
+        let anim_t = self.modal_anim_t;
         let painter = ui.painter().with_clip_rect(full);
-        painter.rect_filled(full, 0.0, Color32::from_black_alpha(150));
-        let card = Rect::from_center_size(full.center(), Vec2::new(760.0, 620.0));
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha((150.0 * anim_t) as u8));
+        let card = Rect::from_center_size(full.center(), Vec2::new(760.0, 620.0))
+            .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
-        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let close_rect = Rect::from_min_size(
             egui::pos2(card.right() - 42.0, card.top() + 14.0),
             Vec2::splat(30.0),

@@ -2176,6 +2176,12 @@ pub struct PrototypeApp {
     pub favorite_rename_name: String,
     pub settings_section: SettingsSection,
     pub modal: Option<Modal>,
+    pub modal_was_open: bool,
+    pub modal_anim_start: Option<Instant>,
+    pub modal_anim_t: f32,
+    pub last_gate: GateScreen,
+    pub page_transition_start: Option<Instant>,
+    pub settings_return_gate: GateScreen,
     pub status: Option<(String, std::time::Instant)>,
     pub trash_items: Vec<TrashItem>,
     pub health: Option<DirectoryHealthSummary>,
@@ -2580,6 +2586,12 @@ impl PrototypeApp {
             favorite_rename_name: String::new(),
             settings_section: SettingsSection::Appearance,
             modal: None,
+            modal_was_open: false,
+            modal_anim_start: None,
+            modal_anim_t: 1.0,
+            last_gate: GateScreen::Gallery,
+            page_transition_start: None,
+            settings_return_gate: GateScreen::Gallery,
             status: None,
             trash_items: Vec::new(),
             health: None,
@@ -5491,6 +5503,30 @@ impl PrototypeApp {
             || (self.gate == GateScreen::Prompt && self.prompt_requested && !self.prompt_loaded)
     }
 
+    fn draw_page_transition(&mut self, ctx: &Context, full: Rect) {
+        if self.capture.is_some() {
+            self.page_transition_start = None;
+            return;
+        }
+        let Some(start) = self.page_transition_start else {
+            return;
+        };
+        let duration = 0.18;
+        let elapsed = start.elapsed().as_secs_f32();
+        if elapsed >= duration {
+            self.page_transition_start = None;
+            return;
+        }
+        let t = 1.0 - elapsed / duration;
+        let alpha = (t * 0.32 * 255.0) as u8;
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::unique("page-transition"),
+        ));
+        painter.rect_filled(full, 0.0, Color32::from_black_alpha(alpha));
+        ctx.request_repaint();
+    }
+
     fn draw_status_toast(&mut self, ctx: &Context, full: Rect) {
         let Some((message, at)) = self.status.as_ref() else {
             return;
@@ -5617,6 +5653,10 @@ impl PrototypeApp {
 impl eframe::App for PrototypeApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.gate != self.last_gate {
+            self.last_gate = self.gate;
+            self.page_transition_start = Some(Instant::now());
+        }
         self.poll_memory(&ctx);
         self.poll_worker(&ctx);
         self.poll_auto_rules_run(&ctx);
@@ -5678,6 +5718,7 @@ impl eframe::App for PrototypeApp {
                 GateScreen::Profile => self.draw_profile_center(&ctx, ui, full),
             }
         }
+        self.draw_page_transition(&ctx, full);
         self.draw_prompt_template_dialog(&ctx, ui);
         self.draw_modal(&ctx, ui);
         self.draw_compare(&ctx, ui);

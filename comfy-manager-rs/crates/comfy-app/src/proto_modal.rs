@@ -488,9 +488,25 @@ impl PrototypeApp {
     }
 
     pub fn draw_modal(&mut self, ctx: &Context, ui: &mut Ui) {
+        let is_open = self.modal.is_some();
+        if is_open && !self.modal_was_open {
+            self.modal_anim_start = Some(std::time::Instant::now());
+        }
+        self.modal_was_open = is_open;
         let Some(mut modal) = self.modal.take() else {
             return;
         };
+        let anim_t = if self.capture.is_some() {
+            1.0
+        } else {
+            self.modal_anim_start
+                .map(|start| (start.elapsed().as_secs_f32() / 0.2).clamp(0.0, 1.0))
+                .unwrap_or(1.0)
+        };
+        if anim_t < 1.0 {
+            ctx.request_repaint();
+        }
+        self.modal_anim_t = anim_t;
         if matches!(modal, Modal::TagManager { .. }) {
             self.draw_tag_manager_modal(ctx, ui, ctx.content_rect(), modal);
             return;
@@ -527,7 +543,7 @@ impl PrototypeApp {
         let full = ctx.content_rect();
         ui.interact(full, egui::Id::unique("modal-backdrop"), Sense::click());
         ui.painter()
-            .rect_filled(full, 0.0, Color32::from_black_alpha(150));
+            .rect_filled(full, 0.0, Color32::from_black_alpha((150.0 * anim_t) as u8));
         let card_w = 440.0;
         let card_h = match &modal {
             Modal::ConfirmDelete { .. } => 206.0,
@@ -560,11 +576,12 @@ impl PrototypeApp {
             Modal::TagManager { .. } => 620.0,
             Modal::Launcher { .. } => 620.0,
         };
-        let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h));
+        let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h))
+            .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         let painter = ui.painter().with_clip_rect(full);
         widgets::soft_shadow(&painter, card, 18.0, 0.5);
-        widgets::fill_glass_rounded_dim(&painter, card, 16.0, theme.card(), 150.0 / 255.0);
-        widgets::stroke_rounded(&painter, card, 16.0, theme.border(), 1.0);
+        widgets::fill_glass_rounded_dim(&painter, card, 10.0, theme.card(), 150.0 / 255.0);
+        widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let x = card.left() + 22.0;
         let right = card.right() - 22.0;
 
