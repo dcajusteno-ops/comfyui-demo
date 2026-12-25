@@ -55,7 +55,7 @@ Rust workspace：`F:\demo\comfy-manager-rs`
 - **整卡 3D tilt**：卡片背景、图片、底栏渐变、边框、选中环、文件名/大小文字、备注/叠图图标、悬浮按钮与模糊背景、选中圆点全部使用同一 `project` 透视投影；文字用 `TextShape::with_angle_and_anchor` 旋转 + 局部缩放；图标用投影四边形；移除原卡片整体 1.025 缩放，投影中心改为卡片中心。
 - **hover 按钮 backdrop-blur**：worker 解码缩略图时生成 16×16 模糊贴图，按钮用 `textured_circle_projected` 采样模糊贴图后再叠 60% 黑底。
 - **阴影**：图库卡片使用 `card_shadow` / `card_shadow_projected`（静止 `shadow-sm`，hover 原项目大阴影）；弹窗使用 `dialog_shadow`（Tailwind `shadow-lg`）。
-- **主内容页内容区毛玻璃**：壁纸启用时，仅在各页面的内容区调用 `fill_glass_rounded(rect, 0.0, theme.background())`，用预模糊壁纸贴图 + 半透明页面底色实现毛玻璃；覆盖图库网格区、提示词助手头部卡片以下、工作台总览头部以下、数据视界头部卡片以下、自动规则列表区、内置文档顶栏以下、日期工作台头部卡片以下、个人中心主区；页头/工具栏/筛选条/侧栏保持默认，设置中心/灯箱/灵动小窗/绑定页不加。
+- **主内容页内容区毛玻璃**：壁纸启用时，仅在各页面的内容区调用 `fill_glass_rounded`，用预模糊壁纸贴图 + 较实的深色磨砂底色（`alpha = max(surface_alpha, 0.72)`）实现毛玻璃；覆盖图库网格区（有图片时）、提示词助手头部卡片以下、工作台总览头部以下、数据视界头部卡片以下、自动规则列表区（有规则时）、内置文档顶栏以下、日期工作台头部卡片以下、个人中心主区；页头/工具栏/筛选条/侧栏保持默认，空内容区（收藏夹 0 张、规则列表为空）保持默认清晰壁纸，设置中心/灯箱/灵动小窗/绑定页不加。
 - **交互修复**：模态框/弹层全屏 interaction blocker 防止点击穿透；`overlay_was_open` / `batch_bar_guard` / `pagination_guard` 守卫卡片/批量栏/分页条；`searchable_select` / `sort_dropdown` 的 popup Area 设置 `min_size` 避免 backdrop 抢点击；自定义模态 `take()` 后放回；图库卡片交互矩形裁剪到网格视口；侧栏目录点击已展开节点可折叠并选中父级。
 - **数据兼容**：`Settings.extra` 保留未知字段；`galleryPerformance*`、`utilityMenu`、`shortcutSettings`、`wallpaper`、`userProfile` 等字段与 Go 对齐；写盘使用 `store::write_json_atomic`。
 
@@ -91,8 +91,9 @@ Rust workspace：`F:\demo\comfy-manager-rs`
 
 关键截图：
 
-- `rust-59-prompt-glass.png`：提示词助手内容区毛玻璃（头部保持清晰）。
-- `rust-60-gallery-glass.png`：图库网格区毛玻璃（头部/筛选保持清晰）。
+- `rust-59-prompt-glass.png`：提示词助手内容区深色磨砂（头部保持清晰）。
+- `rust-61-favorites-glass.png`：收藏夹 0 张时保持默认清晰壁纸。
+- `rust-63-gallery-glass-dark.png`：图库有图时网格区深色磨砂（头部/筛选保持清晰）。
 - `rust-57-card-tilt-left.png` / `rust-57-card-tilt-mid.png`：整卡 3D tilt。
 - `rust-56-card-rounded-hover.png` / `rust-56-corner-mid.png`：hover 卡片圆角。
 - `rust-57-hover-buttons.png`：hover 按钮 backdrop-blur 近似。

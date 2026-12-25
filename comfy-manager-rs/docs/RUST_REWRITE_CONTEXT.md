@@ -867,9 +867,9 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 ### 2026-12-26（第四十七切片：主内容页内容区毛玻璃背景）
 
 - 用户反馈正文页面背景仍是清晰壁纸；随后澄清「不是全量添加，是内容区加就行，非内容区还是默认」。
-- 新增 `PrototypeApp::draw_content_glass`：壁纸启用时对指定内容区调用 `fill_glass_rounded(rect, 0.0, theme.background())`，用预模糊壁纸贴图 + 半透明页面底色实现毛玻璃。
-- 各页面只对内容区调用：图库网格区（`grid_rect`）、提示词助手头部卡片以下、工作台总览头部以下、数据视界头部卡片以下、自动规则列表区（`list_rect`）、内置文档顶栏以下（`view_rect`）、日期工作台头部卡片以下、个人中心主区；页头/工具栏/筛选条/侧栏保持默认；设置中心、灯箱、灵动小窗、绑定页不加。
-- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-59-prompt-glass.png`（提示词助手：头部清晰、内容区模糊）、`rust-60-gallery-glass.png`（图库：头部/筛选清晰、网格区模糊）。
+- 新增 `PrototypeApp::draw_content_glass`：壁纸启用时对指定内容区调用 `fill_glass_rounded`，用预模糊壁纸贴图 + 较实的深色磨砂底色（`alpha = max(surface_alpha, 0.72)`）实现毛玻璃，避免 38% 透明度在亮壁纸上看起来像一整块模糊壁纸。
+- 各页面只对内容区调用：图库网格区（`grid_rect`，仅 `!items.is_empty()`）、提示词助手头部卡片以下、工作台总览头部以下、数据视界头部卡片以下、自动规则列表区（`list_rect`，仅 `!rules.is_empty()`）、内置文档顶栏以下（`view_rect`）、日期工作台头部卡片以下、个人中心主区；页头/工具栏/筛选条/侧栏保持默认；空内容区（收藏夹 0 张、规则列表为空）保持默认清晰壁纸；设置中心、灯箱、灵动小窗、绑定页不加。
+- 验证：release 构建通过；`cargo fmt`/`clippy`/`test`（103 个测试）全绿；47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-59-prompt-glass.png`（提示词助手：头部清晰、内容区深色磨砂）、`rust-61-favorites-glass.png`（收藏夹 0 张：默认清晰壁纸）、`rust-63-gallery-glass-dark.png`（图库有图：头部/筛选清晰、网格区深色磨砂）。
 
 ## 7. 快速上手（新会话）
 

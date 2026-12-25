@@ -682,7 +682,9 @@ impl PrototypeApp {
         }
         self.rules_scroll = self.rules_scroll.clamp(0.0, max_scroll);
         let list_painter = ui.painter().with_clip_rect(list_rect);
-        self.draw_content_glass(&list_painter, list_rect);
+        if !rules.is_empty() {
+            self.draw_content_glass(&list_painter, list_rect);
+        }
 
         if rules.is_empty() {
             list_painter.text(
