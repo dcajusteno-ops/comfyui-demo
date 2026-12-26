@@ -5773,6 +5773,18 @@ impl eframe::App for PrototypeApp {
     }
 }
 
+fn load_window_icon() -> Option<std::sync::Arc<egui::IconData>> {
+    let image = image::load_from_memory(include_bytes!("../assets/icon.png"))
+        .ok()?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(std::sync::Arc::new(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    }))
+}
+
 fn main() -> eframe::Result {
     let window_size = std::env::var("COMFY_SIZE")
         .ok()
@@ -5781,11 +5793,15 @@ fn main() -> eframe::Result {
             Some([width.parse::<f32>().ok()?, height.parse::<f32>().ok()?])
         })
         .unwrap_or([1440.0, 900.0]);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("ComfyUI Manager — Rust 原生版 (Phase 1)")
+        .with_inner_size(window_size)
+        .with_min_inner_size([900.0, 600.0]);
+    if let Some(icon) = load_window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("ComfyUI Manager — Rust 原生版 (Phase 1)")
-            .with_inner_size(window_size)
-            .with_min_inner_size([900.0, 600.0]),
+        viewport,
         // We load Microsoft YaHei explicitly in comfy-ui::fonts; enumerating every system font
         // costs tens of MB on Windows and defeats the low-memory goal.
         system_font_fallback: false,
