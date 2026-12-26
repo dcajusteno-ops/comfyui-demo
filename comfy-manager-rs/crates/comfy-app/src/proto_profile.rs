@@ -1066,17 +1066,24 @@ impl PrototypeApp {
             fonts::bold(18.0),
             theme.fg(),
         );
-        painter.text(
-            egui::pos2(left, card.top() + 54.0),
-            Align2::LEFT_CENTER,
+        let desc = widgets::wrapped_lh(
+            painter,
             "给整个界面铺一张底图，侧栏、卡片和浮层会半透明地透出它。",
             fonts::regular(12.0),
+            theme.muted_fg(),
+            width,
+            2,
+            18.0,
+        );
+        painter.galley(
+            egui::pos2(left, card.top() + 44.0),
+            desc.clone(),
             theme.muted_fg(),
         );
         let has_image = !self.wallpaper.image_path.is_empty();
         let preview_h = width * 10.0 / 16.0;
         let preview = Rect::from_min_size(
-            egui::pos2(left, card.top() + 80.0),
+            egui::pos2(left, card.top() + 44.0 + desc.size().y + 12.0),
             Vec2::new(width, preview_h),
         );
         widgets::fill_rounded(painter, preview, 16.0, theme.muted().gamma_multiply(0.5));
