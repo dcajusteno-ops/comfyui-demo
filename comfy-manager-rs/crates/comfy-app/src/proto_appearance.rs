@@ -563,7 +563,9 @@ impl PrototypeApp {
         if enabled && response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        let painter = ui.painter().with_clip_rect(rect);
+        let painter = ui
+            .painter()
+            .with_clip_rect(rect.expand2(egui::vec2(10.0, 0.0)));
         let track_h = 6.0;
         let track = Rect::from_min_size(
             egui::pos2(rect.left() + 8.0, rect.center().y - track_h / 2.0),
@@ -593,27 +595,23 @@ impl PrototypeApp {
             },
         );
         let thumb_center = egui::pos2(thumb_x, track.center().y);
+        let thumb_fill = if enabled {
+            Color32::WHITE
+        } else {
+            theme.muted()
+        };
+        let thumb_border = if enabled {
+            theme.primary()
+        } else {
+            theme.muted_fg()
+        };
         painter.circle_filled(
-            thumb_center,
-            8.0,
-            if enabled {
-                theme.background()
-            } else {
-                theme.muted()
-            },
+            egui::pos2(thumb_center.x, thumb_center.y + 1.0),
+            8.5,
+            Color32::from_black_alpha(45),
         );
-        painter.circle_stroke(
-            thumb_center,
-            8.0,
-            Stroke::new(
-                2.0,
-                if enabled {
-                    theme.primary()
-                } else {
-                    theme.muted_fg()
-                },
-            ),
-        );
+        painter.circle_filled(thumb_center, 8.0, thumb_fill);
+        painter.circle_stroke(thumb_center, 8.0, Stroke::new(1.0, thumb_border));
         let mut changed = false;
         if enabled && (response.dragged() || response.clicked()) {
             if let Some(pointer) = ctx.input(|input| input.pointer.interact_pos()) {
