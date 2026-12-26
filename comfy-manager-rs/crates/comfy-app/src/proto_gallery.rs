@@ -16,7 +16,8 @@ impl PrototypeApp {
             || self.prompt_tools_open
             || self.utility_menu_open
             || self.batch_tag_menu.is_some()
-            || self.filter_panel_open;
+            || self.filter_panel_open
+            || self.sidebar_tags_popover_open;
         let theme = self.theme.clone();
         let painter = ui.painter().with_clip_rect(area);
         if !theme.has_wallpaper {
@@ -52,8 +53,23 @@ impl PrototypeApp {
 
         // header controls: title row, search + toolbar row, filter row
         let controls_y = header_top + 58.0;
-        let search_rect = Rect::from_min_size(egui::pos2(left, controls_y), Vec2::new(288.0, 40.0));
-        let toolbar_y = controls_y + 2.0;
+        let toolbar_width = 476.0;
+        let toolbar_left = right - toolbar_width;
+        let pill_reserve = if self.selection_mode { 204.0 } else { 0.0 };
+        let inline_search_w = toolbar_left - 12.0 - left - pill_reserve;
+        let wrap_toolbar = inline_search_w < 200.0;
+        let toolbar_y = if wrap_toolbar {
+            controls_y + 48.0
+        } else {
+            controls_y + 2.0
+        };
+        let search_w = if wrap_toolbar {
+            288.0_f32.min(right - left)
+        } else {
+            inline_search_w.min(288.0)
+        };
+        let search_rect =
+            Rect::from_min_size(egui::pos2(left, controls_y), Vec2::new(search_w, 40.0));
         let sparkles_rect =
             Rect::from_min_size(egui::pos2(right - 36.0, toolbar_y), Vec2::splat(36.0));
         let prompt_tools_rect = Rect::from_min_size(
@@ -402,7 +418,7 @@ impl PrototypeApp {
         }
 
         // filter row: date chip, searchable model / LoRA selects, clear actions, performance badge
-        let chips_y = controls_y + 50.0;
+        let chips_y = controls_y + 50.0 + if wrap_toolbar { 48.0 } else { 0.0 };
         let chip_h = 34.0;
         let date_label = if !self.date_start.trim().is_empty() || !self.date_end.trim().is_empty() {
             let start = if self.date_start.trim().is_empty() {
@@ -672,7 +688,7 @@ impl PrototypeApp {
             && ctx.input(|input| input.pointer.primary_clicked())
             && ctx
                 .input(|input| input.pointer.interact_pos())
-                .map(|pos| pos.y >= area.bottom() - 96.0 && pos.y <= area.bottom() - 32.0)
+                .map(|pos| pos.y >= area.bottom() - 144.0 && pos.y <= area.bottom() - 32.0)
                 .unwrap_or(false);
         let pagination_guard = ctx.input(|input| input.pointer.primary_clicked())
             && ctx
@@ -1309,7 +1325,13 @@ impl PrototypeApp {
             }
         }
 
-        // floating compact pagination (bottom-right)
+        // floating compact pagination (bottom-right); hidden while the batch bar is shown
+        if self.selection_mode {
+            self.draw_drag_overlay(ctx, ui, main_rect);
+            self.draw_batch_bar(ctx, ui, area);
+            self.draw_prompt_tools_popup(ctx, ui, prompt_tools_rect, &theme);
+            return;
+        }
         let total_pages = self.page_result.total_pages.max(1);
         let pagination_rect = Rect::from_min_size(
             egui::pos2(
@@ -1319,7 +1341,12 @@ impl PrototypeApp {
             Vec2::new(480.0, 40.0),
         );
         widgets::soft_shadow(&grid_painter, pagination_rect, 20.0, 0.35);
-        widgets::fill_glass_rounded(&grid_painter, pagination_rect, 20.0, theme.popover());
+        let pagination_fill = if self.wallpaper.blur {
+            theme.popover()
+        } else {
+            theme.popover_surface()
+        };
+        widgets::fill_glass_rounded(&grid_painter, pagination_rect, 20.0, pagination_fill);
         widgets::stroke_rounded(&grid_painter, pagination_rect, 20.0, theme.border(), 1.0);
         let page_size = self.page_size();
         let start_index = if total == 0 {
@@ -1406,7 +1433,8 @@ impl PrototypeApp {
             .stroke(Stroke::new(1.0, theme.tokens.input.to_color32()))
             .corner_radius(8.0)
             .inner_margin(egui::Margin::symmetric(4, 3));
-        let page_response = ui.put(
+        let page_response = widgets::put_fitted(
+            ui,
             page_input_rect,
             egui::TextEdit::singleline(&mut self.gallery_page_input)
                 .id(page_input_id)
@@ -1507,6 +1535,7 @@ impl PrototypeApp {
         self.draw_batch_bar(ctx, ui, area);
         self.draw_prompt_tools_popup(ctx, ui, prompt_tools_rect, &theme);
     }
+
     fn draw_filter_panel(&mut self, ctx: &Context, anchor: Rect) {
         let theme = self.theme.clone();
         let mut date_start = self.filter_date_start.clone();
@@ -1523,7 +1552,7 @@ impl PrototypeApp {
         let full = ctx.content_rect();
         let mut backdrop_clicked = false;
         egui::Area::new(Id::unique("gallery-filter-backdrop"))
-            .order(egui::Order::Foreground)
+            .order(egui::Order::Middle)
             .fixed_pos(full.min)
             .fade_in(false)
             .show(ctx, |ui| {

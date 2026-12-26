@@ -2146,6 +2146,7 @@ pub struct PrototypeApp {
     pub shortcut_error: Option<String>,
     pub hotkey_manager: Option<HotkeyManager>,
     pub sidebar_collapsed: bool,
+    pub sidebar_anim: f32,
     pub selection_mode: bool,
     pub selected_paths: HashSet<String>,
     pub batch_tag_menu: Option<proto_batch::BatchTagMenu>,
@@ -2559,6 +2560,7 @@ impl PrototypeApp {
             shortcut_error: None,
             hotkey_manager: None,
             sidebar_collapsed: false,
+            sidebar_anim: 0.0,
             selection_mode: false,
             selected_paths: HashSet::new(),
             batch_tag_menu: None,
@@ -5676,6 +5678,12 @@ impl PrototypeApp {
 impl eframe::App for PrototypeApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let sidebar_target = if self.sidebar_collapsed { 1.0 } else { 0.0 };
+        self.sidebar_anim = if self.capture.is_some() {
+            sidebar_target
+        } else {
+            ctx.animate_value_with_time(Id::unique("sidebar-collapse-anim"), sidebar_target, 0.28)
+        };
         if self.gate != self.last_gate {
             self.last_gate = self.gate;
             self.page_transition_start = Some(Instant::now());
@@ -5715,7 +5723,6 @@ impl eframe::App for PrototypeApp {
             let background = self.theme.background();
             ui.painter().rect_filled(full, 0.0, background);
             self.draw_compact(&ctx, ui, full);
-            self.draw_status_toast(&ctx, full);
             self.finish_capture_frame(&ctx);
             return;
         }

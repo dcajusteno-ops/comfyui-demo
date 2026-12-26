@@ -546,7 +546,8 @@ impl PrototypeApp {
             .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
             .corner_radius(7.0)
             .inner_margin(egui::Margin::symmetric(8, 4));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             rect,
             egui::TextEdit::singleline(value)
                 .id(Id::unique(("compact-input", id)))
@@ -2724,7 +2725,8 @@ impl PrototypeApp {
             .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 6));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             note_rect,
             egui::TextEdit::multiline(&mut self.compact_note_draft)
                 .id(Id::unique(("compact-note", rel_path)))
@@ -3187,7 +3189,7 @@ impl PrototypeApp {
             &painter,
             &message,
             fonts::regular(11.0),
-            Color32::WHITE,
+            theme.fg(),
             (area.width() - 48.0).max(80.0),
         );
         let width = (galley.size().x + 24.0).min(area.width() - 24.0);
@@ -3204,7 +3206,7 @@ impl PrototypeApp {
                 toast.center().y - galley.size().y / 2.0,
             ),
             galley,
-            Color32::WHITE,
+            theme.fg(),
         );
         ctx.request_repaint_after(Duration::from_millis(250));
     }

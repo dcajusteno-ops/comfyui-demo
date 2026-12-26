@@ -671,7 +671,8 @@ impl PrototypeApp {
             .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
             .corner_radius(9.0)
             .inner_margin(egui::Margin::symmetric(10, 8));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             batch_rect,
             egui::TextEdit::singleline(&mut self.perf_initial_batch_input)
                 .id(Id::unique("perf-initial-batch"))
@@ -693,7 +694,8 @@ impl PrototypeApp {
         );
         let page_rect =
             Rect::from_min_size(egui::pos2(right - 140.0, y - 16.0), Vec2::new(140.0, 32.0));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             page_rect,
             egui::TextEdit::singleline(&mut self.perf_page_size_input)
                 .id(Id::unique("perf-page-size"))

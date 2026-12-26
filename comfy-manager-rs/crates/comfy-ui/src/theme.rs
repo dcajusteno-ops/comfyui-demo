@@ -4,6 +4,11 @@ use crate::color::Rgba;
 use crate::fonts;
 use crate::tokens::{self, Tokens};
 
+/// Light surfaces over a dark wallpaper turn mid-gray, so light mode keeps a readable
+/// opacity floor for panels and the page background while a wallpaper is active.
+const LIGHT_WALLPAPER_SURFACE_FLOOR: f32 = 0.82;
+const LIGHT_WALLPAPER_PAGE_FLOOR: f32 = 0.72;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeMode {
     Light,
@@ -87,6 +92,12 @@ impl Theme {
     }
 
     pub fn background(&self) -> Color32 {
+        if self.has_wallpaper && !self.is_dark() {
+            return self
+                .tokens
+                .background_base
+                .with_alpha_factor(self.page_alpha.max(LIGHT_WALLPAPER_PAGE_FLOOR));
+        }
         self.surface(self.tokens.background_base, self.page_alpha)
     }
 
@@ -98,14 +109,33 @@ impl Theme {
         self.surface(self.tokens.popover_base, self.surface_alpha)
     }
 
+    /// Floating bars that sit over gallery cards (pagination, batch actions) use `popover()` glass
+    /// when the frosted backdrop is active; without it they fall back to this more opaque fill so
+    /// the cards behind don't make them unreadable.
+    pub fn popover_surface(&self) -> Color32 {
+        if self.has_wallpaper {
+            self.tokens
+                .popover_base
+                .with_alpha_factor(self.surface_alpha.max(0.80))
+        } else {
+            self.popover()
+        }
+    }
+
     pub fn sidebar(&self) -> Color32 {
         self.surface(self.tokens.sidebar_base, self.surface_alpha)
     }
 
     /// Applies the wallpaper transparency formula from `wallpaper.js`:
     /// default = opaque base, wallpaper on = base alpha * pct.
+    /// Light mode clamps to a readable opacity floor so dark text keeps contrast.
     fn surface(&self, base: Rgba, pct: f32) -> Color32 {
         if self.has_wallpaper {
+            let pct = if self.is_dark() {
+                pct
+            } else {
+                pct.max(LIGHT_WALLPAPER_SURFACE_FLOOR)
+            };
             base.with_alpha_factor(pct.clamp(0.0, 1.0))
         } else {
             base.to_color32()
@@ -271,6 +301,28 @@ mod tests {
         assert!(!theme.has_wallpaper);
         assert_eq!(theme.surface_alpha, 1.0);
         assert_eq!(theme.page_alpha, 1.0);
+    }
+
+    #[test]
+    fn light_wallpaper_keeps_readable_surface_floor() {
+        let mut theme = Theme::light();
+        theme.set_wallpaper(true, 0.38);
+        assert_eq!(theme.card().a(), 209);
+        assert_eq!(theme.sidebar().a(), 209);
+        assert_eq!(theme.popover().a(), 209);
+        assert_eq!(theme.popover_surface().a(), 204);
+        assert_eq!(theme.background().a(), 184);
+
+        let mut dark = Theme::dark();
+        dark.set_wallpaper(true, 0.38);
+        assert_eq!(dark.card().a(), 97);
+        assert_eq!(dark.popover_surface().a(), 204);
+        assert_eq!(dark.background().a(), 44);
+
+        theme.set_wallpaper(false, 0.38);
+        assert_eq!(theme.card().a(), 255);
+        assert_eq!(theme.popover_surface().a(), 255);
+        assert_eq!(theme.background().a(), 255);
     }
 
     #[test]

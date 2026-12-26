@@ -755,7 +755,7 @@ impl PrototypeApp {
         let full = ctx.content_rect();
         let mut backdrop_clicked = false;
         egui::Area::new(Id::unique("sidebar-tags-backdrop"))
-            .order(egui::Order::Foreground)
+            .order(egui::Order::Middle)
             .fixed_pos(full.min)
             .fade_in(false)
             .show(ctx, |ui| {

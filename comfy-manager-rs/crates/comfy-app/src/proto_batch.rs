@@ -461,29 +461,64 @@ impl PrototypeApp {
 
         let pad_x = 14.0;
         let gap = 10.0;
-        let bar_h = 64.0;
         let btn_h = 34.0;
-        let mut total_w = pad_x * 2.0;
-        for (index, item) in items.iter().enumerate() {
-            if index > 0 {
-                total_w += gap;
+        let content_left = area.left() + self.sidebar_width() + 8.0;
+        let content_right = area.right() - 8.0;
+        let avail = (content_right - content_left).max(0.0);
+        let row_width = |row: &[usize]| -> f32 {
+            let mut width = pad_x * 2.0;
+            for (position, &index) in row.iter().enumerate() {
+                let item = &items[index];
+                if position > 0 {
+                    width += gap;
+                }
+                if item.separator_before && position > 0 {
+                    width += 1.0 + gap;
+                }
+                width += item.width;
             }
-            if item.separator_before {
-                total_w += 1.0 + gap;
+            width
+        };
+        let all: Vec<usize> = (0..items.len()).collect();
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        if row_width(&all) <= avail {
+            rows.push(all);
+        } else {
+            let mut current: Vec<usize> = Vec::new();
+            for index in 0..items.len() {
+                let mut candidate = current.clone();
+                candidate.push(index);
+                if !current.is_empty() && row_width(&candidate) > avail {
+                    rows.push(std::mem::take(&mut current));
+                    candidate = vec![index];
+                }
+                current = candidate;
             }
-            total_w += item.width;
+            if !current.is_empty() {
+                rows.push(current);
+            }
         }
-        let left = (area.center().x - total_w / 2.0).clamp(
-            area.left() + 8.0,
-            (area.right() - 8.0 - total_w).max(area.left() + 8.0),
-        );
+        let bar_w = rows
+            .iter()
+            .map(|row| row_width(row))
+            .fold(0.0_f32, f32::max)
+            .min(avail.max(1.0));
+        let bar_h =
+            pad_x * 2.0 + rows.len() as f32 * btn_h + rows.len().saturating_sub(1) as f32 * gap;
+        let left = (content_left + (avail - bar_w) / 2.0)
+            .clamp(content_left, (content_right - bar_w).max(content_left));
         let bar_rect = Rect::from_min_size(
             egui::pos2(left, area.bottom() - 32.0 - bar_h),
-            Vec2::new(total_w, bar_h),
+            Vec2::new(bar_w, bar_h),
         );
         let painter = ui.painter().with_clip_rect(area);
         widgets::soft_shadow(&painter, bar_rect, 18.0, 0.45);
-        widgets::fill_glass_rounded(&painter, bar_rect, 16.0, theme.popover());
+        let bar_fill = if self.wallpaper.blur {
+            theme.popover()
+        } else {
+            theme.popover_surface()
+        };
+        widgets::fill_glass_rounded(&painter, bar_rect, 16.0, bar_fill);
         let primary = theme.primary();
         widgets::stroke_rounded(
             &painter,
@@ -493,125 +528,127 @@ impl PrototypeApp {
             2.0,
         );
 
-        let mut x = bar_rect.left() + pad_x;
         let mut clicked_action: Option<BatchAction> = None;
         let mut add_tag_rect = Rect::NOTHING;
         let mut remove_tag_rect = Rect::NOTHING;
-        for (index, item) in items.iter().enumerate() {
-            if index > 0 {
-                x += gap;
-            }
-            if item.separator_before {
-                painter.line_segment(
-                    [
-                        egui::pos2(x + 0.5, bar_rect.center().y - 12.0),
-                        egui::pos2(x + 0.5, bar_rect.center().y + 12.0),
-                    ],
-                    Stroke::new(1.0, theme.border()),
-                );
-                x += 1.0 + gap;
-            }
-            let rect = Rect::from_min_size(
-                egui::pos2(x, bar_rect.center().y - btn_h / 2.0),
-                Vec2::new(item.width, btn_h),
-            );
-            match item.action {
-                BatchAction::AddTag => add_tag_rect = rect,
-                BatchAction::RemoveTag => remove_tag_rect = rect,
-                _ => {}
-            }
-            let enabled = count > 0 || item.action == BatchAction::SelectAll;
-            let response = if enabled {
-                let response = ui.interact(
-                    rect,
-                    Id::unique(("batch-action", item.action as u8)),
-                    Sense::click(),
-                );
-                if response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        for (row_index, row) in rows.iter().enumerate() {
+            let row_top = bar_rect.top() + pad_x + row_index as f32 * (btn_h + gap);
+            let mut x = bar_rect.left() + pad_x;
+            for (position, &index) in row.iter().enumerate() {
+                let item = &items[index];
+                if position > 0 {
+                    x += gap;
                 }
-                Some(response)
-            } else {
-                None
-            };
-            let hovered = response
-                .as_ref()
-                .map(|response| response.hovered())
-                .unwrap_or(false);
-            let (fill, fg, border) = if !enabled {
-                (
-                    theme.secondary(),
-                    theme.muted_fg().gamma_multiply(0.6),
-                    Some(theme.tokens.input.to_color32()),
-                )
-            } else if item.danger {
-                (
-                    if hovered {
-                        Color32::from_rgb(185, 28, 28)
-                    } else {
-                        Color32::from_rgb(220, 38, 38)
-                    },
-                    Color32::from_rgb(254, 226, 226),
-                    None,
-                )
-            } else if item.outline {
-                (
-                    if hovered {
-                        theme.accent()
-                    } else {
-                        theme.background()
-                    },
-                    theme.fg(),
-                    Some(theme.tokens.input.to_color32()),
-                )
-            } else {
-                (
-                    if hovered {
-                        theme.accent()
-                    } else {
-                        Color32::TRANSPARENT
-                    },
-                    theme.fg(),
-                    None,
-                )
-            };
-            if fill != Color32::TRANSPARENT {
-                widgets::fill_rounded(&painter, rect, 9.0, fill);
+                if item.separator_before && position > 0 {
+                    painter.line_segment(
+                        [
+                            egui::pos2(x + 0.5, row_top + btn_h / 2.0 - 12.0),
+                            egui::pos2(x + 0.5, row_top + btn_h / 2.0 + 12.0),
+                        ],
+                        Stroke::new(1.0, theme.border()),
+                    );
+                    x += 1.0 + gap;
+                }
+                let rect =
+                    Rect::from_min_size(egui::pos2(x, row_top), Vec2::new(item.width, btn_h));
+                match item.action {
+                    BatchAction::AddTag => add_tag_rect = rect,
+                    BatchAction::RemoveTag => remove_tag_rect = rect,
+                    _ => {}
+                }
+                let enabled = count > 0 || item.action == BatchAction::SelectAll;
+                let response = if enabled {
+                    let response = ui.interact(
+                        rect,
+                        Id::unique(("batch-action", item.action as u8)),
+                        Sense::click(),
+                    );
+                    if response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    Some(response)
+                } else {
+                    None
+                };
+                let hovered = response
+                    .as_ref()
+                    .map(|response| response.hovered())
+                    .unwrap_or(false);
+                let (fill, fg, border) = if !enabled {
+                    (
+                        theme.secondary(),
+                        theme.muted_fg().gamma_multiply(0.6),
+                        Some(theme.tokens.input.to_color32()),
+                    )
+                } else if item.danger {
+                    (
+                        if hovered {
+                            Color32::from_rgb(185, 28, 28)
+                        } else {
+                            Color32::from_rgb(220, 38, 38)
+                        },
+                        Color32::from_rgb(254, 226, 226),
+                        None,
+                    )
+                } else if item.outline {
+                    (
+                        if hovered {
+                            theme.accent()
+                        } else {
+                            theme.background()
+                        },
+                        theme.fg(),
+                        Some(theme.tokens.input.to_color32()),
+                    )
+                } else {
+                    (
+                        if hovered {
+                            theme.accent()
+                        } else {
+                            Color32::TRANSPARENT
+                        },
+                        theme.fg(),
+                        None,
+                    )
+                };
+                if fill != Color32::TRANSPARENT {
+                    widgets::fill_rounded(&painter, rect, 9.0, fill);
+                }
+                if let Some(border) = border {
+                    widgets::stroke_rounded(&painter, rect, 9.0, border, 1.0);
+                }
+                if let Some(icon) = item.icon {
+                    self.paint_icon(
+                        ctx,
+                        &painter,
+                        icon,
+                        Rect::from_center_size(
+                            egui::pos2(rect.left() + 21.0, rect.center().y),
+                            Vec2::splat(15.0),
+                        ),
+                        fg,
+                    );
+                    painter.text(
+                        egui::pos2(rect.left() + 34.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        &item.label,
+                        fonts::bold(11.5),
+                        fg,
+                    );
+                } else {
+                    painter.text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        &item.label,
+                        fonts::bold(11.5),
+                        fg,
+                    );
+                }
+                if response.map(|response| response.clicked()).unwrap_or(false) {
+                    clicked_action = Some(item.action);
+                }
+                x += item.width;
             }
-            if let Some(border) = border {
-                widgets::stroke_rounded(&painter, rect, 9.0, border, 1.0);
-            }
-            if let Some(icon) = item.icon {
-                self.paint_icon(
-                    ctx,
-                    &painter,
-                    icon,
-                    Rect::from_center_size(
-                        egui::pos2(rect.left() + 21.0, rect.center().y),
-                        Vec2::splat(15.0),
-                    ),
-                    fg,
-                );
-                painter.text(
-                    egui::pos2(rect.left() + 34.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &item.label,
-                    fonts::bold(11.5),
-                    fg,
-                );
-            } else {
-                painter.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    &item.label,
-                    fonts::bold(11.5),
-                    fg,
-                );
-            }
-            if response.map(|response| response.clicked()).unwrap_or(false) {
-                clicked_action = Some(item.action);
-            }
-            x += item.width;
         }
 
         if let Some(action) = clicked_action {

@@ -423,7 +423,8 @@ impl PrototypeApp {
             theme.muted_fg(),
         );
         let frame = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(38, 10));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             rect,
             egui::TextEdit::singleline(value)
                 .id(Id::unique(("prompt-search", id)))
@@ -462,7 +463,7 @@ impl PrototypeApp {
         if readonly {
             edit = edit.interactive(false);
         }
-        ui.put(rect, edit);
+        widgets::put_fitted(ui, rect, edit);
     }
 
     fn prompt_parts_layout(

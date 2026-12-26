@@ -84,7 +84,8 @@ fn tag_input(
         .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
         .corner_radius(9.0)
         .inner_margin(egui::Margin::symmetric(10, 8));
-    let response = ui.put(
+    let response = widgets::put_fitted(
+        ui,
         rect,
         egui::TextEdit::singleline(value)
             .id(Id::unique(("tag-input", id)))
@@ -310,7 +311,45 @@ impl PrototypeApp {
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, Color32::from_black_alpha((150.0 * anim_t) as u8));
         let card_w = 500.0;
-        let card_h = 560.0;
+        let inner_w = card_w - 44.0;
+        let tags: Vec<Tag> = self.tags.clone();
+        let counts: std::collections::HashMap<String, usize> = {
+            let mut map = std::collections::HashMap::new();
+            for ids in self.image_tags.values() {
+                for id in ids {
+                    *map.entry(id.clone()).or_insert(0) += 1;
+                }
+            }
+            map
+        };
+        let chip_h = 30.0;
+        let chip_gap = 8.0;
+        let pad = 12.0;
+        let mut chip_layout: Vec<(f32, f32, f32, usize)> = Vec::new();
+        let mut cx = pad;
+        let mut cy = pad;
+        for (index, tag) in tags.iter().enumerate() {
+            let text_w = painter
+                .layout_no_wrap(tag.name.clone(), fonts::regular(12.0), Color32::WHITE)
+                .size()
+                .x;
+            let extra = if batch_mode { 38.0 } else { 56.0 };
+            let w = text_w + extra;
+            if cx + w > inner_w - pad && cx > pad {
+                cx = pad;
+                cy += chip_h + chip_gap;
+            }
+            chip_layout.push((cx, cy, w, index));
+            cx += w + chip_gap;
+        }
+        let content_h = if tags.is_empty() {
+            60.0
+        } else {
+            cy + chip_h + pad
+        };
+        let box_h = content_h.clamp(60.0, 150.0);
+        let form_content_h = if batch_mode { 90.0 } else { 244.0 };
+        let card_h = (86.0 + box_h + 16.0 + form_content_h + 24.0 + 64.0).max(360.0);
         let card = Rect::from_center_size(full.center(), Vec2::new(card_w, card_h))
             .translate(Vec2::new(0.0, (1.0 - anim_t) * 12.0));
         widgets::dialog_shadow(&painter, card, 10.0);
@@ -318,7 +357,6 @@ impl PrototypeApp {
         widgets::stroke_rounded(&painter, card, 10.0, theme.border(), 1.0);
         let x = card.left() + 22.0;
         let right = card.right() - 22.0;
-        let inner_w = right - x;
         let title = if editing_id.is_some() {
             "编辑标签"
         } else if batch_mode {
@@ -345,17 +383,6 @@ impl PrototypeApp {
             self.modal = None;
             return;
         }
-
-        let tags: Vec<Tag> = self.tags.clone();
-        let counts: std::collections::HashMap<String, usize> = {
-            let mut map = std::collections::HashMap::new();
-            for ids in self.image_tags.values() {
-                for id in ids {
-                    *map.entry(id.clone()).or_insert(0) += 1;
-                }
-            }
-            map
-        };
 
         painter.text(
             egui::pos2(x, card.top() + 64.0),
@@ -392,34 +419,7 @@ impl PrototypeApp {
 
         // Tag chips layout
         let box_rect =
-            Rect::from_min_size(egui::pos2(x, card.top() + 86.0), Vec2::new(inner_w, 150.0));
-        let chip_h = 30.0;
-        let chip_gap = 8.0;
-        let pad = 12.0;
-        let mut chip_layout: Vec<(f32, f32, f32, usize)> = Vec::new();
-        let mut cx = pad;
-        let mut cy = pad;
-        for (index, tag) in tags.iter().enumerate() {
-            let text_w = painter
-                .layout_no_wrap(tag.name.clone(), fonts::regular(12.0), Color32::WHITE)
-                .size()
-                .x;
-            let extra = if batch_mode { 38.0 } else { 56.0 };
-            let w = text_w + extra;
-            if cx + w > inner_w - pad && cx > pad {
-                cx = pad;
-                cy += chip_h + chip_gap;
-            }
-            chip_layout.push((cx, cy, w, index));
-            cx += w + chip_gap;
-        }
-        let content_h = if tags.is_empty() {
-            60.0
-        } else {
-            cy + chip_h + pad
-        };
-        let box_h = content_h.clamp(60.0, 150.0);
-        let box_rect = Rect::from_min_size(box_rect.min, Vec2::new(inner_w, box_h));
+            Rect::from_min_size(egui::pos2(x, card.top() + 86.0), Vec2::new(inner_w, box_h));
         let max_tag_scroll = (content_h - box_h).max(0.0);
         if let Some(pointer) = ctx.pointer_hover_pos() {
             if box_rect.contains(pointer) {

@@ -175,7 +175,7 @@ impl PrototypeApp {
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        widgets::fill_rounded(&painter, rect, 18.0, theme.background());
+        widgets::fill_rounded(&painter, rect, 18.0, theme.secondary());
         widgets::stroke_rounded(
             &painter,
             rect,
@@ -185,7 +185,7 @@ impl PrototypeApp {
             } else if response.hovered() {
                 theme.control_border()
             } else {
-                theme.tokens.input.to_color32()
+                theme.tokens.border.to_color32()
             },
             1.0,
         );
@@ -240,7 +240,7 @@ impl PrototypeApp {
         let full = ctx.content_rect();
         let mut backdrop_clicked = false;
         egui::Area::new(Id::unique(("select-backdrop", id)))
-            .order(egui::Order::Foreground)
+            .order(egui::Order::Middle)
             .fixed_pos(full.min)
             .fade_in(false)
             .show(ctx, |ui| {
@@ -276,6 +276,10 @@ impl PrototypeApp {
         if popup_pos.y + popup_h > full.bottom() - 8.0 {
             popup_pos.y = (rect.top() - 6.0 - popup_h).max(full.top() + 8.0);
         }
+        popup_pos.x = popup_pos
+            .x
+            .min(full.right() - 8.0 - width)
+            .max(full.left() + 8.0);
         let popup_rect = Rect::from_min_size(popup_pos, Vec2::new(width, popup_h));
         let mut picked: Option<String> = None;
         egui::Area::new(Id::unique(("select-popup", id)))
@@ -304,7 +308,8 @@ impl PrototypeApp {
                         .stroke(Stroke::new(1.0, theme.tokens.input.to_color32()))
                         .corner_radius(8.0)
                         .inner_margin(egui::Margin::symmetric(8, 5));
-                    ui.put(
+                    widgets::put_fitted(
+                        ui,
                         search_rect,
                         egui::TextEdit::singleline(&mut self.select_query)
                             .id(search_id)
@@ -540,7 +545,7 @@ impl PrototypeApp {
         let full = ctx.content_rect();
         let mut backdrop_clicked = false;
         egui::Area::new(Id::unique(("sort-backdrop", id)))
-            .order(egui::Order::Foreground)
+            .order(egui::Order::Middle)
             .fixed_pos(full.min)
             .fade_in(false)
             .show(ctx, |ui| {
@@ -562,6 +567,10 @@ impl PrototypeApp {
         if popup_pos.y + popup_h > full.bottom() - 8.0 {
             popup_pos.y = (rect.top() - 6.0 - popup_h).max(full.top() + 8.0);
         }
+        popup_pos.x = popup_pos
+            .x
+            .min(full.right() - 8.0 - width)
+            .max(full.left() + 8.0);
         let popup_rect = Rect::from_min_size(popup_pos, Vec2::new(width, popup_h));
         let mut picked: Option<(String, String)> = None;
         egui::Area::new(Id::unique(("sort-popup", id)))
@@ -706,11 +715,8 @@ impl PrototypeApp {
     }
 
     pub fn sidebar_width(&self) -> f32 {
-        if self.sidebar_collapsed {
-            64.0
-        } else {
-            240.0
-        }
+        let t = self.sidebar_anim.clamp(0.0, 1.0);
+        240.0 + (64.0 - 240.0) * t
     }
 
     pub fn draw_sidebar(&mut self, ctx: &Context, ui: &mut Ui, rect: Rect, active_label: &str) {
@@ -1172,7 +1178,7 @@ impl PrototypeApp {
                     left.cmp(right)
                 }
             });
-            let tag_limit_y = rect.bottom() - 150.0;
+            let tag_limit_y = rect.bottom() - 186.0;
             let clear_tag_active = !self.active_tag_id.is_empty();
             let tag_bottom = if clear_tag_active {
                 tag_limit_y - 36.0

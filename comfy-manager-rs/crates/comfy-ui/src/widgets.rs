@@ -201,6 +201,16 @@ pub fn fill_glass_rounded_dim(
     );
 }
 
+/// Places `widget` in `rect` with the theme's minimum interact height lowered to the rect's
+/// height, so short inputs (e.g. the 28px pagination box) don't overflow their frame.
+pub fn put_fitted(ui: &mut egui::Ui, rect: Rect, widget: impl egui::Widget) -> egui::Response {
+    ui.scope(|ui| {
+        ui.style_mut().spacing.interact_size.y = rect.height();
+        ui.put(rect, widget)
+    })
+    .inner
+}
+
 /// Stroke-only rounded rectangle, drawn inside the rect bounds.
 pub fn stroke_rounded(painter: &Painter, rect: Rect, radius: f32, color: Color32, width: f32) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {

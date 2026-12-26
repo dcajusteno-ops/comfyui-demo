@@ -206,7 +206,8 @@ fn launcher_input(
     } else {
         fonts::regular(12.5)
     };
-    let response = ui.put(
+    let response = widgets::put_fitted(
+        ui,
         rect,
         egui::TextEdit::singleline(value)
             .id(Id::unique(("launcher-input", id)))
@@ -1414,7 +1415,7 @@ impl PrototypeApp {
         let mut action: Option<String> = None;
         let mut backdrop_clicked = false;
         egui::Area::new(Id::unique("utility-menu-backdrop"))
-            .order(egui::Order::Foreground)
+            .order(egui::Order::Middle)
             .fixed_pos(screen.min)
             .fade_in(false)
             .show(ctx, |ui| {

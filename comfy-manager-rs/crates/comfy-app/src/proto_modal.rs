@@ -80,7 +80,8 @@ impl PrototypeApp {
             .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
             .corner_radius(9.0)
             .inner_margin(egui::Margin::symmetric(10, 8));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             rect,
             egui::TextEdit::singleline(value)
                 .id(Id::unique(("modal-input", id)))
@@ -106,7 +107,8 @@ impl PrototypeApp {
             .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
             .corner_radius(9.0)
             .inner_margin(egui::Margin::symmetric(10, 8));
-        ui.put(
+        widgets::put_fitted(
+            ui,
             rect,
             egui::TextEdit::multiline(value)
                 .id(Id::unique(("modal-multiline", id)))

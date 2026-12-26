@@ -757,6 +757,7 @@ impl PrototypeApp {
                 }
             }
             let mut chip_y = area.top() + 56.0;
+            let hud_max_w = (image_rect.left() - 8.0 - (area.left() + 16.0)).clamp(120.0, 220.0);
             for (label, value) in &chips {
                 let label_galley = widgets::single_line(
                     &painter,
@@ -765,7 +766,7 @@ impl PrototypeApp {
                     Color32::from_white_alpha(178),
                     80.0,
                 );
-                let value_max = (220.0 - 16.0 - label_galley.size().x - 6.0).max(24.0);
+                let value_max = (hud_max_w - 16.0 - label_galley.size().x - 6.0).max(24.0);
                 let value_galley = widgets::single_line(
                     &painter,
                     value,
@@ -773,8 +774,8 @@ impl PrototypeApp {
                     Color32::from_white_alpha(242),
                     value_max,
                 );
-                let chip_w =
-                    (label_galley.size().x + 6.0 + value_galley.size().x + 16.0).clamp(48.0, 220.0);
+                let chip_w = (label_galley.size().x + 6.0 + value_galley.size().x + 16.0)
+                    .clamp(48.0, hud_max_w);
                 let chip_rect = Rect::from_min_size(
                     egui::pos2(area.left() + 16.0, chip_y),
                     Vec2::new(chip_w, 24.0),

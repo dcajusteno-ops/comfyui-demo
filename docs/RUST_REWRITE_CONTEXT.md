@@ -1,6 +1,6 @@
 # Rust 重构交接记录（AI / 新会话快速恢复用）
 
-最后更新：`2026-12-26`（Phase 0 完成；Phase 1 第四十九切片：首页 Hero 圆角修复 + 侧栏内存显示；第四十八切片：卡片/面板边框内磨砂 + 圆形按钮阴影 + 工具菜单点击修复；第四十七切片：内容区毛玻璃（已在第四十八切片移除）；第三十八切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化 + 收藏分组/自定义目录/回收站批量 + 提示词扩展 + 灵动小窗/批次概览/连拍叠图/性能开关 + 文件夹树/自定义根目录/收藏分组导航 + 高级筛选 + 缩略图滑块 + 灯箱缩放/平移/方向键 + 图库提示词工具/助手入口 + 标签分类分组 + 折叠侧栏悬停抽屉 + 灯箱提示词复制/存模板 + 折叠侧栏自定义根目录图标与悬停抽屉 + 图库清空全部筛选 chip + 折叠侧栏标签筛选弹层 + 灯箱下载 + 灯箱右侧面板滚动与额外字段卡片 + 图库两行头部布局 + 提示词模板库弹窗 + 自动规则统计/搜索/状态筛选/多条件多动作编辑 + 图库空状态清空筛选 + 缺失图标修复 + 灯箱全屏/提示词助手单页/数据视界完整布局/个人中心独立页 + 47 个截图 flag 全量回归与真实窗口自动化验证 + 自动规则异步进度/移动弹窗非法字符自动移除/数据视界大夹具裁剪与加载更多/侧栏个人中心移到底部 + 侧栏 Go 风格文件树主导航（工作台总览/日期产出 + 收藏夹/默认目录/自定义根及子级 + 标签 + 底部个人中心/工具菜单/批量模式） + 侧栏头部对齐「灵动图库」/自定义根按年份分组/确认灵动小窗与 Go 同为单窗口切换 + 侧栏清除标签筛选按钮（展开/折叠弹层）与折叠标签弹层点击穿透修复 + 壁纸毛玻璃真实 backdrop-filter 近似（侧栏/弹窗/浮层模糊壁纸）与中文 IME/原生文件选择框真实桌面验证 + 真实鼠标点击回归修复（图库卡片命中裁剪/悬浮操作按钮/目录折叠/日期归档目录筛选/真实数据提示词加载 + 模态框/弹层点击穿透与灯箱/图库/提示词交互修复 + 全量真实鼠标审计与筛选面板/分页条穿透、下拉弹层无法选中、数据视界删除确认修复）已落地）
+最后更新：`2026-12-26`（Phase 0 完成；Phase 1 第五十切片：真实运行 UI 走查修复（弹层层级 / 侧栏重叠 / 下拉发灰 / 浅色壁纸 / 窄窗口 / 小窗 toast）；第四十九切片：首页 Hero 圆角修复 + 侧栏内存显示；第四十八切片：卡片/面板边框内磨砂 + 圆形按钮阴影 + 工具菜单点击修复；第四十七切片：内容区毛玻璃（已在第四十八切片移除）；第三十八切片：真实图库验证 + 后台元数据预热 + 数据视界 + 自动规则 + 工作台总览 + 内置文档 + 日期工作台 + 标签管理 + 外部工具启动器/工具菜单 + 工具菜单设置/快捷键设置/全局热键/侧边栏折叠 + 批量选择/批量操作/A-B 对比/导出 + 文件操作/拖拽导入/整理/打开位置 + 壁纸/个人资料/主题持久化 + 收藏分组/自定义目录/回收站批量 + 提示词扩展 + 灵动小窗/批次概览/连拍叠图/性能开关 + 文件夹树/自定义根目录/收藏分组导航 + 高级筛选 + 缩略图滑块 + 灯箱缩放/平移/方向键 + 图库提示词工具/助手入口 + 标签分类分组 + 折叠侧栏悬停抽屉 + 灯箱提示词复制/存模板 + 折叠侧栏自定义根目录图标与悬停抽屉 + 图库清空全部筛选 chip + 折叠侧栏标签筛选弹层 + 灯箱下载 + 灯箱右侧面板滚动与额外字段卡片 + 图库两行头部布局 + 提示词模板库弹窗 + 自动规则统计/搜索/状态筛选/多条件多动作编辑 + 图库空状态清空筛选 + 缺失图标修复 + 灯箱全屏/提示词助手单页/数据视界完整布局/个人中心独立页 + 47 个截图 flag 全量回归与真实窗口自动化验证 + 自动规则异步进度/移动弹窗非法字符自动移除/数据视界大夹具裁剪与加载更多/侧栏个人中心移到底部 + 侧栏 Go 风格文件树主导航（工作台总览/日期产出 + 收藏夹/默认目录/自定义根及子级 + 标签 + 底部个人中心/工具菜单/批量模式） + 侧栏头部对齐「灵动图库」/自定义根按年份分组/确认灵动小窗与 Go 同为单窗口切换 + 侧栏清除标签筛选按钮（展开/折叠弹层）与折叠标签弹层点击穿透修复 + 壁纸毛玻璃真实 backdrop-filter 近似（侧栏/弹窗/浮层模糊壁纸）与中文 IME/原生文件选择框真实桌面验证 + 真实鼠标点击回归修复（图库卡片命中裁剪/悬浮操作按钮/目录折叠/日期归档目录筛选/真实数据提示词加载 + 模态框/弹层点击穿透与灯箱/图库/提示词交互修复 + 全量真实鼠标审计与筛选面板/分页条穿透、下拉弹层无法选中、数据视界删除确认修复）已落地）
 当前基线：`v3.3.1`（commit `e09fda5`）
 项目位置：`F:\demo\comfy-manager-rs`（与原项目 `F:\demo\comfyui-demo-main` 同级）
 
@@ -964,6 +964,25 @@ JSON 字段命名：绝大多数 camelCase；`PromptLibraryEntry` 为 snake_case
 - 首页 Hero 卡片：背景改为 `thumb_blurs` 模糊贴图（UV 0.05..0.95 近似 scale-110，深色 20% / 浅色 40% 不透明度）并用 `textured_rounded_quad` 裁剪到 `RADIUS_XL` 圆角；底部渐变改用 `vertical_gradient_rounded_from`；卡片填充改为 `background/50` 半透明；边框在背景/渐变之后绘制，圆角完整可见；前景图保持 `rounded-lg` 8px 圆角。
 - 侧栏底部（「个人中心」按钮上方）恢复内存显示：`RSS xx.x MB · 纹理 xx.x MB · N 字体`，每秒刷新；侧栏折叠时隐藏。
 - 验证：release 构建通过；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（103 个测试）全绿；`target/run_all_captures.py` 47 flag 回归 `DONE bad= 0`；真实窗口截图 `rust-88-home-hero-rounded-memory.png` 及放大裁剪 `rust-88-hero-tl.png`、`rust-88-hero-br.png`。
+
+### 2026-12-26（第五十切片：真实运行 UI 走查修复：弹层层级 / 侧栏重叠 / 下拉发灰 / 浅色壁纸 / 窄窗口 / 小窗 toast）
+
+- 真实运行 release 构建（隔离数据副本 `~/.capy/work/ui-audit/live`，真实 output 只读）逐页走查，定位并修复：
+  1. 弹层点外部关闭一次后重开点选项无效（工具菜单、模型/LoRA 下拉、排序、筛选面板、折叠侧栏标签弹层）：backdrop 与 popup 同为 `Order::Foreground`，点 backdrop 后 `Area::show` 的 `move_to_top` 把 backdrop 永久排到 popup 之上；5 处 backdrop 改 `Order::Middle`（proto_launcher.rs、proto_common.rs ×2、proto_gallery.rs、proto_tree.rs）。
+  2. 折叠侧栏标签弹层点击穿透：`overlay_was_open` 未包含 `sidebar_tags_popover_open`，点标签同时打开灯箱；已加入守卫。
+  3. 侧栏「清除标签筛选」/标签列表与内存读数重叠：`tag_limit_y` 从 `bottom - 150` 上移到 `bottom - 186`（proto_common.rs）。
+  4. 模型/LoRA 下拉在壁纸亮区发灰：`searchable_select` 触发器填充改 `theme.secondary()`、边框改 `theme.tokens.border`（proto_common.rs）。
+  5. 浅色主题 + 壁纸低对比：`Theme::surface()` 浅色下限（card/sidebar/popover ≥ 0.82，background ≥ 0.72）+ `draw_wallpaper_background` 浅色白色 scrim 0.5（theme.rs、proto_appearance.rs），新增单测 `light_wallpaper_keeps_readable_surface_floor`。
+  6. 900×600 窄窗口：图库搜索框按工具栏左边界收缩、空间不足工具栏换行并把筛选行/网格下移；批量栏在内容区（排除侧栏）居中并支持多行换行；批量模式隐藏分页条；`batch_bar_guard` 覆盖两行高度（proto_gallery.rs、proto_batch.rs）。
+  7. 灵动小窗重复 toast：compact 分支不再调用 `draw_status_toast`，只保留底部 `draw_compact_toast`，文字颜色改 `theme.fg()` 适配浅色（main.rs、proto_compact.rs）。
+  8. 细节：灯箱 HUD chip 最大宽度按图片左缘收敛（proto_lightbox.rs）；标签管理弹窗高度按内容动态计算（proto_tags.rs）。
+  9. 分页条/浮层在壁纸模式下透出卡片图片导致文字难读：`fill_glass_rounded` 的 backdrop 只采样模糊壁纸、不采样其后的卡片，`theme.popover()` 在壁纸模式仅 38% 不透明度；新增 `Theme::popover_surface()`（壁纸模式不透明度下限 0.92，无壁纸仍用 `popover()`），替换分页条、批量浮条、选择/排序弹层、工具菜单、筛选面板、折叠标签弹层/悬停抽屉、提示词工具弹层、统计 tooltip、灵动小窗菜单与 toast 的填充（theme.rs、proto_common.rs、proto_gallery.rs、proto_batch.rs、proto_launcher.rs、proto_tree.rs、proto_prompt.rs、proto_stats.rs、proto_compact.rs）；单测 `light_wallpaper_keeps_readable_surface_floor` 补充断言。
+  10. 分页条页码输入框边框溢出：主题 `spacing.interact_size.y = 36` 使 `TextEdit` 最小高度为 36px，`ui.put` 到 28px 的 `page_input_rect` 后向下溢出、下边框与分页条下边框重合；`comfy-ui` 新增 `widgets::put_fitted(ui, rect, widget)`（在子作用域内把 `interact_size.y` 降到 rect 高度再 `put`），替换分页页码输入框以及外观/启动器/日期/设置/下拉搜索/标签/提示词/模态框/灵动小窗等所有 `ui.put` 文本输入（widgets.rs、proto_gallery.rs、proto_appearance.rs、proto_launcher.rs、proto_date.rs、proto_settings.rs、proto_common.rs、proto_tags.rs、proto_prompt.rs、proto_modal.rs、proto_compact.rs）。
+  11. 分页条「每页 50」下拉弹层超出窗口右缘被裁切：`searchable_select` / `sort_dropdown` 的弹层 x 坐标按 `ctx.content_rect()` 左右各留 8px 夹紧（proto_common.rs）。
+  12. 侧栏折叠/展开动画：新增 `sidebar_anim: f32`（0 展开 → 1 折叠），`ui()` 每帧用 `ctx.animate_value_with_time(..., 0.28s)` 驱动（截图模式直接取目标值），`sidebar_width()` 在 240 与 64 之间插值，各页内容区随宽度平滑收放（main.rs、proto_common.rs）。
+  13. 恢复浮层毛玻璃观感：第 9 条把下拉/工具菜单/筛选面板/标签弹层/提示词工具/统计 tooltip/灵动小窗菜单与 toast 也改成 92% 不透明，导致玻璃质感消失；这些浮层改回 `theme.popover()`（与 Vue `bg-popover` 一致，壁纸模式 38% + 模糊壁纸 backdrop）。分页条与批量浮条在「面板毛玻璃」开启时同样用 `fill_glass_rounded(..., theme.popover())`（与凌晨 1 点第四十八切片一致：模糊壁纸 backdrop + 38% 底色，`rust-63-gallery-glass-dark.png`）；仅在毛玻璃关闭时退回 `theme.popover_surface()`（不透明度下限 0.80）避免透出卡片文字难读（proto_gallery.rs、proto_batch.rs、theme.rs）。
+  14. 真实数据磨砂未生效排查：`F:\demo\comfyui-demo-main\data\settings.json` 的 `wallpaper` 没有 `blur` 字段（Go 版默认也是关），所以侧栏/卡片只透出清晰壁纸、没有磨砂；已把真实数据 `wallpaper.blur` 设为 `true`（等同在「个人中心 → 外观与偏好 → 壁纸 → 面板毛玻璃」打开），真实数据下侧栏、卡片/面板、弹窗、下拉、悬浮按钮恢复预模糊壁纸磨砂观感。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（104 个测试）全绿；release 构建通过；`target/run_all_captures.py` 47 flag 回归 `DONE bad= 0`；真实窗口点击回归（工具菜单/模型下拉/排序/筛选面板/折叠标签弹层「打开→点外部关闭→重开→点选项」全部生效；标签筛选无重叠；浅色+壁纸各页可读；900×600 图库/批量/首页无重叠；灵动小窗单 toast）；截图 `~/.capy/work/ui-audit/shots/v1..v28*.png`。
 
 ## 7. 快速上手（新会话）
 

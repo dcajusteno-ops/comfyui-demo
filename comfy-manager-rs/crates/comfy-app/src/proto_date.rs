@@ -92,7 +92,8 @@ fn date_input(
         .stroke(egui::Stroke::new(1.0, theme.tokens.input.to_color32()))
         .corner_radius(12.0)
         .inner_margin(egui::Margin::symmetric(12, 10));
-    let response = ui.put(
+    let response = widgets::put_fitted(
+        ui,
         rect,
         egui::TextEdit::singleline(value)
             .id(Id::unique(("date-input", id)))

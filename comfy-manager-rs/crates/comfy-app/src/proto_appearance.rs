@@ -80,7 +80,7 @@ pub(crate) fn appearance_input(
     if let Some(limit) = max_chars {
         edit = edit.char_limit(limit);
     }
-    ui.put(rect, edit).changed()
+    widgets::put_fitted(ui, rect, edit).changed()
 }
 
 pub(crate) fn appearance_multiline(
@@ -108,7 +108,7 @@ pub(crate) fn appearance_multiline(
     if let Some(limit) = max_chars {
         edit = edit.char_limit(limit);
     }
-    ui.put(rect, edit).changed()
+    widgets::put_fitted(ui, rect, edit).changed()
 }
 
 impl PrototypeApp {
@@ -270,6 +270,9 @@ impl PrototypeApp {
         if self.wallpaper.dim > 0.0 {
             let alpha = (self.wallpaper.dim.clamp(0.0, 1.0) * 255.0).round() as u8;
             painter.rect_filled(full, 0.0, Color32::from_black_alpha(alpha));
+        }
+        if !self.theme.is_dark() {
+            painter.rect_filled(full, 0.0, Color32::from_white_alpha(128));
         }
         if self.wallpaper.blur {
             if let Some(blur_handle) = self.wallpaper_blur_texture.as_ref() {
