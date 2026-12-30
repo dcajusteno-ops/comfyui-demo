@@ -944,8 +944,19 @@ impl PrototypeApp {
             }
 
             if item.is_stack_primary && item.stack_count > 1 {
-                let badge_w = 44.0;
                 let badge_h = 24.0;
+                let stack_text = item.stack_count.to_string();
+                let approx_badge_center =
+                    egui::pos2(image_rect.right() - 34.0, image_rect.bottom() - 24.0);
+                let badge_scale = projected_scale(project, approx_badge_center);
+                let badge_galley = widgets::single_line(
+                    &grid_painter,
+                    &stack_text,
+                    fonts::mono(11.0 * badge_scale),
+                    Color32::WHITE,
+                    100.0 * badge_scale,
+                );
+                let badge_w = (28.0 + badge_galley.size().x / badge_scale + 10.0).max(44.0);
                 let badge_rect = Rect::from_min_size(
                     egui::pos2(
                         image_rect.right() - 12.0 - badge_w,
@@ -982,18 +993,13 @@ impl PrototypeApp {
                 let badge_text_anchor =
                     project(egui::pos2(badge_rect.left() + 28.0, badge_rect.center().y));
                 let badge_angle = projected_angle(project, badge_rect.center());
-                let badge_scale = projected_scale(project, badge_rect.center());
-                let badge_galley = widgets::single_line(
-                    &grid_painter,
-                    &item.stack_count.to_string(),
-                    fonts::mono(11.0 * badge_scale),
+                grid_painter.add(egui::Shape::Text(projected_text_shape(
+                    badge_text_anchor,
+                    badge_galley,
                     Color32::WHITE,
-                    100.0,
-                );
-                grid_painter.add(egui::Shape::Text(
-                    egui::epaint::TextShape::new(badge_text_anchor, badge_galley, Color32::WHITE)
-                        .with_angle_and_anchor(badge_angle, Align2::LEFT_CENTER),
-                ));
+                    badge_angle,
+                    Align2::LEFT_CENTER,
+                )));
             }
 
             // footer background: from-card to-card/50 gradient with rounded bottom corners
@@ -1017,57 +1023,80 @@ impl PrototypeApp {
             let footer_center = footer_rect.center();
             let footer_angle = projected_angle(project, footer_center);
             let footer_scale = projected_scale(project, footer_center);
-            let name_color = theme.fg().gamma_multiply(0.92);
-            let name_anchor = project(egui::pos2(footer_rect.left() + 16.0, footer_center.y));
-            let name_galley = widgets::single_line(
+            let footer_pad_x = 16.0;
+
+            let size_text = format_size(item.size);
+            let size_color = theme.fg().gamma_multiply(0.75);
+            let badge_h = 22.0;
+            let approx_size_center =
+                egui::pos2(footer_rect.right() - footer_pad_x - 28.0, footer_center.y);
+            let size_scale = projected_scale(project, approx_size_center);
+            let size_galley = widgets::single_line(
                 &grid_painter,
-                &item.name,
-                fonts::bold(14.0 * footer_scale),
-                name_color,
-                (footer_rect.width() - 92.0) * footer_scale,
+                &size_text,
+                fonts::mono(11.0 * size_scale),
+                size_color,
+                160.0 * size_scale,
             );
-            grid_painter.add(egui::Shape::Text(
-                egui::epaint::TextShape::new(name_anchor, name_galley, name_color)
-                    .with_angle_and_anchor(footer_angle, Align2::LEFT_CENTER),
-            ));
+            let badge_w = (size_galley.size().x / size_scale + 16.0).max(52.0);
+            let badge_rect = Rect::from_min_size(
+                egui::pos2(
+                    footer_rect.right() - footer_pad_x - badge_w,
+                    footer_center.y - badge_h * 0.5,
+                ),
+                Vec2::new(badge_w, badge_h),
+            );
+            widgets::projected_rounded_rect(&grid_painter, badge_rect, 6.0, theme.muted(), project);
+            let size_anchor = project(badge_rect.center());
+            let size_angle = projected_angle(project, badge_rect.center());
+            grid_painter.add(egui::Shape::Text(projected_text_shape(
+                size_anchor,
+                size_galley,
+                size_color,
+                size_angle,
+                Align2::CENTER_CENTER,
+            )));
+
             let has_note = self
                 .notes
                 .get(&item.rel_path)
                 .map(|note| !note.trim().is_empty())
                 .unwrap_or(false);
-            if has_note {
+            let name_right_limit = if has_note {
+                let note_center_x = badge_rect.left() - 8.0 - 6.5;
                 self.paint_icon_projected(
                     ctx,
                     &grid_painter,
                     "StickyNote",
                     Rect::from_center_size(
-                        egui::pos2(footer_rect.right() - 80.0, footer_center.y),
+                        egui::pos2(note_center_x, footer_center.y),
                         Vec2::splat(13.0),
                     ),
                     Color32::from_rgb(217, 119, 6),
                     project,
                 );
-            }
-            let badge_rect = Rect::from_center_size(
-                egui::pos2(footer_rect.right() - 40.0, footer_center.y),
-                Vec2::new(52.0, 20.0),
-            );
-            widgets::projected_rounded_rect(&grid_painter, badge_rect, 6.0, theme.muted(), project);
-            let size_anchor = project(badge_rect.center());
-            let size_angle = projected_angle(project, badge_rect.center());
-            let size_scale = projected_scale(project, badge_rect.center());
-            let size_color = theme.fg().gamma_multiply(0.7);
-            let size_galley = widgets::single_line(
+                note_center_x - 6.5 - 8.0
+            } else {
+                badge_rect.left() - 10.0
+            };
+            let name_color = theme.fg().gamma_multiply(0.92);
+            let name_left = footer_rect.left() + footer_pad_x;
+            let name_max_w = (name_right_limit - name_left).max(24.0);
+            let name_anchor = project(egui::pos2(name_left, footer_center.y));
+            let name_galley = widgets::single_line(
                 &grid_painter,
-                &format_size(item.size),
-                fonts::mono(11.0 * size_scale),
-                size_color,
-                100.0,
+                &item.name,
+                fonts::bold(14.0 * footer_scale),
+                name_color,
+                name_max_w * footer_scale,
             );
-            grid_painter.add(egui::Shape::Text(
-                egui::epaint::TextShape::new(size_anchor, size_galley, size_color)
-                    .with_angle_and_anchor(size_angle, Align2::CENTER_CENTER),
-            ));
+            grid_painter.add(egui::Shape::Text(projected_text_shape(
+                name_anchor,
+                name_galley,
+                name_color,
+                footer_angle,
+                Align2::LEFT_CENTER,
+            )));
             widgets::projected_rounded_rect_stroke(
                 &grid_painter,
                 draw_rect,
@@ -1788,6 +1817,18 @@ fn filter_text_edit(
             .hint_text(RichText::new(placeholder).color(theme.muted_fg())),
     );
     response.changed()
+}
+
+/// Aligns `galley` so its `align` point lands at `anchor_pos` and rotates around that point.
+fn projected_text_shape(
+    anchor_pos: egui::Pos2,
+    galley: std::sync::Arc<egui::Galley>,
+    color: Color32,
+    angle: f32,
+    align: Align2,
+) -> egui::epaint::TextShape {
+    let pos = anchor_pos - align.pos_in_rect(&galley.rect).to_vec2();
+    egui::epaint::TextShape::new(pos, galley, color).with_angle_and_anchor(angle, align)
 }
 
 fn projected_angle(project: impl Fn(egui::Pos2) -> egui::Pos2, center: egui::Pos2) -> f32 {
