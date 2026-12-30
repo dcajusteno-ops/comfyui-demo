@@ -639,11 +639,12 @@ impl PrototypeApp {
         }
         // grid area
         let grid_rect = Rect::from_min_max(
-            egui::pos2(main_rect.left(), chips_y + chip_h + 12.0),
+            egui::pos2(main_rect.left(), chips_y + chip_h + 16.0),
             egui::pos2(main_rect.right(), main_rect.bottom()),
         );
 
         let gap = 24.0;
+        let top_pad = 8.0;
         let min_card_w = self.thumb_size.clamp(120.0, 500.0);
         let avail_w = (main_rect.width() - pad * 2.0).max(min_card_w);
         let columns = (((avail_w + gap) / (min_card_w + gap)).floor() as usize).max(1);
@@ -654,7 +655,7 @@ impl PrototypeApp {
 
         let items = self.page_result.items.clone();
         let rows = items.len().div_ceil(columns);
-        let content_h = 4.0 + rows as f32 * (card_h + gap);
+        let content_h = top_pad + rows as f32 * (card_h + gap);
         let max_scroll = (content_h - grid_rect.height()).max(0.0);
 
         // mouse wheel scrolling
@@ -670,10 +671,8 @@ impl PrototypeApp {
         }
         self.gallery_scroll = self.gallery_scroll.clamp(0.0, max_scroll);
 
-        let grid_painter = ui
-            .painter()
-            .with_clip_rect(grid_rect.expand2(egui::vec2(0.0, 12.0)));
-        let content_top = grid_rect.top() + 4.0 - self.gallery_scroll;
+        let grid_painter = ui.painter().with_clip_rect(grid_rect);
+        let content_top = grid_rect.top() + top_pad - self.gallery_scroll;
 
         let pointer = ctx.pointer_hover_pos();
         let overlay_open = overlay_was_open
@@ -902,7 +901,7 @@ impl PrototypeApp {
                 draw_rect.min,
                 Vec2::new(draw_rect.width(), draw_rect.height() - footer_h),
             );
-            let image_clip = grid_rect.expand2(egui::vec2(0.0, 12.0));
+            let image_clip = grid_rect;
             let texture = self
                 .thumbs
                 .get(&item.rel_path)
