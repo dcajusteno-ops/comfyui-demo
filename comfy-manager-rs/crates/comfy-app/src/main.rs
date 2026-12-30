@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app_paths;
 mod proto_appearance;
 mod proto_batch;
