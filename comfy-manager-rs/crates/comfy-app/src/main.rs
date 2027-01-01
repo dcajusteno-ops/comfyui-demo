@@ -2214,6 +2214,7 @@ pub struct PrototypeApp {
     pub(crate) stats_view_cache: proto_stats::StatsViewCache,
     pub(crate) date_summary_cache: Option<proto_date::DateSummary>,
     pub(crate) date_summary_day: String,
+    pub profile_summary_cache: Option<StatisticsSummary>,
     pub stats_scroll: f32,
     pub stats_max_scroll: f32,
     pub stats_timeline_mode: String,
@@ -2357,7 +2358,7 @@ impl PrototypeApp {
         let mut app = Self {
             theme,
             icons: IconCache::new(),
-            gate: GateScreen::Gallery,
+            gate: GateScreen::Home,
             preview: None,
             lightbox_items: Vec::new(),
             lightbox_index: 0,
@@ -2633,6 +2634,7 @@ impl PrototypeApp {
             stats_view_cache: proto_stats::StatsViewCache::default(),
             date_summary_cache: None,
             date_summary_day: String::new(),
+            profile_summary_cache: None,
             stats_scroll: 0.0,
             stats_max_scroll: 0.0,
             stats_timeline_mode: "day".to_owned(),
@@ -2674,6 +2676,7 @@ impl PrototypeApp {
                 app.trash_retention_days,
             );
         }
+        app.navigate_start_page(ctx);
         if let Ok(screen) = std::env::var("COMFY_START_SCREEN") {
             let key = screen.trim().to_ascii_lowercase();
             app.gate = match key.as_str() {
@@ -2701,6 +2704,7 @@ impl PrototypeApp {
                 app.reset_shortcut_draft();
             }
         }
+        app.last_gate = app.gate;
         app.apply_shortcuts_on_startup();
         if app.always_on_top {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
@@ -2868,6 +2872,7 @@ impl PrototypeApp {
 
     pub fn refresh_page(&mut self, _ctx: &Context) {
         self.date_summary_cache = None;
+        self.profile_summary_cache = None;
         self.rebuild_folder_trees();
         let query = self.build_query(self.page, self.page_size());
         let result = {

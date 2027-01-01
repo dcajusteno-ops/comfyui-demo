@@ -201,12 +201,24 @@ impl PrototypeApp {
         let page_right = page_left + page_w;
         let mut y = main_rect.top() + 32.0 - scroll;
 
-        let summary = compute_statistics(&self.all_items, &self.tags, &self.image_tags, "month");
+        if self.profile_summary_cache.is_none() {
+            let summary =
+                compute_statistics(&self.all_items, &self.tags, &self.image_tags, "month");
+            self.profile_summary_cache = Some(summary);
+        }
         let month_key = chrono::Local::now().format("%Y-%m").to_string();
-        let month_count = summary.by_date.get(&month_key).copied().unwrap_or(0);
-        let today_count = summary.today_count;
-        let total_count = summary.total_count;
-        let total_size = summary.total_size;
+        let (month_count, today_count, total_count, total_size) = {
+            let summary = self
+                .profile_summary_cache
+                .as_ref()
+                .expect("profile summary cache");
+            (
+                summary.by_date.get(&month_key).copied().unwrap_or(0),
+                summary.today_count,
+                summary.total_count,
+                summary.total_size,
+            )
+        };
         let favorite_count = self.favorites.len();
         let tag_count = self.tags.len();
         let shortcut_count = self
@@ -926,7 +938,7 @@ impl PrototypeApp {
         }
         side_y += appearance_h + 24.0;
 
-        let info_h = 344.0;
+        let info_h = 404.0;
         let info_card = Rect::from_min_size(egui::pos2(side_x, side_y), Vec2::new(side_w, info_h));
         self.profile_card(&painter, info_card, &theme);
         painter.text(
@@ -968,9 +980,9 @@ impl PrototypeApp {
             let row = Rect::from_min_size(
                 egui::pos2(
                     info_card.left() + 20.0,
-                    info_card.top() + 76.0 + index as f32 * 84.0,
+                    info_card.top() + 76.0 + index as f32 * 104.0,
                 ),
-                Vec2::new(info_card.width() - 40.0, 72.0),
+                Vec2::new(info_card.width() - 40.0, 96.0),
             );
             widgets::fill_rounded(&painter, row, 12.0, theme.background());
             widgets::stroke_rounded(&painter, row, 12.0, theme.border(), 1.0);
@@ -979,13 +991,13 @@ impl PrototypeApp {
                 &painter,
                 icon,
                 Rect::from_center_size(
-                    egui::pos2(row.left() + 16.0 + 8.0, row.top() + 20.0),
+                    egui::pos2(row.left() + 16.0 + 8.0, row.top() + 22.0),
                     Vec2::splat(16.0),
                 ),
                 theme.fg(),
             );
             painter.text(
-                egui::pos2(row.left() + 16.0 + 16.0 + 8.0, row.top() + 20.0),
+                egui::pos2(row.left() + 16.0 + 16.0 + 8.0, row.top() + 22.0),
                 Align2::LEFT_CENTER,
                 *label,
                 fonts::bold(14.0),
@@ -1001,7 +1013,7 @@ impl PrototypeApp {
                 24.0,
             );
             painter.galley(
-                egui::pos2(row.left() + 16.0, row.top() + 40.0),
+                egui::pos2(row.left() + 16.0, row.top() + 44.0),
                 value_galley,
                 theme.muted_fg(),
             );
@@ -1421,7 +1433,7 @@ impl PrototypeApp {
         }
     }
 
-    fn navigate_start_page(&mut self, ctx: &Context) {
+    pub(crate) fn navigate_start_page(&mut self, ctx: &Context) {
         match self.profile.preferred_start_page.as_str() {
             "dashboard" => {
                 self.gate = GateScreen::Home;
