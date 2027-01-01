@@ -154,6 +154,61 @@ pub fn managed_image_roots(
     roots
 }
 
+/// Lightweight fingerprint of the managed directory tree (directories + directory mtimes).
+/// Used to detect newly generated / deleted images without walking every image file.
+pub fn managed_roots_fingerprint(
+    root_dir: &Path,
+    output_dir: &Path,
+    custom_roots: &[CustomRoot],
+    app_dir: Option<&Path>,
+) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    let roots = managed_image_roots(root_dir, output_dir, custom_roots);
+    for root in &roots {
+        root.to_string_lossy().hash(&mut hasher);
+        let walker = WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                if !entry.file_type().is_dir() {
+                    return true;
+                }
+                let path = entry.path();
+                if path == root {
+                    return true;
+                }
+                if should_skip_dir(&entry.file_name().to_string_lossy()) {
+                    return false;
+                }
+                if let Some(app_dir) = app_dir {
+                    if path == app_dir || is_sub_path(app_dir, path) {
+                        return false;
+                    }
+                }
+                true
+            });
+        for entry in walker.flatten() {
+            entry.path().to_string_lossy().hash(&mut hasher);
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    meta.len().hash(&mut hasher);
+                }
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos())
+                    .unwrap_or(0);
+                modified.hash(&mut hasher);
+            }
+        }
+    }
+    hasher.finish()
+}
+
 pub struct ScannedFile {
     pub abs_path: PathBuf,
     pub rel_path: String,
@@ -284,5 +339,35 @@ mod tests {
         assert!(should_skip_dir(".trash"));
         assert!(should_skip_dir("comfy-manager-data"));
         assert!(!should_skip_dir("2026-12-23"));
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn managed_roots_fingerprint_tracks_new_files() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "comfy-fingerprint-test-{}-{stamp}",
+            std::process::id()
+        ));
+        let root = base.join("ComfyUI");
+        let output = root.join("output");
+        let day = output.join("2027-01-01");
+        fs::create_dir_all(&day).unwrap();
+        let before = managed_roots_fingerprint(&root, &output, &[], None);
+        fs::write(day.join("new.png"), b"x").unwrap();
+        let added = managed_roots_fingerprint(&root, &output, &[], None);
+        fs::write(day.join("new.png"), b"overwritten-content").unwrap();
+        let overwritten = managed_roots_fingerprint(&root, &output, &[], None);
+        let _ = fs::remove_dir_all(&base);
+        assert_ne!(before, added);
+        assert_ne!(added, overwritten);
     }
 }

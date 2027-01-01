@@ -9,7 +9,7 @@ use comfy_core::library::{load_custom_roots, load_prompt_display_rows, PromptDis
 use comfy_core::metadata::{
     build_image_metadata, build_search_text, parse_png_text_chunks, read_image_dimensions,
 };
-use comfy_core::paths::resolve_root_path;
+use comfy_core::paths::{managed_roots_fingerprint, resolve_root_path};
 use comfy_core::types::{CustomRoot, ImageMetaCacheEntry, ImageMetadata, METADATA_PARSER_VERSION};
 use comfy_media::variants::{decode_rgba, ensure_variant};
 
@@ -82,6 +82,7 @@ pub enum WorkerEvent {
     PromptLibraryReady {
         rows: Vec<PromptDisplayRow>,
     },
+    OutputChanged,
     Error(String),
 }
 
@@ -199,6 +200,13 @@ struct WorkerState {
     warmup_total: usize,
     variant_root: PathBuf,
     variant_warmup: VecDeque<VariantTask>,
+    sync_root: Option<PathBuf>,
+    sync_output: Option<PathBuf>,
+    sync_app_dir: Option<PathBuf>,
+    sync_custom_roots: Vec<CustomRoot>,
+    sync_fingerprint: Option<u64>,
+    sync_pending_fingerprint: Option<u64>,
+    sync_pending_since: Option<Instant>,
 }
 
 impl WorkerState {
@@ -212,6 +220,42 @@ impl WorkerState {
         }
     }
 
+    fn poll_output_sync(&mut self, tx: &Sender<WorkerEvent>, now: Instant) {
+        let (Some(root_dir), Some(output_dir)) = (&self.sync_root, &self.sync_output) else {
+            return;
+        };
+        let fingerprint = managed_roots_fingerprint(
+            root_dir,
+            output_dir,
+            &self.sync_custom_roots,
+            self.sync_app_dir.as_deref(),
+        );
+        match self.sync_fingerprint {
+            None => {
+                self.sync_fingerprint = Some(fingerprint);
+            }
+            Some(baseline) if fingerprint == baseline => {
+                self.sync_pending_fingerprint = None;
+                self.sync_pending_since = None;
+            }
+            _ => {
+                if self.sync_pending_fingerprint != Some(fingerprint) {
+                    self.sync_pending_fingerprint = Some(fingerprint);
+                    self.sync_pending_since = Some(now);
+                } else if self
+                    .sync_pending_since
+                    .map(|since| now.duration_since(since) >= Duration::from_millis(400))
+                    .unwrap_or(true)
+                {
+                    self.sync_fingerprint = Some(fingerprint);
+                    self.sync_pending_fingerprint = None;
+                    self.sync_pending_since = None;
+                    let _ = tx.send(WorkerEvent::OutputChanged);
+                }
+            }
+        }
+    }
+
     fn handle_request(&mut self, request: WorkerRequest, tx: &Sender<WorkerEvent>) {
         match request {
             WorkerRequest::Scan {
@@ -220,6 +264,15 @@ impl WorkerState {
                 app_dir,
             } => {
                 let roots = load_custom_roots(&self.data_dir);
+                let fingerprint =
+                    managed_roots_fingerprint(&root_dir, &output_dir, &roots, app_dir.as_deref());
+                self.sync_root = Some(root_dir.clone());
+                self.sync_output = Some(output_dir.clone());
+                self.sync_app_dir = app_dir.clone();
+                self.sync_custom_roots = roots.clone();
+                self.sync_fingerprint = Some(fingerprint);
+                self.sync_pending_fingerprint = None;
+                self.sync_pending_since = None;
                 let cache = load_image_meta_cache(&self.data_dir);
                 let images =
                     scan_gallery(&root_dir, &output_dir, app_dir.as_deref(), &roots, &cache);
@@ -424,6 +477,13 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
         warmup_total: 0,
         variant_root: PathBuf::new(),
         variant_warmup: VecDeque::new(),
+        sync_root: None,
+        sync_output: None,
+        sync_app_dir: None,
+        sync_custom_roots: Vec::new(),
+        sync_fingerprint: None,
+        sync_pending_fingerprint: None,
+        sync_pending_since: None,
     };
     let explicit_interval = Duration::from_millis(600);
     let warmup_interval = Duration::from_millis(2500);
@@ -457,20 +517,14 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
             }
         }
 
-        let request = if state.cache_dirty {
-            match rx.recv_timeout(explicit_interval) {
-                Ok(request) => request,
-                Err(RecvTimeoutError::Timeout) => {
-                    state.flush_if_due(explicit_interval);
-                    continue;
-                }
-                Err(RecvTimeoutError::Disconnected) => break,
+        let request = match rx.recv_timeout(Duration::from_millis(800)) {
+            Ok(request) => request,
+            Err(RecvTimeoutError::Timeout) => {
+                state.flush_if_due(explicit_interval);
+                state.poll_output_sync(&tx, Instant::now());
+                continue;
             }
-        } else {
-            match rx.recv() {
-                Ok(request) => request,
-                Err(_) => break,
-            }
+            Err(RecvTimeoutError::Disconnected) => break,
         };
         state.handle_request(request, &tx);
         state.flush_if_due(explicit_interval);
@@ -561,4 +615,70 @@ fn blur_thumbnail(rgba: &[u8], width: u32, height: u32, size: u32) -> Vec<u8> {
         }
     }
     blurred
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn detects_new_output_image_and_notifies() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base =
+            std::env::temp_dir().join(format!("comfy-sync-test-{}-{stamp}", std::process::id()));
+        let data_dir = base.join("data");
+        let root_dir = base.join("ComfyUI");
+        let output_dir = root_dir.join("output");
+        let day_dir = output_dir.join("2027-01-01");
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::create_dir_all(&day_dir).unwrap();
+
+        let handle = spawn(data_dir);
+        handle
+            .tx
+            .send(WorkerRequest::Scan {
+                root_dir: root_dir.clone(),
+                output_dir: output_dir.clone(),
+                app_dir: None,
+            })
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut scanned = false;
+        while Instant::now() < deadline {
+            match handle.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(WorkerEvent::Scanned { .. }) => {
+                    scanned = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+        assert!(scanned, "initial scan should complete");
+
+        fs::write(day_dir.join("new.png"), b"not-a-real-png").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut changed = false;
+        while Instant::now() < deadline {
+            match handle.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(WorkerEvent::OutputChanged) => {
+                    changed = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+        drop(handle.tx);
+        assert!(changed, "worker should emit OutputChanged after new image");
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = fs::remove_dir_all(&base);
+    }
 }

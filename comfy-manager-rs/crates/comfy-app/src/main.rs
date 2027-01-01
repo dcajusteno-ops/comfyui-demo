@@ -3364,6 +3364,13 @@ impl PrototypeApp {
                 self.sync_prompt_state_with_rows();
                 ctx.request_repaint();
             }
+            WorkerEvent::OutputChanged => {
+                if !self.scanning {
+                    self.set_status("检测到目录更新，正在自动同步...");
+                    self.start_scan();
+                }
+                ctx.request_repaint();
+            }
             WorkerEvent::Error(message) => {
                 if self.diag {
                     eprintln!("[diag] worker error: {message}");
