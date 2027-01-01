@@ -1744,18 +1744,37 @@ impl PrototypeApp {
                         fonts::regular(11.0),
                         Color32::from_white_alpha(191),
                     );
-                    let value_galley = widgets::single_line(
-                        &body_painter,
-                        value,
-                        fonts::regular(14.0),
-                        Color32::from_white_alpha(230),
-                        card_w - 20.0,
+                    let value_rect = Rect::from_min_size(
+                        egui::pos2(rect.left() + 10.0, rect.top() + 24.0),
+                        Vec2::new(card_w - 20.0, 22.0),
                     );
-                    body_painter.galley(
-                        egui::pos2(rect.left() + 10.0, rect.top() + 30.0),
-                        value_galley,
-                        Color32::from_white_alpha(230),
-                    );
+                    if body_rect.intersects(value_rect) {
+                        let clicked = body_ui
+                            .scope_builder(
+                                egui::UiBuilder::new()
+                                    .max_rect(value_rect)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center))
+                                    .id_salt(("lightbox-fact", &item.rel_path, index)),
+                                |fact_ui| {
+                                    fact_ui
+                                        .add(
+                                            egui::Label::new(
+                                                egui::RichText::new(value)
+                                                    .font(fonts::regular(14.0))
+                                                    .color(Color32::from_white_alpha(230)),
+                                            )
+                                            .truncate()
+                                            .selectable(true),
+                                        )
+                                        .clicked()
+                                },
+                            )
+                            .inner;
+                        if clicked {
+                            ctx.copy_text(value.clone());
+                            self.set_status(format!("{label}已复制"));
+                        }
+                    }
                 }
                 y += rows as f32 * card_h + (rows.saturating_sub(1)) as f32 * gap + 12.0;
             }
