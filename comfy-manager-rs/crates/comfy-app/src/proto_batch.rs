@@ -217,6 +217,7 @@ impl PrototypeApp {
         self.selection_mode = false;
         self.batch_tag_menu = None;
         self.home_dirty = true;
+        self.stats_dirty = true;
         self.refresh_page(ctx);
         if failed > 0 {
             self.set_status(format!("{failed} 张图片删除失败"));

@@ -2034,6 +2034,8 @@ pub struct PrototypeApp {
     pub sidebar_tags_popover_scroll: f32,
     pub expanded_folders: HashSet<String>,
     pub folder_tree_key: String,
+    pub default_root_count_cache: usize,
+    pub custom_root_counts: HashMap<String, usize>,
     pub default_folder_tree: Vec<FolderNode>,
     pub custom_folder_trees: Vec<proto_tree::CustomFolderTree>,
     pub archive_folder_tree: Vec<FolderNode>,
@@ -2209,6 +2211,9 @@ pub struct PrototypeApp {
     pub stats: Option<StatisticsSummary>,
     pub stats_period: String,
     pub stats_dirty: bool,
+    pub(crate) stats_view_cache: proto_stats::StatsViewCache,
+    pub(crate) date_summary_cache: Option<proto_date::DateSummary>,
+    pub(crate) date_summary_day: String,
     pub stats_scroll: f32,
     pub stats_max_scroll: f32,
     pub stats_timeline_mode: String,
@@ -2448,6 +2453,8 @@ impl PrototypeApp {
             sidebar_tags_popover_scroll: 0.0,
             expanded_folders: HashSet::new(),
             folder_tree_key: String::new(),
+            default_root_count_cache: 0,
+            custom_root_counts: HashMap::new(),
             default_folder_tree: Vec::new(),
             custom_folder_trees: Vec::new(),
             archive_folder_tree: Vec::new(),
@@ -2623,6 +2630,9 @@ impl PrototypeApp {
             stats: None,
             stats_period: "month".to_owned(),
             stats_dirty: true,
+            stats_view_cache: proto_stats::StatsViewCache::default(),
+            date_summary_cache: None,
+            date_summary_day: String::new(),
             stats_scroll: 0.0,
             stats_max_scroll: 0.0,
             stats_timeline_mode: "day".to_owned(),
@@ -2857,6 +2867,7 @@ impl PrototypeApp {
     }
 
     pub fn refresh_page(&mut self, _ctx: &Context) {
+        self.date_summary_cache = None;
         self.rebuild_folder_trees();
         let query = self.build_query(self.page, self.page_size());
         let result = {

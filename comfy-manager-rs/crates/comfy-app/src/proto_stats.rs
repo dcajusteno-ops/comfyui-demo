@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate};
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, Ui, Vec2};
@@ -24,7 +25,15 @@ enum StatsAction {
 }
 
 #[derive(Clone)]
-struct StatsTimelineEntry {
+struct StatsTimelineImage {
+    rel_path: String,
+    name: String,
+    mod_time: String,
+    size: i64,
+}
+
+#[derive(Clone)]
+pub(crate) struct StatsTimelineEntry {
     key: String,
     label: String,
     short_label: String,
@@ -34,7 +43,17 @@ struct StatsTimelineEntry {
     total_size: i64,
     earliest: String,
     latest: String,
-    images: Vec<GalleryImage>,
+    images: Vec<StatsTimelineImage>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct StatsViewCache {
+    ready: bool,
+    day_key: String,
+    timeline_mode: String,
+    max_activity: usize,
+    heatmap_weeks: Arc<Vec<HeatmapWeek>>,
+    timeline: Arc<Vec<StatsTimelineEntry>>,
 }
 
 fn stats_parse_time(value: &str) -> Option<DateTime<Local>> {
@@ -59,17 +78,6 @@ fn stats_month_label(key: &str) -> String {
     NaiveDate::parse_from_str(&format!("{key}-01"), "%Y-%m-%d")
         .map(|date| format!("{}年{}月", date.year(), date.month()))
         .unwrap_or_else(|_| key.to_owned())
-}
-
-fn build_activity_counts(images: &[GalleryImage]) -> BTreeMap<String, usize> {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for image in images {
-        if let Some(time) = stats_parse_time(&image.mod_time) {
-            let key = time.format("%Y-%m-%d").to_string();
-            *counts.entry(key).or_insert(0) += 1;
-        }
-    }
-    counts
 }
 
 type HeatmapDay = (String, usize, bool);
@@ -137,18 +145,32 @@ fn heatmap_colors(
     }
 }
 
-fn build_stats_timeline(images: &[GalleryImage], mode: &str) -> Vec<StatsTimelineEntry> {
-    let mut groups: BTreeMap<String, Vec<(DateTime<Local>, GalleryImage)>> = BTreeMap::new();
+fn build_stats_view(
+    images: &[GalleryImage],
+    mode: &str,
+) -> (BTreeMap<String, usize>, Vec<StatsTimelineEntry>) {
+    let mut activity: BTreeMap<String, usize> = BTreeMap::new();
+    let mut groups: BTreeMap<String, Vec<(DateTime<Local>, StatsTimelineImage)>> = BTreeMap::new();
     for image in images {
         let Some(time) = stats_parse_time(&image.mod_time) else {
             continue;
         };
+        let day_key = time.format("%Y-%m-%d").to_string();
+        *activity.entry(day_key.clone()).or_insert(0) += 1;
         let key = if mode == "month" {
             time.format("%Y-%m").to_string()
         } else {
-            time.format("%Y-%m-%d").to_string()
+            day_key
         };
-        groups.entry(key).or_default().push((time, image.clone()));
+        groups.entry(key).or_default().push((
+            time,
+            StatsTimelineImage {
+                rel_path: image.rel_path.clone(),
+                name: image.name.clone(),
+                mod_time: image.mod_time.clone(),
+                size: image.size,
+            },
+        ));
     }
     let mut entries: Vec<StatsTimelineEntry> = groups
         .into_iter()
@@ -205,7 +227,7 @@ fn build_stats_timeline(images: &[GalleryImage], mode: &str) -> Vec<StatsTimelin
         })
         .collect();
     entries.sort_by(|left, right| right.latest.cmp(&left.latest));
-    entries
+    (activity, entries)
 }
 
 impl PrototypeApp {
@@ -438,6 +460,24 @@ impl PrototypeApp {
             );
             self.stats = Some(summary);
             self.stats_dirty = false;
+            self.stats_view_cache = StatsViewCache::default();
+        }
+        let today_key = Local::now().date_naive().format("%Y-%m-%d").to_string();
+        if !self.stats_view_cache.ready
+            || self.stats_view_cache.day_key != today_key
+            || self.stats_view_cache.timeline_mode != self.stats_timeline_mode
+        {
+            let (activity, timeline) = build_stats_view(&self.all_items, &self.stats_timeline_mode);
+            let max_activity = activity.values().copied().max().unwrap_or(0);
+            let heatmap_weeks = build_heatmap_weeks(&activity);
+            self.stats_view_cache = StatsViewCache {
+                ready: true,
+                day_key: today_key,
+                timeline_mode: self.stats_timeline_mode.clone(),
+                max_activity,
+                heatmap_weeks: Arc::new(heatmap_weeks),
+                timeline: Arc::new(timeline),
+            };
         }
         let stats: StatisticsSummary = self.stats.clone().unwrap_or_default();
 
@@ -1031,9 +1071,8 @@ impl PrototypeApp {
             fonts::regular(11.5),
             theme.muted_fg(),
         );
-        let activity = build_activity_counts(&self.all_items);
-        let max_activity = activity.values().copied().max().unwrap_or(0);
-        let weeks = build_heatmap_weeks(&activity);
+        let max_activity = self.stats_view_cache.max_activity;
+        let weeks = Arc::clone(&self.stats_view_cache.heatmap_weeks);
         let grid_left = heat_rect.left() + 24.0;
         let grid_top = heat_rect.top() + 92.0;
         let cell = 18.0;
@@ -1117,7 +1156,7 @@ impl PrototypeApp {
 
         // Timeline + detail
         self.stats_timeline_top = y + scroll;
-        let entries = build_stats_timeline(&self.all_items, &self.stats_timeline_mode);
+        let entries = Arc::clone(&self.stats_view_cache.timeline);
         if entries.is_empty() {
             let empty_h = 220.0;
             let empty_rect =
@@ -1286,6 +1325,10 @@ impl PrototypeApp {
                         egui::pos2(card_left, cursor_y),
                         Vec2::new(card_right - card_left, entry_h),
                     );
+                    if !card.intersect(timeline_body).is_positive() {
+                        cursor_y += entry_h + entry_gap;
+                        continue;
+                    }
                     let active = entry.key == active_key;
                     let fill = if active {
                         theme.accent()
@@ -1470,12 +1513,8 @@ impl PrototypeApp {
                 );
             }
 
-            let active_entry = entries
-                .iter()
-                .find(|entry| entry.key == active_key)
-                .cloned();
+            let active_entry = entries.iter().find(|entry| entry.key == active_key);
             let visible_images = active_entry
-                .as_ref()
                 .map(|entry| entry.images.len().min(self.stats_timeline_images_visible))
                 .unwrap_or(0);
             let detail_inner_w = detail_w - 48.0;
@@ -1485,7 +1524,6 @@ impl PrototypeApp {
                 0.0
             };
             let has_more_images = active_entry
-                .as_ref()
                 .map(|entry| entry.images.len() > visible_images)
                 .unwrap_or(false);
             let detail_h = section_h;
@@ -1551,7 +1589,7 @@ impl PrototypeApp {
                 fonts::bold(15.0),
                 theme.fg(),
             );
-            if let Some(entry) = &active_entry {
+            if let Some(entry) = active_entry {
                 painter.text(
                     egui::pos2(detail_rect.left() + 24.0, detail_rect.top() + 58.0),
                     Align2::LEFT_CENTER,
@@ -1642,11 +1680,15 @@ impl PrototypeApp {
                     );
                 } else {
                     for (index, image) in entry.images.iter().take(visible_images).enumerate() {
-                        self.request_thumb(ctx, &image.rel_path);
                         let card = Rect::from_min_size(
                             egui::pos2(detail_rect.left() + 24.0, image_y),
                             Vec2::new(detail_w - 48.0, image_card_h),
                         );
+                        if !card.intersect(detail_body).is_positive() {
+                            image_y += image_card_h + 12.0;
+                            continue;
+                        }
+                        self.request_thumb(ctx, &image.rel_path);
                         paint_card(
                             &detail_painter,
                             card,
@@ -1715,7 +1757,22 @@ impl PrototypeApp {
                                 &format!("timeline-preview-{index}"),
                             )
                         {
-                            pending = Some(StatsAction::OpenLightbox(entry.images.clone(), index));
+                            let mut items: Vec<GalleryImage> =
+                                Vec::with_capacity(entry.images.len());
+                            let mut resolved_index = index;
+                            for (image_index, entry_image) in entry.images.iter().enumerate() {
+                                if let Some(full) = self
+                                    .all_items
+                                    .iter()
+                                    .find(|item| item.rel_path == entry_image.rel_path)
+                                {
+                                    if image_index == index {
+                                        resolved_index = items.len();
+                                    }
+                                    items.push(full.clone());
+                                }
+                            }
+                            pending = Some(StatsAction::OpenLightbox(items, resolved_index));
                         }
                         let locate_rect = Rect::from_min_size(
                             egui::pos2(preview_rect.right() + 8.0, button_y),

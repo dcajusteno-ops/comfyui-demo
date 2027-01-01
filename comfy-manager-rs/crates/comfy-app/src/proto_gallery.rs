@@ -475,8 +475,8 @@ impl PrototypeApp {
         let mut chip_x = date_rect.right() + 8.0;
         let model_rect = Rect::from_min_size(egui::pos2(chip_x, chips_y), Vec2::new(180.0, chip_h));
         let model_selected = self.model_filter.clone();
-        let model_options = self.model_options.clone();
-        if let Some(value) = self.searchable_select(
+        let model_options = std::mem::take(&mut self.model_options);
+        let picked_model = self.searchable_select(
             ctx,
             ui,
             model_rect,
@@ -486,7 +486,9 @@ impl PrototypeApp {
             &model_options,
             true,
             "搜索模型...",
-        ) {
+        );
+        self.model_options = model_options;
+        if let Some(value) = picked_model {
             if value != self.model_filter {
                 self.model_filter = value;
                 self.page = 1;
@@ -497,8 +499,8 @@ impl PrototypeApp {
         chip_x = model_rect.right() + 8.0;
         let lora_rect = Rect::from_min_size(egui::pos2(chip_x, chips_y), Vec2::new(180.0, chip_h));
         let lora_selected = self.lora_filter.clone();
-        let lora_options = self.lora_options.clone();
-        if let Some(value) = self.searchable_select(
+        let lora_options = std::mem::take(&mut self.lora_options);
+        let picked_lora = self.searchable_select(
             ctx,
             ui,
             lora_rect,
@@ -508,7 +510,9 @@ impl PrototypeApp {
             &lora_options,
             true,
             "搜索 LoRA...",
-        ) {
+        );
+        self.lora_options = lora_options;
+        if let Some(value) = picked_lora {
             if value != self.lora_filter {
                 self.lora_filter = value;
                 self.page = 1;

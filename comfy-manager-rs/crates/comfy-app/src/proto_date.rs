@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use chrono::Local;
 use egui::{Align2, Context, Id, Rect, Sense, Ui, Vec2};
 
 use comfy_core::gallery::{image_date_key, matches_date_preset, normalize_asset_key, GalleryImage};
@@ -17,7 +18,8 @@ const PRESETS: [(&str, &str); 5] = [
     ("month", "本月"),
 ];
 
-struct DateSummary {
+#[derive(Clone)]
+pub(crate) struct DateSummary {
     today: usize,
     yesterday: usize,
     last7: usize,
@@ -107,7 +109,13 @@ fn date_input(
 }
 
 impl PrototypeApp {
-    fn workbench_summary(&self) -> DateSummary {
+    fn workbench_summary(&mut self) -> DateSummary {
+        let today_key = Local::now().date_naive().format("%Y-%m-%d").to_string();
+        if let Some(cached) = &self.date_summary_cache {
+            if self.date_summary_day == today_key {
+                return cached.clone();
+            }
+        }
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         let mut today = 0usize;
         let mut yesterday = 0usize;
@@ -149,7 +157,7 @@ impl PrototypeApp {
             }
         }
         let recent_dates = counts.into_iter().rev().take(12).collect();
-        DateSummary {
+        let summary = DateSummary {
             today,
             yesterday,
             last7,
@@ -157,7 +165,10 @@ impl PrototypeApp {
             dated_total,
             recent_dates,
             filtered_count,
-        }
+        };
+        self.date_summary_cache = Some(summary.clone());
+        self.date_summary_day = today_key;
+        summary
     }
 
     fn date_pill(
@@ -652,8 +663,8 @@ impl PrototypeApp {
             Vec2::new(select_w, 42.0),
         );
         let model_selected = self.model_filter.clone();
-        let model_options = self.model_options.clone();
-        if let Some(value) = self.searchable_select(
+        let model_options = std::mem::take(&mut self.model_options);
+        let picked_model = self.searchable_select(
             ctx,
             ui,
             model_rect,
@@ -663,7 +674,9 @@ impl PrototypeApp {
             &model_options,
             true,
             "搜索模型...",
-        ) {
+        );
+        self.model_options = model_options;
+        if let Some(value) = picked_model {
             if value != self.model_filter {
                 self.model_filter = value;
                 self.page = 1;
@@ -672,8 +685,8 @@ impl PrototypeApp {
             }
         }
         let lora_selected = self.lora_filter.clone();
-        let lora_options = self.lora_options.clone();
-        if let Some(value) = self.searchable_select(
+        let lora_options = std::mem::take(&mut self.lora_options);
+        let picked_lora = self.searchable_select(
             ctx,
             ui,
             lora_rect,
@@ -683,7 +696,9 @@ impl PrototypeApp {
             &lora_options,
             true,
             "搜索 LoRA...",
-        ) {
+        );
+        self.lora_options = lora_options;
+        if let Some(value) = picked_lora {
             if value != self.lora_filter {
                 self.lora_filter = value;
                 self.page = 1;

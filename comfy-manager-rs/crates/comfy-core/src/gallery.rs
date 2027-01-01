@@ -267,12 +267,19 @@ pub fn matches_date_preset(date_key: &str, preset: &str, start: &str, end: &str)
 }
 
 pub fn matches_scope_rel_path(rel_path: &str, scope_rel_path: &str) -> bool {
+    if scope_rel_path.trim().is_empty() {
+        return true;
+    }
     let scope = normalize_rel_path(scope_rel_path);
-    let current = normalize_rel_path(rel_path);
     if scope.is_empty() {
         return true;
     }
-    current == scope || current.starts_with(&format!("{scope}/"))
+    let current = normalize_rel_path(rel_path);
+    current == scope
+        || current
+            .strip_prefix(&scope)
+            .map(|rest| rest.starts_with('/'))
+            .unwrap_or(false)
 }
 
 pub fn has_favorite_path(
@@ -303,22 +310,27 @@ fn mod_time_system_time(mod_time: &str) -> Option<SystemTime> {
         .map(|dt| dt.with_timezone(&Utc).into())
 }
 
+fn compare_images(left: &GalleryImage, right: &GalleryImage, sort_by: &str) -> std::cmp::Ordering {
+    let mut cmp = match sort_by {
+        "size" => left.size.cmp(&right.size),
+        "name" => left.name.cmp(&right.name),
+        "dimensions" => {
+            let left_area = left.width as i64 * left.height as i64;
+            let right_area = right.width as i64 * right.height as i64;
+            left_area.cmp(&right_area)
+        }
+        _ => left.mod_time.cmp(&right.mod_time),
+    };
+    if cmp == std::cmp::Ordering::Equal {
+        cmp = left.rel_path.cmp(&right.rel_path);
+    }
+    cmp
+}
+
 pub fn sort_images(images: &mut [GalleryImage], sort_by: &str, sort_order: &str) {
     let desc = sort_order == "desc";
     images.sort_by(|left, right| {
-        let mut cmp = match sort_by {
-            "size" => left.size.cmp(&right.size),
-            "name" => left.name.cmp(&right.name),
-            "dimensions" => {
-                let left_area = left.width as i64 * left.height as i64;
-                let right_area = right.width as i64 * right.height as i64;
-                left_area.cmp(&right_area)
-            }
-            _ => left.mod_time.cmp(&right.mod_time),
-        };
-        if cmp == std::cmp::Ordering::Equal {
-            cmp = left.rel_path.cmp(&right.rel_path);
-        }
+        let cmp = compare_images(left, right, sort_by);
         if desc {
             cmp.reverse()
         } else {
@@ -348,13 +360,25 @@ pub fn matches_query(
     query: &PageQuery,
     context: &PageFilterContext<'_>,
 ) -> bool {
-    let normalized_rel_path = normalize_rel_path(&image.rel_path);
+    let scope_active = !query.scope_rel_path.trim().is_empty();
+    let needs_path = !query.excluded_prefixes.is_empty()
+        || query.exclude_strict_date_folders
+        || query.only_strict_date_folders
+        || scope_active;
+    let normalized_rel_path = if needs_path {
+        normalize_rel_path(&image.rel_path)
+    } else {
+        String::new()
+    };
     if !query.excluded_prefixes.is_empty()
         && query.excluded_prefixes.iter().any(|prefix| {
             let prefix = normalize_rel_path(prefix);
             !prefix.is_empty()
                 && (normalized_rel_path == prefix
-                    || normalized_rel_path.starts_with(&format!("{prefix}/")))
+                    || normalized_rel_path
+                        .strip_prefix(&prefix)
+                        .map(|rest| rest.starts_with('/'))
+                        .unwrap_or(false))
         })
     {
         return false;
@@ -372,8 +396,17 @@ pub fn matches_query(
             return false;
         }
     }
-    if !matches_scope_rel_path(&image.rel_path, &query.scope_rel_path) {
-        return false;
+    if scope_active {
+        let scope = normalize_rel_path(&query.scope_rel_path);
+        if !scope.is_empty()
+            && normalized_rel_path != scope
+            && !normalized_rel_path
+                .strip_prefix(&scope)
+                .map(|rest| rest.starts_with('/'))
+                .unwrap_or(false)
+        {
+            return false;
+        }
     }
     if query.favorites_only
         && !has_favorite_path(context.favorites, &image.rel_path, &query.favorite_group_id)
@@ -406,28 +439,34 @@ pub fn matches_query(
         }
     }
 
-    let parsed_mod_time = mod_time_system_time(&image.mod_time).unwrap_or(UNIX_EPOCH);
-    let date_key = extract_date_key(&image.rel_path, parsed_mod_time);
-    if !matches_date_preset(
-        &date_key,
-        &query.active_date_preset,
-        &query.active_date_start,
-        &query.active_date_end,
-    ) {
-        return false;
-    }
-
-    if !query.filter_date_start.trim().is_empty() || !query.filter_date_end.trim().is_empty() {
-        if let Ok(mod_time) = DateTime::parse_from_rfc3339(&image.mod_time) {
-            let image_date = mod_time.with_timezone(&Local).date_naive();
-            if let Some(start) = parse_date(&query.filter_date_start) {
-                if image_date < start {
-                    return false;
+    let filter_date_start = query.filter_date_start.trim();
+    let filter_date_end = query.filter_date_end.trim();
+    let date_filter_active = !query.active_date_preset.trim().is_empty()
+        || !filter_date_start.is_empty()
+        || !filter_date_end.is_empty();
+    if date_filter_active {
+        let parsed_mod_time = mod_time_system_time(&image.mod_time).unwrap_or(UNIX_EPOCH);
+        let date_key = extract_date_key(&image.rel_path, parsed_mod_time);
+        if !matches_date_preset(
+            &date_key,
+            &query.active_date_preset,
+            &query.active_date_start,
+            &query.active_date_end,
+        ) {
+            return false;
+        }
+        if !filter_date_start.is_empty() || !filter_date_end.is_empty() {
+            if let Ok(mod_time) = DateTime::parse_from_rfc3339(&image.mod_time) {
+                let image_date = mod_time.with_timezone(&Local).date_naive();
+                if let Some(start) = parse_date(filter_date_start) {
+                    if image_date < start {
+                        return false;
+                    }
                 }
-            }
-            if let Some(end) = parse_date(&query.filter_date_end) {
-                if image_date > end {
-                    return false;
+                if let Some(end) = parse_date(filter_date_end) {
+                    if image_date > end {
+                        return false;
+                    }
                 }
             }
         }
@@ -859,20 +898,28 @@ pub fn paginate(
     query: &PageQuery,
     context: &PageFilterContext<'_>,
 ) -> PageResult {
-    let mut filtered: Vec<GalleryImage> = images
+    let mut filtered: Vec<&GalleryImage> = images
         .iter()
         .filter(|image| matches_query(image, query, context))
-        .cloned()
         .collect();
-    sort_images(&mut filtered, &query.sort_by, &query.sort_order);
+    let desc = query.sort_order == "desc";
+    filtered.sort_by(|left, right| {
+        let cmp = compare_images(left, right, &query.sort_by);
+        if desc {
+            cmp.reverse()
+        } else {
+            cmp
+        }
+    });
 
     let total = filtered.len();
     let stacked = if query.stacking_enabled && images.len() < 3000 {
-        stack_images(&filtered, true)
+        let owned: Vec<GalleryImage> = filtered.iter().map(|image| (*image).clone()).collect();
+        Some(stack_images(&owned, true))
     } else {
-        filtered
+        None
     };
-    let visible_total = stacked.len();
+    let visible_total = stacked.as_ref().map(Vec::len).unwrap_or(total);
     let page_size = if query.page_size == 0 {
         50
     } else {
@@ -893,7 +940,14 @@ pub fn paginate(
     let start = ((page.saturating_sub(1)) * page_size) as usize;
     let end = (start + page_size as usize).min(visible_total);
     let items = if start < visible_total && start < end {
-        stacked[start..end].to_vec()
+        if let Some(stacked) = &stacked {
+            stacked[start..end].to_vec()
+        } else {
+            filtered[start..end]
+                .iter()
+                .map(|image| (*image).clone())
+                .collect()
+        }
     } else {
         Vec::new()
     };

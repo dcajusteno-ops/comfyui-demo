@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Ui, Vec2};
 
 use comfy_core::gallery::{
@@ -99,30 +101,33 @@ impl PrototypeApp {
             })
             .cloned()
             .collect();
+        self.default_root_count_cache = default_images.len();
         self.default_folder_tree = build_folder_tree(&default_images, "");
-        self.custom_folder_trees = folder_roots
-            .iter()
-            .map(|root| {
-                let prefix = normalize_rel_path(&root.path);
-                let images: Vec<GalleryImage> = self
-                    .all_items
-                    .iter()
-                    .filter(|image| under_prefix(&normalize_rel_path(&image.rel_path), &prefix))
-                    .cloned()
-                    .collect();
-                CustomFolderTree {
-                    id: root.id.clone(),
-                    name: root.name.clone(),
-                    icon: if root.icon.is_empty() {
-                        "FolderSymlink".to_owned()
-                    } else {
-                        root.icon.clone()
-                    },
-                    rel_path: prefix.clone(),
-                    children: build_year_grouped_tree(&images, &prefix),
-                }
-            })
-            .collect();
+        let mut custom_folder_trees = Vec::with_capacity(folder_roots.len());
+        let mut custom_root_counts: HashMap<String, usize> = HashMap::new();
+        for root in &folder_roots {
+            let prefix = normalize_rel_path(&root.path);
+            let images: Vec<GalleryImage> = self
+                .all_items
+                .iter()
+                .filter(|image| under_prefix(&normalize_rel_path(&image.rel_path), &prefix))
+                .cloned()
+                .collect();
+            custom_root_counts.insert(root.id.clone(), images.len());
+            custom_folder_trees.push(CustomFolderTree {
+                id: root.id.clone(),
+                name: root.name.clone(),
+                icon: if root.icon.is_empty() {
+                    "FolderSymlink".to_owned()
+                } else {
+                    root.icon.clone()
+                },
+                rel_path: prefix.clone(),
+                children: build_year_grouped_tree(&images, &prefix),
+            });
+        }
+        self.custom_folder_trees = custom_folder_trees;
+        self.custom_root_counts = custom_root_counts;
         self.archive_folder_tree = if has_archive {
             build_date_archive_tree(&self.all_items, &exclude_prefixes)
         } else {
@@ -233,11 +238,7 @@ impl PrototypeApp {
         if root.id == "builtin-date-archive" {
             return self.archive_folder_tree.iter().map(|node| node.count).sum();
         }
-        let prefix = normalize_rel_path(&root.path);
-        self.all_items
-            .iter()
-            .filter(|image| under_prefix(&normalize_rel_path(&image.rel_path), &prefix))
-            .count()
+        self.custom_root_counts.get(&root.id).copied().unwrap_or(0)
     }
 
     fn draw_tree_rows(
@@ -999,45 +1000,7 @@ impl PrototypeApp {
     /// Draws custom roots, folder tree and favorite groups in the sidebar.
     /// Returns the new y cursor.
     fn default_root_count(&self) -> usize {
-        let mut enabled: Vec<CustomRoot> = self
-            .custom_roots
-            .iter()
-            .filter(|root| root.enabled)
-            .cloned()
-            .collect();
-        enabled.sort_by_key(|root| root.order);
-        let folder_roots: Vec<&CustomRoot> = enabled
-            .iter()
-            .filter(|root| root.id != "builtin-date-archive")
-            .collect();
-        let exclude_prefixes: Vec<String> = folder_roots
-            .iter()
-            .map(|root| normalize_rel_path(&root.path))
-            .filter(|prefix| !prefix.is_empty())
-            .collect();
-        let has_archive = enabled.iter().any(|root| root.id == "builtin-date-archive");
-        self.all_items
-            .iter()
-            .filter(|image| {
-                let rel_path = normalize_rel_path(&image.rel_path);
-                if exclude_prefixes
-                    .iter()
-                    .any(|prefix| under_prefix(&rel_path, prefix))
-                {
-                    return false;
-                }
-                if has_archive {
-                    let folder = rel_path
-                        .rsplit_once('/')
-                        .map(|(folder, _)| folder)
-                        .unwrap_or("");
-                    if is_strict_date_folder(folder) {
-                        return false;
-                    }
-                }
-                true
-            })
-            .count()
+        self.default_root_count_cache
     }
 
     #[allow(clippy::too_many_arguments)]
