@@ -10,7 +10,7 @@ use comfy_core::metadata::{
     build_image_metadata, build_search_text, parse_png_text_chunks, read_image_dimensions,
 };
 use comfy_core::paths::resolve_root_path;
-use comfy_core::types::{CustomRoot, ImageMetaCacheEntry, ImageMetadata};
+use comfy_core::types::{CustomRoot, ImageMetaCacheEntry, ImageMetadata, METADATA_PARSER_VERSION};
 use comfy_media::variants::{decode_rgba, ensure_variant};
 
 pub enum WorkerRequest {
@@ -149,6 +149,7 @@ fn scan_one_metadata(
         sampler: metadata.sampler.clone(),
         loras: metadata.loras.clone(),
         search_text: String::new(),
+        metadata_version: METADATA_PARSER_VERSION,
     };
     entry.search_text = build_search_text(&entry);
     Ok((entry, metadata))

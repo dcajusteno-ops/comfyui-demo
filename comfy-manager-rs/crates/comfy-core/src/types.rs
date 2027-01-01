@@ -15,6 +15,12 @@ fn is_zero_i32(value: &i32) -> bool {
     *value == 0
 }
 
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+pub const METADATA_PARSER_VERSION: u32 = 1;
+
 /// Mirrors Go `ImageMetaCacheEntry` JSON shape (camelCase, omitempty on most fields).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -43,11 +49,18 @@ pub struct ImageMetaCacheEntry {
     pub loras: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub search_text: String,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub metadata_version: u32,
 }
 
 impl ImageMetaCacheEntry {
     pub fn matches_file(&self, mod_time: &str, size: i64) -> bool {
-        self.mod_time == mod_time && self.size == size
+        self.mod_time == mod_time && self.size == size && !self.needs_parser_refresh()
+    }
+
+    pub fn needs_parser_refresh(&self) -> bool {
+        self.metadata_version < METADATA_PARSER_VERSION
+            && (self.positive.trim().is_empty() || self.positive.contains("<lora:"))
     }
 }
 

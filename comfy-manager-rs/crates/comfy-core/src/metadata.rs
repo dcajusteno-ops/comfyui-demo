@@ -298,7 +298,9 @@ pub fn build_image_metadata(
     }
 
     if !metadata.workflow.is_empty() && metadata.node_count == 0 {
-        if let Ok(value) = serde_json::from_str::<Value>(&metadata.workflow) {
+        if let Ok(value) =
+            serde_json::from_str::<Value>(&sanitize_json_non_finite(&metadata.workflow))
+        {
             if let Some(nodes) = value.get("nodes").and_then(|nodes| nodes.as_array()) {
                 metadata.node_count = nodes.len();
             }
@@ -342,8 +344,57 @@ struct PromptNode {
     title: String,
 }
 
+fn sanitize_json_non_finite(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            out.push(byte);
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'"' {
+            in_string = true;
+            out.push(byte);
+            index += 1;
+            continue;
+        }
+        let rest = &bytes[index..];
+        if rest.starts_with(b"-Infinity") {
+            out.extend_from_slice(b"null");
+            index += 9;
+            continue;
+        }
+        if rest.starts_with(b"Infinity") {
+            out.extend_from_slice(b"null");
+            index += 8;
+            continue;
+        }
+        if rest.starts_with(b"NaN") {
+            out.extend_from_slice(b"null");
+            index += 3;
+            continue;
+        }
+        out.push(byte);
+        index += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| raw.to_owned())
+}
+
 fn parse_prompt_nodes(prompt_raw: &str) -> BTreeMap<String, PromptNode> {
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(prompt_raw) else {
+    let sanitized = sanitize_json_non_finite(prompt_raw);
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&sanitized) else {
         return BTreeMap::new();
     };
     let mut nodes = BTreeMap::new();
@@ -388,12 +439,29 @@ fn sorted_node_ids(nodes: &BTreeMap<String, PromptNode>) -> Vec<String> {
     ids.into_iter().map(|(_, id)| id).collect()
 }
 
-fn link_id(value: &Value) -> Option<String> {
+fn link_target(value: &Value) -> Option<(String, i64)> {
     let array = value.as_array()?;
-    match array.first()? {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        _ => None,
+    if array.len() != 2 {
+        return None;
+    }
+    let slot = array.get(1)?.as_i64()?;
+    let id = match array.first()? {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        _ => return None,
+    };
+    Some((id, slot))
+}
+
+fn link_id(value: &Value) -> Option<String> {
+    link_target(value).map(|(id, _)| id)
+}
+
+fn selected_conditioning_key(node: &PromptNode, slot: i64) -> Option<&'static str> {
+    if node.inputs.contains_key("positive") && node.inputs.contains_key("negative") {
+        Some(if slot == 1 { "negative" } else { "positive" })
+    } else {
+        None
     }
 }
 
@@ -407,16 +475,73 @@ fn value_text(value: &Value) -> String {
 }
 
 fn text_key_like(key_lower: &str) -> bool {
-    key_lower.contains("text") || key_lower.contains("prompt") || key_lower == "string"
+    key_lower.contains("text")
+        || key_lower.contains("prompt")
+        || key_lower.contains("提示词")
+        || key_lower == "string"
+        || key_lower.starts_with("string_")
+        || key_lower == "tags"
+        || key_lower == "tag"
+        || key_lower == "orinalmessage"
+        || key_lower == "originalmessage"
+}
+
+fn is_noise_key(key_lower: &str) -> bool {
+    key_lower.contains("widget")
+        || key_lower.contains("meta")
+        || key_lower.contains("autocomplete")
+        || key_lower.contains("prefix")
+        || key_lower.contains("filename")
+        || key_lower.contains("folder")
+        || key_lower.contains("authorization")
+        || key_lower.contains("proxy")
+        || key_lower.contains("service")
+}
+
+fn key_relevant_for_node(key_lower: &str, class_lower: &str) -> bool {
+    if is_noise_key(key_lower) {
+        return false;
+    }
+    if text_key_like(key_lower) {
+        return true;
+    }
+    key_lower == "value"
+        && (class_lower.contains("string")
+            || class_lower.contains("text")
+            || class_lower.contains("prompt"))
 }
 
 fn text_key_score(key_lower: &str) -> i32 {
     match key_lower {
         "text_g" | "positive" | "positive_prompt" | "text_positive" | "prompt" | "text"
-        | "string" => 30,
+        | "string" | "tags" | "tag" | "nl_prompt" => 30,
+        "orinalmessage" | "originalmessage" | "populated_text" | "wildcard_text" => 28,
         key if key.contains("positive") => 26,
+        key if key.contains("tags") => 24,
         key if text_key_like(key) => 22,
         _ => 4,
+    }
+}
+
+fn is_lora_only_text(text: &str) -> bool {
+    let mut rest = text.trim();
+    if rest.is_empty() {
+        return false;
+    }
+    let mut found = false;
+    loop {
+        rest = rest.trim_start_matches(|ch: char| ch.is_whitespace() || ch == ',');
+        if rest.is_empty() {
+            return found;
+        }
+        if !rest.to_ascii_lowercase().starts_with("<lora:") {
+            return false;
+        }
+        let Some(end) = rest.find('>') else {
+            return false;
+        };
+        found = true;
+        rest = &rest[end + 1..];
     }
 }
 
@@ -437,6 +562,509 @@ struct TextCandidate {
     title: String,
 }
 
+fn clean_prompt_text(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || is_lora_only_text(trimmed) {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+fn join_prompt_parts(parts: &[String], separator: &str) -> Option<String> {
+    let filtered: Vec<&str> = parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect();
+    if filtered.is_empty() {
+        None
+    } else {
+        Some(filtered.join(separator))
+    }
+}
+
+fn resolve_prompt_value(
+    nodes: &BTreeMap<String, PromptNode>,
+    value: &Value,
+    stack: &mut HashSet<String>,
+    depth: usize,
+) -> Option<String> {
+    if depth > 16 {
+        return None;
+    }
+    if let Some((id, slot)) = link_target(value) {
+        if !stack.insert(id.clone()) {
+            return None;
+        }
+        let resolved = nodes
+            .get(&id)
+            .and_then(|node| resolve_prompt_link(nodes, node, slot, stack, depth + 1));
+        stack.remove(&id);
+        return resolved;
+    }
+    match value {
+        Value::String(text) => clean_prompt_text(text),
+        Value::Array(items) => {
+            let parts: Vec<String> = items
+                .iter()
+                .filter_map(|item| resolve_prompt_value(nodes, item, stack, depth + 1))
+                .collect();
+            join_prompt_parts(&parts, ", ")
+        }
+        Value::Object(map) => resolve_prompt_object(nodes, map, stack, depth + 1),
+        _ => None,
+    }
+}
+
+fn resolve_prompt_object(
+    nodes: &BTreeMap<String, PromptNode>,
+    map: &Map<String, Value>,
+    stack: &mut HashSet<String>,
+    depth: usize,
+) -> Option<String> {
+    if depth > 16 {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for (key, value) in map {
+        let key_lower = key.to_lowercase();
+        if is_noise_key(&key_lower) || key_lower == "items" || key_lower == "trigger_groups" {
+            continue;
+        }
+        let is_text_field = value.as_str().is_some() && key_relevant_for_node(&key_lower, "");
+        if is_text_field || value.is_object() || value.is_array() {
+            if let Some(text) = resolve_prompt_value(nodes, value, stack, depth + 1) {
+                parts.push(text);
+            }
+        }
+    }
+    join_prompt_parts(&parts, ", ")
+}
+
+fn resolve_trigger_words(inputs: &Map<String, Value>) -> Option<String> {
+    if let Some(value) = inputs.get("toggle_trigger_words") {
+        let groups = value
+            .get("__value__")
+            .and_then(Value::as_array)
+            .or_else(|| value.as_array());
+        if let Some(groups) = groups {
+            if !groups.is_empty() {
+                let mut parts: Vec<String> = Vec::new();
+                for group in groups {
+                    let active = group.get("active").and_then(Value::as_bool).unwrap_or(true);
+                    if !active {
+                        continue;
+                    }
+                    let text = group
+                        .as_str()
+                        .or_else(|| group.get("text").and_then(Value::as_str));
+                    if let Some(text) = text.and_then(clean_prompt_text) {
+                        parts.push(text);
+                    }
+                }
+                return join_prompt_parts(&parts, ", ");
+            }
+        }
+    }
+    for key in ["orinalMessage", "originalMessage"] {
+        if let Some(text) = inputs
+            .get(key)
+            .and_then(Value::as_str)
+            .and_then(clean_prompt_text)
+        {
+            return Some(text);
+        }
+    }
+    if let Some(raw) = inputs.get("trigger_groups").and_then(Value::as_str) {
+        if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) {
+            let parts: Vec<String> = items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(clean_prompt_text)
+                .collect();
+            return join_prompt_parts(&parts, ", ");
+        }
+    }
+    None
+}
+
+fn resolve_mce_config(
+    nodes: &BTreeMap<String, PromptNode>,
+    inputs: &Map<String, Value>,
+    stack: &mut HashSet<String>,
+    depth: usize,
+) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(raw) = inputs.get("mce_config").and_then(Value::as_str) {
+        if let Ok(config) = serde_json::from_str::<Value>(&sanitize_json_non_finite(raw)) {
+            for key in ["base_prompt", "global_prompt"] {
+                if let Some(text) = config
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .and_then(clean_prompt_text)
+                {
+                    parts.push(text);
+                }
+            }
+            if let Some(characters) = config.get("characters").and_then(Value::as_array) {
+                for character in characters {
+                    let enabled = character
+                        .get("enabled")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
+                    if !enabled {
+                        continue;
+                    }
+                    if let Some(text) = character
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .and_then(clean_prompt_text)
+                    {
+                        parts.push(text);
+                    }
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        if let Some(value) = inputs.get("base_prompt") {
+            if let Some(text) = resolve_prompt_value(nodes, value, stack, depth + 1) {
+                parts.push(text);
+            }
+        }
+    }
+    join_prompt_parts(&parts, "\n\n")
+}
+
+fn resolve_prompt_link(
+    nodes: &BTreeMap<String, PromptNode>,
+    node: &PromptNode,
+    slot: i64,
+    stack: &mut HashSet<String>,
+    depth: usize,
+) -> Option<String> {
+    if let Some(key) = selected_conditioning_key(node, slot) {
+        if let Some(value) = node.inputs.get(key) {
+            return resolve_prompt_value(nodes, value, stack, depth + 1);
+        }
+    }
+    resolve_prompt_node(nodes, node, stack, depth)
+}
+
+fn resolve_prompt_node(
+    nodes: &BTreeMap<String, PromptNode>,
+    node: &PromptNode,
+    stack: &mut HashSet<String>,
+    depth: usize,
+) -> Option<String> {
+    if depth > 16 {
+        return None;
+    }
+    let class_lower = node.class_type.to_lowercase();
+
+    if class_lower.contains("triggerword") || node.inputs.contains_key("toggle_trigger_words") {
+        return resolve_trigger_words(&node.inputs);
+    }
+
+    let is_tipo = class_lower == "tipo"
+        || (node.inputs.contains_key("tags")
+            && node.inputs.contains_key("nl_prompt")
+            && node.inputs.contains_key("tipo_model"));
+    if is_tipo {
+        let tags = node
+            .inputs
+            .get("tags")
+            .and_then(|value| resolve_prompt_value(nodes, value, stack, depth + 1));
+        let nl_prompt = node
+            .inputs
+            .get("nl_prompt")
+            .and_then(|value| resolve_prompt_value(nodes, value, stack, depth + 1));
+        return join_prompt_parts(
+            &[tags.unwrap_or_default(), nl_prompt.unwrap_or_default()],
+            "\n",
+        );
+    }
+
+    if class_lower.contains("multicharacter") || node.inputs.contains_key("mce_config") {
+        return resolve_mce_config(nodes, &node.inputs, stack, depth);
+    }
+
+    let has_join_string_inputs = node.inputs.keys().any(|key| {
+        let key_lower = key.to_lowercase();
+        key_lower == "string" || key_lower.starts_with("string_")
+    });
+    if class_lower.contains("joinstring") || has_join_string_inputs {
+        let delimiter = node
+            .inputs
+            .get("delimiter")
+            .and_then(Value::as_str)
+            .unwrap_or(", ");
+        let mut indexed: Vec<(u32, &Value)> = Vec::new();
+        for (key, value) in &node.inputs {
+            let key_lower = key.to_lowercase();
+            if let Some(rest) = key_lower.strip_prefix("string_") {
+                if let Ok(index) = rest.parse::<u32>() {
+                    indexed.push((index, value));
+                }
+            } else if key_lower == "string" {
+                indexed.push((0, value));
+            }
+        }
+        indexed.sort_by_key(|(index, _)| *index);
+        let parts: Vec<String> = indexed
+            .into_iter()
+            .filter_map(|(_, value)| resolve_prompt_value(nodes, value, stack, depth + 1))
+            .collect();
+        return join_prompt_parts(&parts, delimiter);
+    }
+
+    if class_lower.contains("textconcatenate")
+        || (node.inputs.contains_key("text_a") && node.inputs.contains_key("text_b"))
+    {
+        let delimiter = node
+            .inputs
+            .get("delimiter")
+            .and_then(Value::as_str)
+            .unwrap_or(", ");
+        let mut parts: Vec<String> = Vec::new();
+        for key in ["text_a", "text_b", "text_c", "text_d"] {
+            if let Some(value) = node.inputs.get(key) {
+                if let Some(text) = resolve_prompt_value(nodes, value, stack, depth + 1) {
+                    parts.push(text);
+                }
+            }
+        }
+        return join_prompt_parts(&parts, delimiter);
+    }
+
+    if class_lower.contains("textbox") && !node.inputs.contains_key("text") {
+        let mut parts: Vec<String> = Vec::new();
+        for key in ["text1", "text2", "text3", "text4"] {
+            if let Some(value) = node.inputs.get(key) {
+                if let Some(text) = resolve_prompt_value(nodes, value, stack, depth + 1) {
+                    parts.push(text);
+                }
+            }
+        }
+        return join_prompt_parts(&parts, ", ");
+    }
+
+    for key in [
+        "populated_text",
+        "wildcard_text",
+        "text",
+        "string",
+        "prompt",
+        "tags",
+        "nl_prompt",
+        "text_0",
+        "text_1",
+        "value",
+    ] {
+        if key == "value"
+            && !(class_lower.contains("string")
+                || class_lower.contains("text")
+                || class_lower.contains("prompt"))
+        {
+            continue;
+        }
+        if let Some(value) = node.inputs.get(key) {
+            if let Some(text) = resolve_prompt_value(nodes, value, stack, depth + 1) {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+fn composite_candidate_key(node: &PromptNode) -> String {
+    let class_lower = node.class_type.to_lowercase();
+    if class_lower == "tipo"
+        || (node.inputs.contains_key("tags") && node.inputs.contains_key("nl_prompt"))
+    {
+        return "tags".to_owned();
+    }
+    if class_lower.contains("triggerword") || node.inputs.contains_key("toggle_trigger_words") {
+        return "orinalmessage".to_owned();
+    }
+    if class_lower.contains("multicharacter") || node.inputs.contains_key("mce_config") {
+        return "mce_config".to_owned();
+    }
+    if class_lower.contains("joinstring") {
+        return "string".to_owned();
+    }
+    if class_lower.contains("textconcatenate") || class_lower.contains("textbox") {
+        return "text".to_owned();
+    }
+    for key in [
+        "text",
+        "populated_text",
+        "wildcard_text",
+        "string",
+        "prompt",
+        "tags",
+        "nl_prompt",
+    ] {
+        if node.inputs.contains_key(key) {
+            return key.to_owned();
+        }
+    }
+    "text".to_owned()
+}
+
+fn collect_nested_text_candidates(
+    nodes: &BTreeMap<String, PromptNode>,
+    value: &Value,
+    node: &PromptNode,
+    node_id: &str,
+    visited: &mut HashSet<String>,
+    depth: usize,
+    out: &mut Vec<TextCandidate>,
+) {
+    if depth > 12 {
+        return;
+    }
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map {
+                let key_lower = key.to_lowercase();
+                if is_noise_key(&key_lower)
+                    || matches!(
+                        key_lower.as_str(),
+                        "items"
+                            | "toggle_trigger_words"
+                            | "loras"
+                            | "trigger_groups"
+                            | "mce_config"
+                            | "format"
+                    )
+                {
+                    continue;
+                }
+                if let Some(text) = item.as_str() {
+                    if key_relevant_for_node(&key_lower, &node.class_type.to_lowercase()) {
+                        if let Some(text) = clean_prompt_text(text) {
+                            out.push(TextCandidate {
+                                text,
+                                key: key_lower,
+                                class_lower: node.class_type.to_lowercase(),
+                                title_lower: node.title.to_lowercase(),
+                                node_id: node_id.to_owned(),
+                                class_type: node.class_type.clone(),
+                                title: node.title.clone(),
+                            });
+                        }
+                    }
+                } else if link_id(item).is_some() {
+                    collect_text_candidates(nodes, item, visited, depth + 1, out);
+                } else if item.is_object() || item.is_array() {
+                    collect_nested_text_candidates(
+                        nodes,
+                        item,
+                        node,
+                        node_id,
+                        visited,
+                        depth + 1,
+                        out,
+                    );
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if let Some(text) = item.as_str() {
+                    if let Some(text) = clean_prompt_text(text) {
+                        out.push(TextCandidate {
+                            text,
+                            key: "text".to_owned(),
+                            class_lower: node.class_type.to_lowercase(),
+                            title_lower: node.title.to_lowercase(),
+                            node_id: node_id.to_owned(),
+                            class_type: node.class_type.clone(),
+                            title: node.title.clone(),
+                        });
+                    }
+                } else if link_id(item).is_some() {
+                    collect_text_candidates(nodes, item, visited, depth + 1, out);
+                } else if item.is_object() || item.is_array() {
+                    collect_nested_text_candidates(
+                        nodes,
+                        item,
+                        node,
+                        node_id,
+                        visited,
+                        depth + 1,
+                        out,
+                    );
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_node_direct_candidates(
+    nodes: &BTreeMap<String, PromptNode>,
+    node: &PromptNode,
+    node_id: &str,
+    visited: &mut HashSet<String>,
+    depth: usize,
+    out: &mut Vec<TextCandidate>,
+) {
+    let class_lower = node.class_type.to_lowercase();
+    let title_lower = node.title.to_lowercase();
+
+    if let Some(text) = resolve_prompt_node(nodes, node, &mut HashSet::new(), 0) {
+        if let Some(text) = clean_prompt_text(&text) {
+            out.push(TextCandidate {
+                text,
+                key: composite_candidate_key(node),
+                class_lower: class_lower.clone(),
+                title_lower: title_lower.clone(),
+                node_id: node_id.to_owned(),
+                class_type: node.class_type.clone(),
+                title: node.title.clone(),
+            });
+        }
+    }
+
+    for (key, input) in &node.inputs {
+        let key_lower = key.to_lowercase();
+        if let Some(text) = input.as_str() {
+            if key_relevant_for_node(&key_lower, &class_lower) {
+                if let Some(text) = clean_prompt_text(text) {
+                    out.push(TextCandidate {
+                        text,
+                        key: key_lower,
+                        class_lower: class_lower.clone(),
+                        title_lower: title_lower.clone(),
+                        node_id: node_id.to_owned(),
+                        class_type: node.class_type.clone(),
+                        title: node.title.clone(),
+                    });
+                }
+            }
+        } else if link_id(input).is_none() && (input.is_object() || input.is_array()) {
+            if is_noise_key(&key_lower)
+                || matches!(
+                    key_lower.as_str(),
+                    "toggle_trigger_words"
+                        | "mce_config"
+                        | "loras"
+                        | "trigger_groups"
+                        | "selection_data"
+                        | "filter_data"
+                        | "format"
+                )
+            {
+                continue;
+            }
+            collect_nested_text_candidates(nodes, input, node, node_id, visited, depth + 1, out);
+        }
+    }
+}
+
 fn collect_text_candidates(
     nodes: &BTreeMap<String, PromptNode>,
     value: &Value,
@@ -447,49 +1075,29 @@ fn collect_text_candidates(
     if depth > 12 {
         return;
     }
-    if let Some(id) = link_id(value) {
+    if let Some((id, slot)) = link_target(value) {
         if !visited.insert(id.clone()) {
             return;
         }
         let Some(node) = nodes.get(&id) else {
             return;
         };
-        for (key, input) in &node.inputs {
-            let key_lower = key.to_lowercase();
-            if let Some(text) = input.as_str() {
-                if !text.trim().is_empty() && text_key_like(&key_lower) {
-                    out.push(TextCandidate {
-                        text: text.trim().to_owned(),
-                        key: key_lower.clone(),
-                        class_lower: node.class_type.to_lowercase(),
-                        title_lower: node.title.to_lowercase(),
-                        node_id: id.clone(),
-                        class_type: node.class_type.clone(),
-                        title: node.title.clone(),
-                    });
-                }
-            } else if link_id(input).is_some() {
+        collect_node_direct_candidates(nodes, node, &id, visited, depth, out);
+        if let Some(key) = selected_conditioning_key(node, slot) {
+            if let Some(input) = node.inputs.get(key) {
                 collect_text_candidates(nodes, input, visited, depth + 1, out);
             }
-        }
-        if let Some(text) = node.inputs.get("string").and_then(Value::as_str) {
-            if !text.trim().is_empty() {
-                out.push(TextCandidate {
-                    text: text.trim().to_owned(),
-                    key: "string".to_owned(),
-                    class_lower: node.class_type.to_lowercase(),
-                    title_lower: node.title.to_lowercase(),
-                    node_id: id.clone(),
-                    class_type: node.class_type.clone(),
-                    title: node.title.clone(),
-                });
+        } else {
+            for input in node.inputs.values() {
+                if link_id(input).is_some() {
+                    collect_text_candidates(nodes, input, visited, depth + 1, out);
+                }
             }
         }
     } else if let Some(text) = value.as_str() {
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
+        if let Some(text) = clean_prompt_text(text) {
             out.push(TextCandidate {
-                text: trimmed.to_owned(),
+                text,
                 key: "text".to_owned(),
                 class_lower: String::new(),
                 title_lower: String::new(),
@@ -498,6 +1106,20 @@ fn collect_text_candidates(
                 title: String::new(),
             });
         }
+    } else if value.is_object() || value.is_array() {
+        collect_nested_text_candidates(
+            nodes,
+            value,
+            &PromptNode {
+                class_type: String::new(),
+                inputs: Map::new(),
+                title: String::new(),
+            },
+            "",
+            visited,
+            depth + 1,
+            out,
+        );
     }
 }
 
@@ -522,6 +1144,11 @@ fn preferred_prompt_keys(negative: bool) -> &'static [&'static str] {
             "positive",
             "positive_prompt",
             "text_positive",
+            "tags",
+            "tag",
+            "nl_prompt",
+            "populated_text",
+            "wildcard_text",
         ]
     }
 }
@@ -532,11 +1159,13 @@ fn score_text_candidate(
     exclude: &str,
 ) -> Option<(i32, PromptCandidateDebug)> {
     let trimmed = candidate.text.trim();
-    if trimmed.is_empty() || trimmed == exclude {
+    if trimmed.is_empty() || trimmed == exclude || is_lora_only_text(trimmed) {
         return None;
     }
     let mut score = text_key_score(&candidate.key);
     let negative_hint = candidate.key.contains("negative")
+        || candidate.key.contains("ban")
+        || candidate.key.contains("exclude")
         || candidate.class_lower.contains("negative")
         || candidate.title_lower.contains("negative");
     if negative {
@@ -550,7 +1179,7 @@ fn score_text_candidate(
         }
     } else {
         if negative_hint {
-            score -= 45;
+            return None;
         }
         if candidate.class_lower.contains("cliptextencode") {
             score += 2;
@@ -635,14 +1264,20 @@ fn collect_graph_values(
     if depth > 16 {
         return;
     }
-    if let Some(id) = link_id(value) {
+    if let Some((id, slot)) = link_target(value) {
         if !visited.insert(id.clone()) {
             return;
         }
         let Some(node) = nodes.get(&id) else {
             return;
         };
+        let selected_key = selected_conditioning_key(node, slot);
         for (key, input) in &node.inputs {
+            if let Some(selected) = selected_key {
+                if key != selected {
+                    continue;
+                }
+            }
             let key_lower = key.to_lowercase();
             if let Some(text) = input.as_str() {
                 let trimmed = text.trim();
@@ -699,19 +1334,10 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
                 if key_lower.contains("lora") && key_lower.ends_with("name") {
                     loras.push(text.trim().to_owned());
                 }
-                if text_key_like(&key_lower) && !text.trim().is_empty() {
-                    candidates.push(TextCandidate {
-                        text: text.trim().to_owned(),
-                        key: key_lower,
-                        class_lower: class_lower.clone(),
-                        title_lower: node.title.to_lowercase(),
-                        node_id: id.clone(),
-                        class_type: node.class_type.clone(),
-                        title: node.title.clone(),
-                    });
-                }
             }
         }
+        let mut direct_visited: HashSet<String> = HashSet::new();
+        collect_node_direct_candidates(&nodes, node, id, &mut direct_visited, 0, &mut candidates);
         if !is_sampler_class(&class_lower) {
             continue;
         }
@@ -818,7 +1444,8 @@ fn extract_comfy_prompt_summary(metadata: &mut ImageMetadata) {
 
     // Fallback: string text candidates collected from all nodes when sampler resolution failed.
     if metadata.positive.is_empty() {
-        let (positive, mut positive_debug) = pick_text_candidate_with_debug(&candidates, false, "");
+        let (positive, mut positive_debug) =
+            pick_text_candidate_with_debug(&candidates, false, &metadata.negative);
         if !positive.is_empty() {
             metadata.positive = positive;
             if let Some(debug) = positive_debug.as_mut() {
@@ -941,6 +1568,168 @@ mod tests {
         assert!(!debug.positive.candidates.is_empty());
         assert_eq!(debug.negative.selected_text, "blurry, ugly");
         assert_eq!(debug.negative.source_node_id, "7");
+    }
+
+    #[test]
+    fn parses_tipo_positive_prompt() {
+        let prompt = r#"{
+            "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "anima\\silvermoonmixAnima_v2329BTurbo.safetensors"}},
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["42", 0], "negative": ["45", 0], "model": ["54", 0], "seed": 6336692934997475, "steps": 8, "cfg": 1.0, "sampler_name": "euler_ancestral", "scheduler": "simple"}},
+            "42": {"class_type": "CLIPTextEncode", "inputs": {"text": ["tipo", 0], "clip": ["54", 1]}, "_meta": {"title": "CLIP Text Encode (Positive Prompt)"}},
+            "45": {"class_type": "CLIPTextEncode", "inputs": {"text": "worst quality, low quality", "clip": ["54", 1]}, "_meta": {"title": "CLIP Text Encode (Negative Prompt)"}},
+            "54": {"class_type": "Lora Loader (LoraManager)", "inputs": {"text": "<lora:AnimaLora\\cs\\Queen\\Queen_Anima-step00005000:1>", "model": ["1", 0], "clip": ["17", 0]}},
+            "tipo": {"class_type": "TIPO", "inputs": {"tags": "Queen, 1girl, solo, black hair, red eyes", "nl_prompt": "", "ban_tags": "lowres", "format": "<|general|>, <|quality|>", "tipo_model": "KBlueLeaf/TIPO-v2.1-1B-A200M"}}
+        }"#;
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt: prompt.into(),
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(
+            metadata.positive,
+            "Queen, 1girl, solo, black hair, red eyes"
+        );
+        assert_eq!(metadata.negative, "worst quality, low quality");
+        assert_eq!(
+            metadata.model,
+            "anima\\silvermoonmixAnima_v2329BTurbo.safetensors"
+        );
+        assert_eq!(
+            metadata.loras,
+            vec!["AnimaLora\\cs\\Queen\\Queen_Anima-step00005000".to_owned()]
+        );
+    }
+
+    #[test]
+    fn parses_tipo_join_string_positive_prompt() {
+        let prompt = r#"{
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["42", 0], "negative": ["45", 0]}},
+            "42": {"class_type": "CLIPTextEncode", "inputs": {"text": ["tipo", 0]}},
+            "45": {"class_type": "CLIPTextEncode", "inputs": {"text": "bad anatomy"}},
+            "tipo": {"class_type": "TIPO", "inputs": {"tags": ["37", 0], "nl_prompt": "", "ban_tags": "", "tipo_model": "TIPO"}},
+            "37": {"class_type": "JoinStringMulti", "inputs": {"delimiter": ", ", "inputcount": 2, "string_1": ["33", 0], "string_2": ["29", 0]}},
+            "33": {"class_type": "StringConstantMultiline", "inputs": {"string": "firefly, 1girl", "strip_newlines": true}},
+            "29": {"class_type": "StringConstantMultiline", "inputs": {"string": "masterpiece, best quality", "strip_newlines": true}}
+        }"#;
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt: prompt.into(),
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(
+            metadata.positive,
+            "firefly, 1girl, masterpiece, best quality"
+        );
+        assert_eq!(metadata.negative, "bad anatomy");
+    }
+
+    #[test]
+    fn parses_lora_manager_trigger_words_as_positive_prompt() {
+        let prompt = r#"{
+            "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "worst quality"}},
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["90", 0], "negative": ["4", 0], "model": ["78", 0]}},
+            "78": {"class_type": "Lora Loader (LoraManager)", "inputs": {"text": "<lora:Queen-000011:1>", "model": ["47", 0], "clip": ["47", 1]}},
+            "89": {"class_type": "CLIPTextEncode", "inputs": {"text": ["113", 0], "clip": ["78", 1]}},
+            "90": {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": ["97", 0], "conditioning_2": ["89", 0]}},
+            "97": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["78", 1]}},
+            "113": {"class_type": "TriggerWord Toggle (LoraManager)", "inputs": {
+                "toggle_trigger_words": {"__value__": [
+                    {"text": "Queen, 1girl, solo, black hair, red eyes", "active": true, "items": [{"text": "Queen"}, {"text": "1girl"}]},
+                    {"text": "disabled trigger", "active": false}
+                ]},
+                "orinalMessage": "Queen, 1girl, solo, black hair, red eyes",
+                "trigger_groups": "[\"Queen, 1girl, solo, black hair, red eyes\"]",
+                "trigger_words": ["78", 2]
+            }}
+        }"#;
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt: prompt.into(),
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(
+            metadata.positive,
+            "Queen, 1girl, solo, black hair, red eyes"
+        );
+        assert_eq!(metadata.negative, "worst quality");
+    }
+
+    #[test]
+    fn ignores_lora_tag_only_positive_prompt() {
+        let prompt = r#"{
+            "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "worst quality"}},
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["97", 0], "negative": ["4", 0]}},
+            "78": {"class_type": "Lora Loader (LoraManager)", "inputs": {"text": "<lora:jinlonggongzhu:1.00>"}},
+            "97": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["78", 1]}}
+        }"#;
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt: prompt.into(),
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(metadata.positive, "");
+        assert_eq!(metadata.negative, "worst quality");
+        assert_eq!(metadata.loras, vec!["jinlonggongzhu".to_owned()]);
+    }
+
+    #[test]
+    fn parses_multi_character_editor_prompt() {
+        let config = r#"{"base_prompt":"","global_prompt":"<lora:foo:1>\nglobal tags","characters":[{"prompt":"character one","enabled":true},{"prompt":"disabled character","enabled":false}]}"#;
+        let prompt = serde_json::json!({
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["4", 0], "negative": ["5b", 0]}},
+            "4": {"class_type": "PCLazyTextEncode", "inputs": {"text": ["2", 0]}},
+            "2": {"class_type": "MultiCharacterEditorNode", "inputs": {"base_prompt": "", "mce_config": config}},
+            "5b": {"class_type": "PCLazyTextEncode", "inputs": {"text": "bad anatomy"}}
+        })
+        .to_string();
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt,
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(metadata.positive, "global tags\n\ncharacter one");
+        assert_eq!(metadata.negative, "bad anatomy");
+        assert_eq!(metadata.loras, vec!["foo".to_owned()]);
+    }
+
+    #[test]
+    fn parses_prompt_json_with_non_finite_numbers() {
+        let prompt = r#"{
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["6", 0], "negative": ["7", 0], "cfg": Infinity, "is_changed": [NaN]}},
+            "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "a girl, masterpiece"}},
+            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry, low quality"}}
+        }"#;
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt: prompt.into(),
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(metadata.positive, "a girl, masterpiece");
+        assert_eq!(metadata.negative, "blurry, low quality");
+    }
+
+    #[test]
+    fn routes_conditioning_output_slots() {
+        let prompt = r#"{
+            "5": {"class_type": "KSampler", "inputs": {"positive": ["249", 0], "negative": ["249", 1]}},
+            "249": {"class_type": "MOSSImageControl", "inputs": {"positive": ["170", 0], "negative": ["171", 0], "strength": ["248", 4]}},
+            "170": {"class_type": "CLIPTextEncode", "inputs": {"text": "positive prompt"}},
+            "171": {"class_type": "CLIPTextEncode", "inputs": {"text": "negative prompt"}}
+        }"#;
+        let mut metadata = ImageMetadata {
+            rel_path: "a.png".into(),
+            prompt: prompt.into(),
+            ..ImageMetadata::default()
+        };
+        extract_comfy_prompt_summary(&mut metadata);
+        assert_eq!(metadata.positive, "positive prompt");
+        assert_eq!(metadata.negative, "negative prompt");
     }
 
     #[test]
