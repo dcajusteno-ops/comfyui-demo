@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub mod hotkeys;
+pub mod watch;
 
 pub struct MemorySnapshot {
     /// Working set in bytes.

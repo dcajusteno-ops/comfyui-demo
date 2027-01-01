@@ -9,9 +9,10 @@ use comfy_core::library::{load_custom_roots, load_prompt_display_rows, PromptDis
 use comfy_core::metadata::{
     build_image_metadata, build_search_text, parse_png_text_chunks, read_image_dimensions,
 };
-use comfy_core::paths::{managed_roots_fingerprint, resolve_root_path};
+use comfy_core::paths::{managed_image_roots, managed_roots_fingerprint, resolve_root_path};
 use comfy_core::types::{CustomRoot, ImageMetaCacheEntry, ImageMetadata, METADATA_PARSER_VERSION};
 use comfy_media::variants::{decode_rgba, ensure_variant};
+use comfy_platform::watch::{watch_directories, DirectoryWatcher};
 
 pub enum WorkerRequest {
     Scan {
@@ -41,6 +42,7 @@ pub enum WorkerRequest {
         items: Vec<String>,
         preview_limit: usize,
     },
+    FsChanged,
 }
 
 pub enum WorkerEvent {
@@ -94,10 +96,11 @@ pub struct WorkerHandle {
 pub fn spawn(data_dir: PathBuf) -> WorkerHandle {
     let (request_tx, request_rx) = channel::<WorkerRequest>();
     let (event_tx, event_rx) = channel::<WorkerEvent>();
+    let worker_request_tx = request_tx.clone();
     let thread_name = "comfy-worker".to_owned();
     let _ = std::thread::Builder::new()
         .name(thread_name)
-        .spawn(move || worker_loop(request_rx, event_tx, data_dir));
+        .spawn(move || worker_loop(request_rx, worker_request_tx, event_tx, data_dir));
     WorkerHandle {
         tx: request_tx,
         rx: event_rx,
@@ -207,6 +210,9 @@ struct WorkerState {
     sync_fingerprint: Option<u64>,
     sync_pending_fingerprint: Option<u64>,
     sync_pending_since: Option<Instant>,
+    sync_watcher: Option<DirectoryWatcher>,
+    sync_polling: bool,
+    request_tx: Sender<WorkerRequest>,
 }
 
 impl WorkerState {
@@ -220,16 +226,34 @@ impl WorkerState {
         }
     }
 
-    fn poll_output_sync(&mut self, tx: &Sender<WorkerEvent>, now: Instant) {
+    fn current_fingerprint(&self) -> Option<u64> {
         let (Some(root_dir), Some(output_dir)) = (&self.sync_root, &self.sync_output) else {
-            return;
+            return None;
         };
-        let fingerprint = managed_roots_fingerprint(
+        Some(managed_roots_fingerprint(
             root_dir,
             output_dir,
             &self.sync_custom_roots,
             self.sync_app_dir.as_deref(),
-        );
+        ))
+    }
+
+    fn sync_after_quiet(&mut self, tx: &Sender<WorkerEvent>) {
+        self.sync_pending_fingerprint = None;
+        self.sync_pending_since = None;
+        let Some(fingerprint) = self.current_fingerprint() else {
+            return;
+        };
+        if self.sync_fingerprint != Some(fingerprint) {
+            self.sync_fingerprint = Some(fingerprint);
+            let _ = tx.send(WorkerEvent::OutputChanged);
+        }
+    }
+
+    fn poll_output_sync(&mut self, tx: &Sender<WorkerEvent>, now: Instant) {
+        let Some(fingerprint) = self.current_fingerprint() else {
+            return;
+        };
         match self.sync_fingerprint {
             None => {
                 self.sync_fingerprint = Some(fingerprint);
@@ -273,6 +297,14 @@ impl WorkerState {
                 self.sync_fingerprint = Some(fingerprint);
                 self.sync_pending_fingerprint = None;
                 self.sync_pending_since = None;
+                self.sync_watcher = None;
+                let watch_roots = managed_image_roots(&root_dir, &output_dir, &roots);
+                let watch_tx = self.request_tx.clone();
+                let watcher = watch_directories(&watch_roots, move || {
+                    let _ = watch_tx.send(WorkerRequest::FsChanged);
+                });
+                self.sync_polling = watcher.is_none();
+                self.sync_watcher = watcher;
                 let cache = load_image_meta_cache(&self.data_dir);
                 let images =
                     scan_gallery(&root_dir, &output_dir, app_dir.as_deref(), &roots, &cache);
@@ -399,6 +431,10 @@ impl WorkerState {
                     );
                 }
             }
+            WorkerRequest::FsChanged => {
+                self.sync_pending_fingerprint = None;
+                self.sync_pending_since = Some(Instant::now());
+            }
         }
     }
 
@@ -462,7 +498,12 @@ impl WorkerState {
     }
 }
 
-fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: PathBuf) {
+fn worker_loop(
+    rx: Receiver<WorkerRequest>,
+    request_tx: Sender<WorkerRequest>,
+    tx: Sender<WorkerEvent>,
+    data_dir: PathBuf,
+) {
     let diag = std::env::var_os("COMFY_DIAG").is_some();
     let mut state = WorkerState {
         data_dir,
@@ -484,6 +525,9 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
         sync_fingerprint: None,
         sync_pending_fingerprint: None,
         sync_pending_since: None,
+        sync_watcher: None,
+        sync_polling: false,
+        request_tx,
     };
     let explicit_interval = Duration::from_millis(600);
     let warmup_interval = Duration::from_millis(2500);
@@ -517,14 +561,41 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>, data_dir: P
             }
         }
 
-        let request = match rx.recv_timeout(Duration::from_millis(800)) {
-            Ok(request) => request,
-            Err(RecvTimeoutError::Timeout) => {
-                state.flush_if_due(explicit_interval);
-                state.poll_output_sync(&tx, Instant::now());
-                continue;
+        let request = if let Some(since) = state.sync_pending_since {
+            let wait = Duration::from_millis(400).saturating_sub(since.elapsed());
+            match rx.recv_timeout(wait) {
+                Ok(request) => request,
+                Err(RecvTimeoutError::Timeout) => {
+                    state.flush_if_due(explicit_interval);
+                    state.sync_after_quiet(&tx);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
             }
-            Err(RecvTimeoutError::Disconnected) => break,
+        } else if state.sync_polling {
+            match rx.recv_timeout(Duration::from_millis(800)) {
+                Ok(request) => request,
+                Err(RecvTimeoutError::Timeout) => {
+                    state.flush_if_due(explicit_interval);
+                    state.poll_output_sync(&tx, Instant::now());
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else if state.cache_dirty {
+            match rx.recv_timeout(explicit_interval) {
+                Ok(request) => request,
+                Err(RecvTimeoutError::Timeout) => {
+                    state.flush_if_due(explicit_interval);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv() {
+                Ok(request) => request,
+                Err(_) => break,
+            }
         };
         state.handle_request(request, &tx);
         state.flush_if_due(explicit_interval);
@@ -680,5 +751,64 @@ mod tests {
         assert!(changed, "worker should emit OutputChanged after new image");
         std::thread::sleep(Duration::from_millis(500));
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ignores_changes_inside_app_data_dir() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "comfy-sync-ignore-test-{}-{stamp}",
+            std::process::id()
+        ));
+        let root_dir = base.join("ComfyUI");
+        let output_dir = root_dir.join("output");
+        let data_dir = output_dir.join("appdata");
+        fs::create_dir_all(&data_dir).unwrap();
+
+        let handle = spawn(data_dir.clone());
+        handle
+            .tx
+            .send(WorkerRequest::Scan {
+                root_dir: root_dir.clone(),
+                output_dir: output_dir.clone(),
+                app_dir: Some(data_dir.clone()),
+            })
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut scanned = false;
+        while Instant::now() < deadline {
+            match handle.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(WorkerEvent::Scanned { .. }) => {
+                    scanned = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+        assert!(scanned, "initial scan should complete");
+
+        fs::write(data_dir.join("cache.json"), b"{}").unwrap();
+        let deadline = Instant::now() + Duration::from_millis(1200);
+        let mut changed = false;
+        while Instant::now() < deadline {
+            match handle.rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(WorkerEvent::OutputChanged) => {
+                    changed = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+        drop(handle.tx);
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = fs::remove_dir_all(&base);
+        assert!(!changed, "app data writes should not trigger output sync");
     }
 }

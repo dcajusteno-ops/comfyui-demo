@@ -154,8 +154,8 @@ pub fn managed_image_roots(
     roots
 }
 
-/// Lightweight fingerprint of the managed directory tree (directories + directory mtimes).
-/// Used to detect newly generated / deleted images without walking every image file.
+/// Lightweight fingerprint of the managed directory tree (paths, file sizes and mtimes).
+/// Used to confirm real image changes after filesystem events, or as a fallback poll.
 pub fn managed_roots_fingerprint(
     root_dir: &Path,
     output_dir: &Path,
